@@ -40,6 +40,7 @@ export function createRouter(
   return {
     go(id, params = {}) {
       return enqueue(async () => {
+        if (id === 'world') stack.length = 0; // world is the hub: reset history
         stack.push({ id, params });
         await show(id, params);
       });
