@@ -1,5 +1,4 @@
 /** Mining round: about 5 exercises, each correct answer drops material (plan: Game rules). */
-import type { AppCtx } from '../../app/contracts';
 import { applyDrops, perfectRoundBonus, rollDrop, XP } from '../../core/economy';
 import type { Drop } from '../../core/economy';
 import { mustRest } from '../../core/hearts';
@@ -127,4 +126,3 @@ export const miningScreen = defineScreen({
   },
 });
 
-export type { AppCtx };

@@ -13,6 +13,9 @@ export const KEYBOARD_ROWS: readonly (readonly string[])[] = [
   ['ז', 'ס', 'ב', 'ה', 'נ', 'מ', 'צ', 'ת', 'ץ'],
 ];
 
+/** Geresh key (צ׳יפס, ג׳ירפה): lives on the bottom row next to space. */
+export const GERESH = '׳';
+
 export interface KeyboardOpts {
   onKey(ch: string): void;
   onBackspace(): void;
@@ -50,6 +53,10 @@ export function createHebrewKeyboard(opts: KeyboardOpts): HTMLElement {
       type: 'button', class: 'kb-key kb-fn kb-back', tabindex: '-1', testid: 'key-backspace',
       'aria-label': G.exercise.backspace, onclick: press(() => opts.onBackspace()),
     }, h('span', { class: 'kb-glyph' }, '⌫')),
+    h('button', {
+      type: 'button', class: 'kb-key kb-geresh', tabindex: '-1', testid: `key-${GERESH}`, 'data-key': GERESH,
+      'aria-label': G.exercise.geresh, onclick: press(() => opts.onKey(GERESH)),
+    }, h('span', { class: 'kb-glyph' }, GERESH)),
     opts.onSpace
       ? h('button', {
           type: 'button', class: 'kb-key kb-space', tabindex: '-1', testid: 'key-space',

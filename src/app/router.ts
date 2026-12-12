@@ -9,7 +9,7 @@ export function createRouter(
   screens: Partial<Record<ScreenId, ScreenFactory>>,
   getCtx: () => AppCtx,
   worldEl: HTMLElement,
-): Router {
+): Router & { isFullscreen(): boolean } {
   const stack: { id: ScreenId; params: Record<string, string> }[] = [];
   let active: Screen | null = null;
   let activeId: ScreenId = 'splash';
@@ -53,5 +53,6 @@ export function createRouter(
       });
     },
     current: () => activeId,
+    isFullscreen: () => active?.fullscreen ?? false,
   };
 }

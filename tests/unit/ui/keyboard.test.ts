@@ -29,7 +29,8 @@ describe('hebrew keyboard (SI-1452)', () => {
 
   it('renders one key button per letter plus backspace, space and submit', () => {
     const { kb } = make();
-    expect(kb.querySelectorAll('.kb-key')).toHaveLength(27 + 3);
+    expect(kb.querySelectorAll('.kb-key')).toHaveLength(27 + 4);
+    expect(kb.querySelector('[data-testid="key-׳"]')).not.toBeNull();
     expect(kb.querySelector('[data-testid="key-ש"]')).not.toBeNull();
     expect(kb.querySelector('[data-testid="key-backspace"]')).not.toBeNull();
     expect(kb.querySelector('[data-testid="key-space"]')).not.toBeNull();
@@ -54,6 +55,14 @@ describe('hebrew keyboard (SI-1452)', () => {
     expect(calls.space).toBe(1);
     expect(calls.submit).toBe(1);
     expect(calls.sfx).toBe(5);
+  });
+
+  it('has a geresh key that types ׳ (for צ׳יפס, ג׳ירפה)', () => {
+    const { kb, calls } = make();
+    (kb.querySelector('[data-testid="key-׳"]') as HTMLElement).click();
+    expect(calls.keys).toEqual(['׳']);
+    const bare = createHebrewKeyboard({ onKey: vi.fn(), onBackspace: vi.fn(), onSubmit: vi.fn() });
+    expect(bare.querySelector('[data-testid="key-׳"]')).not.toBeNull();
   });
 
   it('omits the space key when onSpace is not given', () => {

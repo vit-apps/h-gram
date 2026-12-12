@@ -36,9 +36,9 @@ describe('built-in bank', () => {
     expect(dup).toEqual([]);
   });
 
-  // Cross-biome repeats are reported (and listed in design/content-review), not failed:
-  // a word may legitimately come back in a later biome, but each repeat costs a slot.
-  it('reports words repeated across biomes', () => {
+  // Every built-in text is unique across the whole bank: a repeat in a later biome
+  // wastes one of that biome's slots (repeats are also listed in design/content-review).
+  it('no word or sentence text repeats across biomes', () => {
     const first = new Map<string, string>();
     const repeats: string[] = [];
     for (const i of ALL) {
@@ -46,8 +46,7 @@ describe('built-in bank', () => {
       if (prev) repeats.push(`${i.text} (${prev}, ${i.id})`);
       else first.set(i.text, i.id);
     }
-    if (repeats.length) console.warn(`${repeats.length} texts repeat across biomes:\n${repeats.join('\n')}`);
-    expect(Array.isArray(repeats)).toBe(true);
+    expect(repeats).toEqual([]);
   });
 
   // Words: Hebrew letters (and geresh) only. Sentences: anything core isHebrewOnly accepts

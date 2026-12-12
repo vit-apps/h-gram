@@ -1,0 +1,40 @@
+# Decision records
+
+One short record per decision. Each has Status, Date, Decided by, Context, Options considered, Decision and Consequences. "USER" means the user decided it; "CALL" means a builder or designer decided it and the user can override it; "lead" means the lead decided it.
+
+ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
+
+| # | Title | Decided by | Status |
+|---|---|---|---|
+| [ADR-0001](ADR-0001-stage2-self-approved-preview-only.md) | Stage 2 self-approved overnight; preview-only publish, live waits for the user | lead, per user instruction | Accepted |
+| [ADR-0002](ADR-0002-floating-island-3d-world.md) | 3D floating island as the world view | USER | Accepted |
+| [ADR-0003](ADR-0003-typescript-vite-threejs-no-ui-framework.md) | TypeScript + Vite + three.js, no UI framework | CALL | Accepted |
+| [ADR-0004](ADR-0004-build-in-docs-preview-promote-script.md) | Build committed into /docs/preview, a promote script for live, /design never published | CALL | Accepted |
+| [ADR-0005](ADR-0005-runtime-channel-detection-namespaced-storage.md) | Runtime channel detection, namespaced IndexedDB, service-worker scope filtering | CALL | Accepted |
+| [ADR-0006](ADR-0006-answer-key-full-spelling-nikud-hidden.md) | Answer key is full spelling (כתיב מלא) plus variants; nikud hidden and used only for speech | USER + CALL | Accepted |
+| [ADR-0007](ADR-0007-mastery-ladder-leitner-fast-track.md) | Mastery ladder, Leitner intervals, fast-track | CALL | Accepted |
+| [ADR-0008](ADR-0008-hearts-golden-apple-no-loss-at-zero.md) | Hearts plus golden-apple recovery; zero hearts never loses items | USER + CALL | Accepted |
+| [ADR-0009](ADR-0009-clear-font-for-exercises-pixel-font-for-titles.md) | Clear font for exercise letters; pixel font only for titles and HUD | CALL | Accepted |
+| [ADR-0010](ADR-0010-custom-in-game-keyboard.md) | Custom in-game Hebrew keyboard; the OS keyboard never opens in exercises | CALL | Accepted |
+| [ADR-0011](ADR-0011-survival-style-building-economy-recipes.md) | Survival-style building economy and the recipes table | CALL | Accepted |
+| [ADR-0012](ADR-0012-night-and-mobs-rules.md) | Night and mob rules: game-time night, real-time spaced repetition | CALL | Accepted |
+| [ADR-0013](ADR-0013-broken-ai-scripted-stt-never-grades.md) | Broken AI is scripted; speech recognition never grades; parent switch | CALL | Accepted |
+| [ADR-0014](ADR-0014-on-device-ocr-tesseract.md) | On-device OCR with self-hosted tesseract.js and tessdata_fast | CALL | Accepted |
+| [ADR-0015](ADR-0015-parent-recordings-override-tts-no-voice-fallback.md) | Parent recordings override TTS; no-voice fallback | CALL | Accepted |
+| [ADR-0016](ADR-0016-share-clip-canvas-mediarecorder.md) | Share clip: canvas + audio MediaRecorder, MP4 preferred, share sheet | CALL | Accepted |
+| [ADR-0017](ADR-0017-agent-team-composition-model-split.md) | Agent team composition and model split | USER + CALL | Accepted |
+| [ADR-0018](ADR-0018-improvement-workflow-preview-approve-promote.md) | Improvement workflow plus the preview, approve, promote gate | USER + CALL | Accepted |
+| [ADR-0019](ADR-0019-test-strategy.md) | Test strategy: Vitest, Playwright phone emulation, test hooks, real-phone checklist | CALL | Accepted |
+| [ADR-0020](ADR-0020-content-scope-and-parent-review.md) | Content scope: about 800 words and 250 sentences by biome; parent reviews the bank | USER + CALL | Accepted |
+| [ADR-0021](ADR-0021-testhooks-in-production.md) | Test hooks reachable in production via ?testhooks=1 | CALL | Accepted |
+| [ADR-0022](ADR-0022-name-and-url.md) | Name "בונים מילים" and URL h-gram | CALL | Accepted |
+| [ADR-0023](ADR-0023-save-safety-policy.md) | Save safety policy: lenient migrate, strict validate, corrupt copies kept | CALL (phone features developer, per the plan's Review Focus 4) | Accepted |
+| [ADR-0024](ADR-0024-service-worker-cache-policy.md) | Service worker: per-scope cache names, shell precaching, lazily cached OCR files | CALL (phone features developer) | Accepted |
+| [ADR-0025](ADR-0025-tts-hebrew-voice-rule.md) | TTS rule: never speak Hebrew with a non-Hebrew voice | CALL (phone features developer) | Accepted |
+| [ADR-0026](ADR-0026-audio-context-on-first-gesture.md) | Audio: the context is created on the first user gesture | CALL (sound designer) | Accepted |
+| [ADR-0027](ADR-0027-world-rendering-culling-quality-tap-priority.md) | World rendering: face culling with corner shading, auto quality step-down, tap priority for mobs | CALL (3D world developer) | Accepted |
+| [ADR-0028](ADR-0028-pixel-font-pipeline.md) | Pixel font: opentype.js writes OTF, wrapped into WOFF2 by our own script; sizes in multiples of 10px | CALL (block artist) | Accepted |
+| [ADR-0029](ADR-0029-content-decisions-parent-items-and-parsing.md) | Content: grade estimate for parent items, exclusions, mixed lines, punctuation | CALL (Hebrew expert) | Accepted |
+| [ADR-0030](ADR-0030-game-tuning-decisions.md) | Game tuning: boss threshold and win, starter kit, drops, Leitner timing, new-word pacing, mob exclusion | CALL (game designer) | Accepted |
+| [ADR-0031](ADR-0031-parents-area-decisions.md) | Parents' area: gate question, mastery definition, recordings, edits, dialogs, backup file name | CALL (screens developer, parents' area) | Accepted |
+| [ADR-0032](ADR-0032-graphics-in-code-original-designs.md) | All graphics in code, original creature designs, deliberately different default avatar colors | USER + CALL | Accepted |

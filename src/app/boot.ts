@@ -25,6 +25,16 @@ import { SCREENS } from '../ui/screens/index';
 import { runExerciseOverlay } from '../ui/screens/exercise';
 import { showToast } from '../ui/components/toast';
 
+export function worldIsEmpty(b64: string): boolean {
+  try {
+    const bin = atob(b64);
+    for (let i = 0; i < bin.length; i++) if (bin.charCodeAt(i) !== 0) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 function seedFromUrl(): number | null {
   const s = new URLSearchParams(location.search).get('seed');
   return s && /^\d+$/.test(s) ? Number(s) : null;
@@ -47,6 +57,8 @@ export async function boot(): Promise<AppCtx> {
   let state: SaveState | null = null;
   try { state = await loadState(db); } catch (e) { console.error(e); }
   if (!state) state = createInitialState(Date.now(), generateIsland(seed));
+  // A repaired (migrated) save may come back with an all-air world: regrow the island.
+  else if (worldIsEmpty(state.world.blocks)) state.world = generateIsland(seed);
 
   const store = createStore(state, (s) => saveState(db, s), {
     onError: (e) => { console.error(e); showToast(overlayEl, HE_APP.saveError); },
@@ -82,7 +94,15 @@ export async function boot(): Promise<AppCtx> {
     world,
     now: () => Date.now(),
     router,
-    runExercise: (spec, opts) => runExerciseOverlay(overlayEl, ctx, spec, opts),
+    runExercise: async (spec, opts) => {
+      // The overlay covers the island: pause rendering to save battery.
+      world.setPaused(true);
+      try {
+        return await runExerciseOverlay(overlayEl, ctx, spec, opts);
+      } finally {
+        world.setPaused(router.isFullscreen());
+      }
+    },
     toast: (text) => showToast(overlayEl, text),
   };
 

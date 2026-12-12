@@ -243,7 +243,7 @@
 /* ───────── toasts ───────── */
 
 .toast-host {
-  position: fixed; inset-inline: 0; inset-block-start: calc(env(safe-area-inset-top) + 8px); z-index: 100;
+  position: fixed; inset-inline: 0; inset-block-start: calc(env(safe-area-inset-top) + 50px); z-index: 100;
   display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
 }
 .toast {
@@ -296,6 +296,10 @@
 .rpip-miss { background: var(--red-hi); }
 .rpip-now { background: var(--gold); animation: float-y 0.8s infinite; }
 .mining-stage { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+
+.mining-stage .drop-chip { padding: 8px 18px 8px 14px; gap: 8px; }
+.mining-stage .item-ico { width: 56px; height: 56px; }
+.mining-stage .drop-count { font-size: 34px; }
 
 /* ───────── exercise overlay ───────── */
 
@@ -458,6 +462,7 @@ button.word-chip:active { transform: translateY(2px); }
 .kb-back { background-color: var(--red); background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.1)); box-shadow: inset 2px 2px 0 var(--red-hi), inset -2px -2px 0 var(--red-lo), 0 3px 0 var(--edge); }
 .kb-submit { background-color: var(--green); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.08)); box-shadow: inset 2px 2px 0 var(--green-hi), inset -2px -2px 0 var(--green-lo), 0 3px 0 var(--edge); }
 .kb-submit:disabled { filter: grayscale(0.8) brightness(0.65); }
+.kb-geresh { font-size: 28px; }
 .kb-space { flex: 1 1 auto; font-size: 17px; }
 .kb-gap { flex: 1 1 auto; }
 .kb-off { opacity: 0.6; pointer-events: none; }

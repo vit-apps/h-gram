@@ -2,7 +2,7 @@
  * DEV ONLY: throwaway page that mounts the exercise overlay and game screens
  * with a fake context. Open ui-dev.html?type=hear-type (any ExerciseType),
  * or ?screen=world|inventory|crafting|map|skins|achievements|night|boss|quest|recovery|splash|onboarding.
- * Extra flags: &tools=1 &novoice=1 &hearts=2 &auto=right|wrong&delay=700 (answer automatically) &rich=1 &night=1
+ * Extra flags: &tools=1 &novoice=1 &hearts=2 &noshield=1 &auto=right|wrong&delay=700 (answer automatically) &rich=1 &night=1
  */
 import './styles.css';
 import type { AppCtx, Router, Screen, ScreenId, WorldView } from '../app/contracts';
@@ -86,6 +86,7 @@ if (q.has('rich')) {
     { kind: 'word', id: 'p-l1-1', text: 'ברווז', grade: 3, biome: 'meadow', tags: ['basic'], source: 'parent', listId: 'l1' },
   ] }];
 }
+if (q.has('noshield')) delete (state.inventory as Record<string, number>).shield;
 if (q.has('night')) {
   state.night = { active: true, mobs: ['w-shulchan', 'w-tapuach', 'w-kise'], lastNightDay: null, pendingMisses: [] };
 }
