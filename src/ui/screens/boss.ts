@@ -1,0 +1,128 @@
+/** Boss: ends each biome. 6 mixed exercises (hear-type, sentences, dictation); the core decides how many wins. */
+import { bossExercises, bossProgress, bossReady, bossWon, BOSS, winBoss } from '../../core/progression';
+import { mobsWaiting } from '../../core/economy';
+import { mustRest } from '../../core/hearts';
+import type { BiomeId, ContentItem, SkinId } from '../../core/types';
+import { bossPortraitSvg, skinPreviewSvg } from '../../art/ui';
+import { BIOME_NAMES, BOSS_NAMES, G, SKIN_NAMES } from '../../i18n/he-game';
+import { stoneButton } from '../components/button';
+import { showDialog } from '../components/dialog';
+import { screenHeader } from '../components/panel';
+import { h, markup } from '../dom';
+import { awardAchievements, beginRound, BOSS_BY_BIOME, playItem } from '../flow';
+import { biomeProgress } from '../format';
+import { defineScreen } from '../screen-kit';
+import type { ScreenEnv } from '../screen-kit';
+
+function check(ok: boolean, label: string, testid: string): HTMLElement {
+  return h('li', { class: ['req', ok ? 'req-ok' : 'req-no'], testid, 'data-ok': String(ok) },
+    h('span', { class: 'req-mark', 'aria-hidden': 'true' }, ok ? '✔' : '✖'), label);
+}
+
+async function fight(env: ScreenEnv): Promise<void> {
+  const { ctx, el } = env;
+  const state = ctx.store.get();
+  const content = ctx.content.all();
+  const plan = bossExercises(state, content, ctx.rng);
+  beginRound();
+  ctx.audio.sfx('boss');
+  ctx.audio.music('boss');
+  const results: boolean[] = [];
+  for (let i = 0; i < plan.length; i += 1) {
+    if (!env.alive()) { ctx.audio.music('day'); return; }
+    const step = plan[i]!;
+    const item = ctx.content.get(step.itemId);
+    if (!item) continue;
+    // no golden-apple interruption mid-fight; the boss can be retried
+    const r = await playItem(ctx, el, item as ContentItem, {
+      context: 'boss', type: step.type, progress: { index: i, total: plan.length }, offerApple: false,
+    });
+    results.push(r.outcome.correct);
+    if (r.mustRest) {
+      ctx.audio.music('day');
+      void ctx.router.go('recovery', { itemId: item.id });
+      return;
+    }
+  }
+  ctx.audio.music(ctx.store.get().night.active ? 'night' : 'day');
+  if (!env.alive()) return;
+  const correct = results.filter(Boolean).length;
+  const biomes = ctx.content.biomes();
+  if (bossWon(correct)) {
+    const beforeBiome = ctx.store.get().biomes.current;
+    let res: { unlocked: BiomeId | null; skin: SkinId } = { unlocked: null, skin: 'classic' };
+    ctx.store.update((s) => { res = winBoss(s, biomes); });
+    if (res.unlocked) ctx.world.expandForBiome(res.unlocked);
+    ctx.world.setBoss(null);
+    ctx.audio.sfx('victory');
+    awardAchievements(ctx);
+    await showDialog(el, {
+      title: G.boss.winTitle,
+      cls: 'dialog-gold',
+      testid: 'boss-win',
+      body: h('div', { class: 'summary' },
+        markup(bossPortraitSvg(BOSS_BY_BIOME[beforeBiome]), 'boss-art boss-defeated'),
+        res.unlocked ? h('div', { class: 'chip chip-good' }, `🗺 ${G.boss.winUnlocked(BIOME_NAMES[res.unlocked])}`) : null,
+        h('div', { class: 'feedback-label' }, G.boss.winSkin),
+        markup(skinPreviewSvg(res.skin), 'skin-art'),
+        h('div', { class: 'skin-name' }, SKIN_NAMES[res.skin]),
+      ),
+      buttons: [{ id: 'ok', label: G.common.toWorld, variant: 'green', testid: 'boss-done' }],
+    });
+    if (env.alive()) void ctx.router.go('world');
+    return;
+  }
+  ctx.audio.sfx('heart-lose');
+  const choice = await showDialog(el, {
+    title: G.boss.loseTitle,
+    body: G.boss.loseBody(correct, plan.length, BOSS.winAt),
+    testid: 'boss-lose',
+    buttons: [
+      { id: 'retry', label: G.boss.retry, variant: 'green', testid: 'boss-retry' },
+      { id: 'done', label: G.common.toWorld, variant: 'stone', testid: 'boss-done' },
+    ],
+  });
+  if (!env.alive()) return;
+  void ctx.router.go(choice === 'retry' ? 'boss' : 'world');
+}
+
+export const bossScreen = defineScreen({
+  name: 'boss',
+  fullscreen: false,
+  build(env) {
+    const { ctx, el } = env;
+    const s = ctx.store.get();
+    const content = ctx.content.all();
+    const biomes = ctx.content.biomes();
+    const kind = BOSS_BY_BIOME[s.biomes.current];
+    const ready = bossReady(s, content, biomes);
+    const bp = bossProgress(s, content, biomes);
+    const prog = biomeProgress(content, s, s.biomes.current);
+    const reqWords = bp.ratio >= bp.threshold;
+    const needed = Math.ceil(bp.threshold * prog.total);
+
+    const fightBtn = stoneButton({
+      label: G.boss.fight, icon: '⚔', variant: 'red', big: true, testid: 'boss-fight', disabled: !ready,
+      onClick: () => {
+        fightBtn.disabled = true;
+        void fight(env).catch((e: unknown) => { console.error(e); ctx.toast(G.error); void ctx.router.go('world'); });
+      },
+    });
+
+    el.append(
+      screenHeader(G.boss.title, () => { void ctx.router.go('world'); }),
+      h('section', { class: 'panel boss-panel' },
+        markup(bossPortraitSvg(kind), ready ? 'boss-art' : 'boss-art boss-asleep'),
+        h('h2', { class: 'pixel' }, BOSS_NAMES[kind]),
+        h('p', { class: 'lead', testid: 'boss-status' }, ready ? G.boss.ready : G.boss.locked),
+        h('ul', { class: 'reqs' },
+          check(reqWords, G.boss.reqWords(Math.min(prog.done, needed), needed), 'req-words'),
+          check(!mobsWaiting(s), G.boss.reqMobs, 'req-mobs'),
+          check(s.hearts >= BOSS.minHearts, G.boss.reqHearts, 'req-hearts'),
+        ),
+        mustRest(s) ? h('p', { class: 'chip' }, G.boss.needRest) : null,
+        fightBtn,
+      ),
+    );
+  },
+});

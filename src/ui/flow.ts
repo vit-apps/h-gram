@@ -1,0 +1,249 @@
+/**
+ * Game flows shared by several screens: building exercises, settling an
+ * outcome (mastery, XP, achievements), losing and regaining hearts, the
+ * golden-apple offer, and the night / mob helpers.
+ *
+ * The exercise overlay itself only collects and checks one answer (and
+ * subtracts the heart); everything that changes progress happens here.
+ */
+import type { AppCtx, BossKind, MobView } from '../app/contracts';
+import type {
+  AchievementId, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec, ExerciseType,
+  ItemProgress,
+} from '../core/types';
+import { MAX_HEARTS } from '../core/types';
+import { addXp } from '../core/economy';
+import { exerciseTypeFor, newProgress, recoveryType } from '../core/mastery';
+import { generateExercise } from '../core/exercises/generate';
+import { gainHeart, loseHeart, mustRest } from '../core/hearts';
+import { checkAchievements, recordExercise } from '../core/progression';
+import type { AchievementHints } from '../core/progression';
+import { heartsAtStake } from '../core/hearts';
+import { shouldStartNight, startNight } from '../core/scheduler';
+import { ACHIEVEMENTS, G } from '../i18n/he-game';
+import { itemIdOfMob, mobIdFor, mobKindFor, xpInfo } from './format';
+import { showDialog } from './components/dialog';
+
+// ───────────── per-round shield tracking ─────────────
+
+const round = { shieldUsed: false };
+
+/** Call when a mining round / boss fight / quest / crafting attempt begins. */
+export function beginRound(): void {
+  round.shieldUsed = false;
+}
+
+/** Lose a heart (a shield absorbs the first mistake of a round). */
+export function loseHeartNow(ctx: AppCtx): { lost: boolean; shieldUsed: boolean } {
+  let result = { lost: false, shieldUsed: false };
+  ctx.store.update((s) => {
+    result = loseHeart(s, { shieldUsedThisRound: round.shieldUsed });
+  });
+  if (result.shieldUsed) round.shieldUsed = true;
+  return result;
+}
+
+export function addHeart(ctx: AppCtx): void {
+  ctx.store.update((s) => gainHeart(s));
+  ctx.audio.sfx('heart-gain');
+}
+
+// ───────────── exercises ─────────────
+
+export function progressOf(ctx: AppCtx, item: ContentItem): ItemProgress {
+  return ctx.store.get().progress[item.id] ?? newProgress(ctx.now());
+}
+
+export function makeSpec(ctx: AppCtx, item: ContentItem, type?: ExerciseType): ExerciseSpec {
+  const t = type ?? exerciseTypeFor(item, ctx.store.get().progress[item.id]);
+  return generateExercise(item, t, { rng: ctx.rng, pool: ctx.content.all(), tts: ctx.tts.available() });
+}
+
+export function toastAchievements(ctx: AppCtx, ids: readonly AchievementId[]): void {
+  for (const id of ids) {
+    const a = ACHIEVEMENTS[id];
+    ctx.audio.sfx('unlock');
+    ctx.toast(`${a.icon} ${G.achievements.unlocked} ${a.name}`);
+  }
+}
+
+/** Level-up sound and toast if the XP level rose since `before`. */
+export function announceLevelUp(ctx: AppCtx, beforeXp: number): void {
+  const before = xpInfo(beforeXp).level;
+  const after = xpInfo(ctx.store.get().xp).level;
+  if (after > before) {
+    ctx.audio.sfx('level-up');
+    ctx.toast(G.levelUp(after));
+  }
+}
+
+/** Plain XP gain (mob defeats, perfect rounds) with the level-up sound. */
+export function gainXp(ctx: AppCtx, n: number): void {
+  const before = ctx.store.get().xp;
+  ctx.store.update((s) => addXp(s, n));
+  announceLevelUp(ctx, before);
+}
+
+/**
+ * Record an outcome: stats, mastery, spaced repetition, +2 XP, the day streak
+ * (core `recordExercise`), then achievements.
+ */
+export function settleOutcome(ctx: AppCtx, outcome: ExerciseOutcome, context: ExerciseContext): void {
+  let earned: AchievementId[] = [];
+  const before = ctx.store.get().xp;
+  ctx.store.update((s) => {
+    recordExercise(s, outcome, ctx.now(), { context });
+    earned = checkAchievements(s, ctx.now(), { outcome });
+  });
+  announceLevelUp(ctx, before);
+  toastAchievements(ctx, earned);
+}
+
+export function awardAchievements(ctx: AppCtx, hints: AchievementHints = {}): void {
+  let earned: AchievementId[] = [];
+  ctx.store.update((s) => { earned = checkAchievements(s, ctx.now(), hints); });
+  toastAchievements(ctx, earned);
+}
+
+// ───────────── playing one item ─────────────
+
+export interface PlayOpts {
+  context: ExerciseContext;
+  progress?: { index: number; total: number };
+  type?: ExerciseType;
+  /** Offer the golden apple after a lost heart. Default true. */
+  offerApple?: boolean;
+}
+
+export interface PlayResult {
+  outcome: ExerciseOutcome;
+  /** Progress of the item as it was when the exercise was shown (for drops). */
+  progressBefore: ItemProgress;
+  heartLost: boolean;
+  /** Hearts are now 0: the caller must stop and send the child to rest. */
+  mustRest: boolean;
+}
+
+/**
+ * Run one scored exercise (mining, crafting, mob, boss, quest): show it,
+ * settle mastery and XP, offer the golden apple after a lost heart.
+ */
+export async function playItem(
+  ctx: AppCtx,
+  root: HTMLElement,
+  item: ContentItem,
+  opts: PlayOpts,
+): Promise<PlayResult> {
+  const spec = makeSpec(ctx, item, opts.type);
+  const heartsBefore = ctx.store.get().hearts;
+  const progressBefore = { ...progressOf(ctx, item) };
+  const outcome = await ctx.runExercise(spec, {
+    context: opts.context,
+    progress: opts.progress,
+    heartsAtStake: heartsAtStake(opts.context),
+  });
+  settleOutcome(ctx, outcome, opts.context);
+  const state = ctx.store.get();
+  const heartLost = state.hearts < heartsBefore;
+  const rest = mustRest(state);
+  if (heartLost && !rest && !outcome.correct && opts.offerApple !== false && state.hearts < MAX_HEARTS) {
+    await offerGoldenApple(ctx, root, item);
+  }
+  return { outcome, progressBefore, heartLost, mustRest: rest };
+}
+
+// ───────────── golden apple / recovery ─────────────
+
+/** One recovery exercise (easier form of the item). Gains a heart if answered correctly. */
+export async function runRecovery(ctx: AppCtx, item: ContentItem): Promise<boolean> {
+  const p = progressOf(ctx, item);
+  const spec = makeSpec(ctx, item, recoveryType(item, p));
+  const outcome = await ctx.runExercise(spec, { context: 'recovery', heartsAtStake: false });
+  settleOutcome(ctx, outcome, 'recovery');
+  if (outcome.correct) {
+    addHeart(ctx);
+    ctx.toast(G.apple.won);
+  }
+  return outcome.correct;
+}
+
+export async function offerGoldenApple(ctx: AppCtx, root: HTMLElement, item: ContentItem): Promise<boolean> {
+  const choice = await showDialog(root, {
+    title: G.apple.title,
+    body: G.apple.body,
+    cls: 'dialog-gold',
+    testid: 'apple-dialog',
+    buttons: [
+      { id: 'yes', label: G.apple.accept, variant: 'gold', testid: 'apple-accept' },
+      { id: 'no', label: G.apple.decline, variant: 'stone', testid: 'apple-decline' },
+    ],
+  });
+  if (choice !== 'yes') return false;
+  return runRecovery(ctx, item);
+}
+
+// ───────────── night and mobs ─────────────
+
+export function mobViews(ctx: AppCtx): MobView[] {
+  return ctx.store.get().night.mobs.map((itemId) => ({
+    id: mobIdFor(itemId),
+    itemId,
+    kind: mobKindFor(itemId),
+  }));
+}
+
+/** Push the current night state into the 3D world. */
+export function syncNightWorld(ctx: AppCtx, animate = false): void {
+  const s = ctx.store.get();
+  ctx.world.setNight(s.night.active && s.night.mobs.length > 0, animate);
+  ctx.world.setMobs(mobViews(ctx));
+}
+
+/** Start a night if the rules say so. Returns true if a night just began. */
+export function maybeStartNight(ctx: AppCtx, sessionStart: boolean): boolean {
+  const s = ctx.store.get();
+  if (s.night.active && s.night.mobs.length > 0) {
+    syncNightWorld(ctx, false);
+    return false;
+  }
+  if (!shouldStartNight(s, ctx.now(), sessionStart)) {
+    syncNightWorld(ctx, false);
+    return false;
+  }
+  ctx.store.update((st) => { startNight(st, ctx.content.all(), ctx.now()); });
+  if (!ctx.store.get().night.active) {
+    syncNightWorld(ctx, false);
+    return false;
+  }
+  syncNightWorld(ctx, true);
+  ctx.audio.sfx('night');
+  ctx.audio.music('night');
+  ctx.toast(G.night.nightFalls);
+  return true;
+}
+
+/** The last mob is gone: day returns (call after core `defeatMob` reported the night ended). */
+export function announceDay(ctx: AppCtx): void {
+  ctx.world.setNight(false, true);
+  ctx.world.setMobs([]);
+  ctx.audio.sfx('day');
+  ctx.audio.music('day');
+  ctx.toast(G.night.dayReturns);
+}
+
+export { itemIdOfMob };
+
+// ───────────── bosses ─────────────
+
+export const BOSS_BY_BIOME: Record<BiomeId, BossKind> = {
+  meadow: 'treant',
+  forest: 'stone-giant',
+  desert: 'sand-worm',
+  mountains: 'yeti',
+  caves: 'cave-dragon',
+  fire: 'fire-king',
+};
+
+export function currentBossKind(ctx: AppCtx): BossKind {
+  return BOSS_BY_BIOME[ctx.store.get().biomes.current];
+}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#3b2a1a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="description" content="בונים מילים – משחק בלוקים ללימוד כתיב נכון" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon-192.png" />
+    <title>בונים מילים</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #1d140c; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+      #world, #ui, #overlay { position: fixed; inset: 0; }
+      #ui, #overlay { pointer-events: none; }
+      #ui > *, #overlay > * { pointer-events: auto; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #f3e6c8; font: 700 22px sans-serif; background: #1d140c; }
+    </style>
+  </head>
+  <body>
+    <div id="world"></div>
+    <div id="ui"></div>
+    <div id="overlay"></div>
+    <div id="boot">טוען…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

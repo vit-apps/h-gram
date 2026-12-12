@@ -1,0 +1,149 @@
+/** Gradient sky dome, pixel sun/moon, stars and drifting blocky clouds. */
+import * as THREE from 'three';
+
+const DAY = { top: new THREE.Color('#4aa3f0'), mid: new THREE.Color('#a9dcff'), bottom: new THREE.Color('#e9f6ff') };
+const DUSK = new THREE.Color('#ff9a5c');
+const NIGHT = { top: new THREE.Color('#0a1035'), mid: new THREE.Color('#25356e'), bottom: new THREE.Color('#1c2150') };
+
+export class Sky {
+  readonly group = new THREE.Group();
+  /** Things that follow the camera (dome, stars, sun/moon). */
+  readonly dome: THREE.Group = new THREE.Group();
+  private uniforms = { top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } };
+  private sun: THREE.Sprite;
+  private moon: THREE.Sprite;
+  private stars: THREE.Points;
+  private clouds: THREE.InstancedMesh;
+  private cloudMat: THREE.MeshLambertMaterial;
+  private orbit = new THREE.Group();
+  /** Current fog / horizon color (read by the view). */
+  readonly horizon = new THREE.Color();
+
+  constructor() {
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(400, 24, 16),
+      new THREE.ShaderMaterial({
+        uniforms: this.uniforms,
+        side: THREE.BackSide, depthWrite: false, fog: false,
+        vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; varying vec3 vP;
+          void main(){ float h = vP.y; vec3 c = h > 0.0 ? mix(mid, top, pow(clamp(h,0.0,1.0), 0.6)) : mix(mid, bottom, pow(clamp(-h,0.0,1.0), 0.5));
+          gl_FragColor = vec4(c, 1.0); }`,
+      }),
+    );
+    sphere.renderOrder = -10;
+    sphere.frustumCulled = false;
+    this.dome.add(sphere);
+
+    // Stars
+    const starPos: number[] = [];
+    let s = 12345;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    // Stars all around: the camera mostly looks down past the island, so most visible sky is below the horizon.
+    for (let i = 0; i < 2600; i++) {
+      const u = rnd() * Math.PI * 2, v = rnd() * 2 - 1;
+      const r = 350, y = v * r, rr = Math.sqrt(r * r - y * y);
+      starPos.push(Math.cos(u) * rr, y, Math.sin(u) * rr);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    this.stars.frustumCulled = false;
+    this.dome.add(this.stars);
+
+    this.sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTexture('sun'), fog: false, depthWrite: false }));
+    this.sun.scale.setScalar(24);
+    this.moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTexture('moon'), fog: false, depthWrite: false }));
+    this.moon.scale.setScalar(19);
+    this.sun.renderOrder = -9;
+    this.moon.renderOrder = -9;
+    this.orbit.add(this.sun, this.moon);
+    this.dome.add(this.orbit);
+    this.group.add(this.dome);
+
+    // Clouds: blocky slabs, one instanced draw.
+    const boxes: THREE.Matrix4[] = [];
+    let c = 777;
+    const r2 = () => ((c = (c * 48271) % 2147483647) / 2147483647);
+    const m = new THREE.Matrix4();
+    for (let k = 0; k < 18; k++) {
+      const a = (k / 18) * Math.PI * 2 + r2() * 0.4;
+      // Half the clouds drift below the island (altitude!), half above the horizon.
+      const below = k % 2 === 0;
+      const dist = below ? 4 + r2() * 18 : 40 + r2() * 26;
+      const cy = below ? -22 - r2() * 16 : 14 + r2() * 12;
+      const cx = Math.cos(a) * dist, cz = Math.sin(a) * dist;
+      const n = 3 + Math.floor(r2() * 4);
+      for (let i = 0; i < n; i++) {
+        const w = 3 + Math.floor(r2() * 5), d = 2 + Math.floor(r2() * 4);
+        m.compose(new THREE.Vector3(cx + (r2() - 0.5) * 10, cy + (i % 2) * 1.2, cz + (r2() - 0.5) * 8), new THREE.Quaternion(), new THREE.Vector3(w, 1.5, d));
+        boxes.push(m.clone());
+      }
+    }
+    this.cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.55 });
+    this.clouds = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.cloudMat, boxes.length);
+    boxes.forEach((b, i) => this.clouds.setMatrixAt(i, b));
+    this.clouds.instanceMatrix.needsUpdate = true;
+    this.group.add(this.clouds);
+    this.setNight(0);
+  }
+
+  /** Clouds circle around the island center (cx, cz). */
+  setCenter(x: number, y: number, z: number): void { this.clouds.position.set(x, y, z); }
+
+  update(dt: number, camera: THREE.Camera): void {
+    this.dome.position.copy(camera.position);
+    // Sun and moon live in the upper corner of the view (the camera always looks down
+    // at the diorama, so a world-fixed sun would rarely be on screen).
+    this.orbit.quaternion.copy(camera.quaternion);
+    this.clouds.rotation.y += dt * 0.012;
+  }
+
+  /** t: 0 = day, 1 = night. */
+  setNight(t: number): void {
+    this.uniforms.top.value.copy(DAY.top).lerp(NIGHT.top, t);
+    this.uniforms.mid.value.copy(DAY.mid).lerp(NIGHT.mid, t).lerp(DUSK, 4 * t * (1 - t) * 0.55);
+    this.uniforms.bottom.value.copy(DAY.bottom).lerp(NIGHT.bottom, t).lerp(DUSK, 4 * t * (1 - t) * 0.3);
+    this.horizon.copy(this.uniforms.mid.value);
+    // Sun sets out of view, moon rises into it.
+    this.sun.position.set(-0.11, 0.36 - t * 0.95, -1).multiplyScalar(300);
+    this.moon.position.set(0.1, -0.6 + t * 0.95, -1).multiplyScalar(300);
+    (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, t * 1.2 - 0.2);
+    this.cloudMat.emissiveIntensity = 0.55 * (1 - t);
+    this.cloudMat.color.setRGB(1 - t * 0.88, 1 - t * 0.86, 1 - t * 0.74);
+  }
+
+  dispose(): void {
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mat = m.material as THREE.Material | undefined;
+      if (mat) { (mat as THREE.SpriteMaterial).map?.dispose(); mat.dispose(); }
+    });
+  }
+}
+
+function discTexture(kind: 'sun' | 'moon'): THREE.Texture {
+  const N = 16;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const ctx = c.getContext('2d')!;
+  if (kind === 'sun') {
+    ctx.fillStyle = '#fff2a8'; ctx.fillRect(2, 2, 12, 12);
+    ctx.fillStyle = '#ffe066'; ctx.fillRect(3, 3, 10, 10);
+    ctx.fillStyle = '#fffbe0'; ctx.fillRect(5, 5, 6, 6);
+    ctx.fillStyle = 'rgba(255,250,225,0.55)'; ctx.fillRect(0, 4, 16, 8); ctx.fillRect(4, 0, 8, 16);
+    ctx.fillStyle = '#ffe066'; ctx.fillRect(3, 3, 10, 10);
+    ctx.fillStyle = '#fffbe0'; ctx.fillRect(5, 5, 6, 6);
+  } else {
+    ctx.fillStyle = '#e8ecf8'; ctx.fillRect(3, 3, 10, 10);
+    ctx.fillStyle = '#c4cbe0'; ctx.fillRect(5, 5, 2, 2); ctx.fillRect(9, 8, 3, 3); ctx.fillRect(6, 10, 2, 1);
+    ctx.fillStyle = 'rgba(200,215,255,0.3)'; ctx.fillRect(2, 2, 12, 12);
+    ctx.fillStyle = '#e8ecf8'; ctx.fillRect(3, 3, 10, 10);
+    ctx.fillStyle = '#c4cbe0'; ctx.fillRect(5, 5, 2, 2); ctx.fillRect(9, 8, 3, 3); ctx.fillRect(6, 10, 2, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

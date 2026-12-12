@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+// Generates design/content-review/content-review.md: the whole built-in bank as
+// tables per biome (text | variants | grade | tags | hint), for the parent to review.
+// Usage: node scripts/gen-content-review.mjs
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runnerImport } from 'vite';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const load = async (p) => (await runnerImport(resolve(root, p), { root, configFile: false, logLevel: 'error' })).module;
+
+const { WORDS } = await load('src/content/bank-words.ts');
+const { SENTENCES } = await load('src/content/bank-sentences.ts');
+const { BIOMES } = await load('src/content/biomes.ts');
+const { RECIPES } = await load('src/content/recipes.ts');
+
+const BIOME_HE = { meadow: 'אחו', forest: 'יער', desert: 'מדבר', mountains: 'הרים', caves: 'מערות', fire: 'ממלכת האש' };
+const GRADE_HE = { 2: 'ב׳', 3: 'ג׳', 4: 'ד׳', 5: 'ד׳ ומעלה' };
+const TAG_HE = {
+  'tet-tav': 'ט/ת', 'kaf-kuf': 'כ/ק', 'samech-sin': 'ס/שׂ', 'alef-ayin': 'א/ע', 'het-chaf': 'ח/כ', 'vav-bet': 'ו/ב',
+  'final-letters': 'אותיות סופיות', 'male-haser': 'כתיב מלא', 'he-alef-end': 'ה/א בסוף', 'double-vav-yod': 'וו/יי',
+  prefix: 'אותיות שימוש', 'plural-suffix': 'ים/ות', basic: 'כללי',
+};
+
+const cell = (s) => String(s ?? '').replace(/\|/g, '\\|');
+const tags = (t) => t.map((x) => TAG_HE[x] ?? x).join(', ');
+const recipeWord = new Map(RECIPES.map((r) => [r.wordId, r.id]));
+
+const out = [
+  '# בדיקת מאגר המילים והמשפטים',
+  '',
+  'קובץ זה נוצר אוטומטית (`node scripts/gen-content-review.mjs`). אין לערוך אותו ידנית.',
+  'הכתיב הוא כתיב מלא. "גרסאות" הן כתיבים נוספים שהמשחק מקבל. ⚒ מסמן מילה של מתכון.',
+  '',
+  `סך הכול: ${WORDS.length} מילים, ${SENTENCES.length} משפטים.`,
+  '',
+];
+
+for (const b of [...BIOMES].sort((a, z) => a.order - z.order)) {
+  const ws = WORDS.filter((w) => w.biome === b.id);
+  const ss = SENTENCES.filter((s) => s.biome === b.id);
+  out.push(`## ${BIOME_HE[b.id] ?? b.id} (${ws.length} מילים, ${ss.length} משפטים)`, '');
+  if (ws.length) {
+    out.push('| מילה | גרסאות | כיתה | מלכודות כתיב | רמז |', '|---|---|---|---|---|');
+    for (const w of ws) {
+      const mark = recipeWord.has(w.id) ? ' ⚒' : '';
+      out.push(`| ${cell(w.text)}${mark} | ${cell((w.variants ?? []).join(', '))} | ${GRADE_HE[w.grade]} | ${cell(tags(w.tags))} | ${cell(w.hint)} |`);
+    }
+    out.push('');
+  }
+  if (ss.length) {
+    out.push('| משפט | כיתה | מלכודות כתיב | מילים במוקד |', '|---|---|---|---|');
+    for (const s of ss) {
+      out.push(`| ${cell(s.text)} | ${GRADE_HE[s.grade]} | ${cell(tags(s.tags))} | ${cell(s.focus.join(', '))} |`);
+    }
+    out.push('');
+  }
+}
+
+// Texts that appear in more than one biome (each repeat costs a slot in the later biome).
+const firstBy = new Map();
+const repeats = [];
+for (const i of [...WORDS, ...SENTENCES]) {
+  const prev = firstBy.get(i.text);
+  if (prev) repeats.push([i.text, prev, i]);
+  else firstBy.set(i.text, i);
+}
+if (repeats.length) {
+  out.push(`## חזרות בין עולמות (${repeats.length})`, '', '| טקסט | מופיע לראשונה | חוזר ב |', '|---|---|---|');
+  for (const [t, a, b] of repeats) out.push(`| ${cell(t)} | ${BIOME_HE[a.biome]} (${a.id}) | ${BIOME_HE[b.biome]} (${b.id}) |`);
+  out.push('');
+}
+
+const file = resolve(root, 'design/content-review/content-review.md');
+mkdirSync(dirname(file), { recursive: true });
+writeFileSync(file, out.join('\n'), 'utf8');
+console.log(`wrote ${file} (${WORDS.length} words, ${SENTENCES.length} sentences)`);

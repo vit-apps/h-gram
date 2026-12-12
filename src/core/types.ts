@@ -162,10 +162,13 @@ export type BlockId =
 /** Materials that drop from mining and are spent in recipes (not placeable by themselves). */
 export type MaterialId = 'stick' | 'coal' | 'iron' | 'gold' | 'diamond' | 'emerald' | 'string' | 'apple' | 'golden-apple';
 
-export type InventoryId = BlockId | MaterialId;
+/** Tools are owned items (count ≥ 1 = owned) stored in the inventory. */
+export type ToolId = 'sword' | 'pickaxe' | 'shield';
+
+export type InventoryId = BlockId | MaterialId | ToolId;
 
 /** Things you can craft. Crafted items are mostly placeable blocks. */
-export type CraftId = BlockId | 'sword' | 'pickaxe' | 'shield';
+export type CraftId = BlockId | ToolId;
 
 export interface Recipe {
   id: CraftId;

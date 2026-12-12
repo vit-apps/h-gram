@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import { KEYBOARD_ROWS, createHebrewKeyboard, keyboardSetDisabled, keyboardSetSubmit } from '../../../src/ui/components/keyboard';
+
+function make() {
+  const calls = { keys: [] as string[], back: 0, space: 0, submit: 0, sfx: 0 };
+  const kb = createHebrewKeyboard({
+    onKey: (ch) => calls.keys.push(ch),
+    onBackspace: () => { calls.back += 1; },
+    onSpace: () => { calls.space += 1; },
+    onSubmit: () => { calls.submit += 1; },
+    sfx: () => { calls.sfx += 1; },
+  });
+  document.body.appendChild(kb);
+  return { kb, calls };
+}
+
+describe('hebrew keyboard (SI-1452)', () => {
+  it('has the SI-1452 letter rows in typing order', () => {
+    expect(KEYBOARD_ROWS.map((r) => r.join(''))).toEqual(['קראטוןםפ', 'שדגכעיחלךף', 'זסבהנמצתץ']);
+  });
+
+  it('covers all 27 Hebrew letters exactly once', () => {
+    const all = KEYBOARD_ROWS.flat();
+    expect(all).toHaveLength(27);
+    expect(new Set(all).size).toBe(27);
+    for (const ch of 'אבגדהוזחטיכלמנסעפצקרשתךםןףץ') expect(all).toContain(ch);
+  });
+
+  it('renders one key button per letter plus backspace, space and submit', () => {
+    const { kb } = make();
+    expect(kb.querySelectorAll('.kb-key')).toHaveLength(27 + 3);
+    expect(kb.querySelector('[data-testid="key-ש"]')).not.toBeNull();
+    expect(kb.querySelector('[data-testid="key-backspace"]')).not.toBeNull();
+    expect(kb.querySelector('[data-testid="key-space"]')).not.toBeNull();
+    expect(kb.querySelector('[data-testid="key-submit"]')).not.toBeNull();
+  });
+
+  it('never contains a focusable text input', () => {
+    const { kb } = make();
+    expect(kb.querySelector('input, textarea, [contenteditable]')).toBeNull();
+    kb.querySelectorAll('button').forEach((b) => expect(b.getAttribute('tabindex')).toBe('-1'));
+  });
+
+  it('calls the handlers and the tap sound', () => {
+    const { kb, calls } = make();
+    (kb.querySelector('[data-testid="key-ש"]') as HTMLElement).click();
+    (kb.querySelector('[data-testid="key-ל"]') as HTMLElement).click();
+    (kb.querySelector('[data-testid="key-backspace"]') as HTMLElement).click();
+    (kb.querySelector('[data-testid="key-space"]') as HTMLElement).click();
+    (kb.querySelector('[data-testid="key-submit"]') as HTMLElement).click();
+    expect(calls.keys).toEqual(['ש', 'ל']);
+    expect(calls.back).toBe(1);
+    expect(calls.space).toBe(1);
+    expect(calls.submit).toBe(1);
+    expect(calls.sfx).toBe(5);
+  });
+
+  it('omits the space key when onSpace is not given', () => {
+    const kb = createHebrewKeyboard({ onKey: vi.fn(), onBackspace: vi.fn(), onSubmit: vi.fn() });
+    expect(kb.querySelector('[data-testid="key-space"]')).toBeNull();
+  });
+
+  it('has only Hebrew visible text and Hebrew aria labels', () => {
+    const { kb } = make();
+    expect(/[A-Za-z]/.test(kb.textContent ?? '')).toBe(false);
+    kb.querySelectorAll('[aria-label]').forEach((el) => expect(/[A-Za-z]/.test(el.getAttribute('aria-label') ?? '')).toBe(false));
+  });
+
+  it('can disable submit and the whole keyboard', () => {
+    const { kb } = make();
+    keyboardSetSubmit(kb, false);
+    expect((kb.querySelector('.kb-submit') as HTMLButtonElement).disabled).toBe(true);
+    keyboardSetSubmit(kb, true);
+    expect((kb.querySelector('.kb-submit') as HTMLButtonElement).disabled).toBe(false);
+    keyboardSetDisabled(kb, true);
+    kb.querySelectorAll('button').forEach((b) => expect((b as HTMLButtonElement).disabled).toBe(true));
+  });
+});

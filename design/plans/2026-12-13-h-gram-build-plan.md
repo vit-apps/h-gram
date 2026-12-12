@@ -83,7 +83,7 @@ A perfect round (5/5) adds a bonus of +1 rarest material dropped that round and 
 - Each mob uses its item's current `ladder[level]` exercise. When all mobs are defeated, day returns.
 - While mobs remain: the boss is locked and tier-3+ drops are halved.
 
-**Boss.** Ready when at least `bossThreshold` (0.6) of the current biome's built-in items are at level ≥ 2, there are no mobs, and hearts ≥ 3. A boss fight is 6 exercises: 2 word items at `hear-type`, 2 sentence items at their level, and 2 at `dictation`. 5 or more correct wins: the next biome unlocks, `expandForBiome` runs, the reward skin is granted and the `victory` sfx plays. Losing costs nothing extra beyond hearts; the boss can be retried.
+**Boss.** Ready when at least `bossThreshold` (see the biome table) of the current biome's built-in items are at level ≥ 2, there are no mobs, and hearts ≥ 3. A boss fight is 6 exercises: 2 word items at `hear-type`, 2 sentence items at their level, and 2 at `dictation`. 4 or more correct wins: the next biome unlocks, `expandForBiome` runs, the reward skin is granted and the `victory` sfx plays. Losing costs nothing extra beyond hearts; the boss can be retried.
 
 **Crafting.** The child picks a recipe that's affordable from the inventory. The exercise is `hear-type` for the recipe word (or `hear-tiles` if that word's level < 4). Correct → pay the cost and add `yields`. Wrong → no cost is paid, a heart is lost, and the word is queued as a miss.
 
@@ -106,7 +106,7 @@ A perfect round (5/5) adds a bonus of +1 rarest material dropped that round and 
 | caves | 4 | [4] | coal-ore gold-ore gold-block glow-stone | cave-dragon | miner | 130 / 50 |
 | fire | 5 | [5] | lava-rock diamond-ore diamond-block emerald-block | fire-king | fire-hero | 120 / 45 |
 
-`bossThreshold` is 0.6 for every biome. `classic` is the starting skin; `ninja` and `astronaut` come from emerald trade, and `astronaut` is also granted by `all-biomes`.
+`bossThreshold`: meadow 0.35, other biomes 0.5 (lowered from 0.6 on the game designer's pacing analysis; see design/specs/game-rules-tuning.md). Boss win = 4 of 6. `classic` is the starting skin; `ninja` and `astronaut` come from emerald trade, and `astronaut` is also granted by `all-biomes`.
 
 Recipes (`src/content/recipes.ts`). The word ids must exist in the bank with a matching `craftId`.
 

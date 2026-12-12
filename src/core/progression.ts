@@ -1,0 +1,201 @@
+import type {
+  AchievementId, BiomeDef, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseType, ItemProgress, Rng,
+  SaveState, SkinId,
+} from './types';
+import { SENTENCE_LADDER } from './types';
+import { applyOutcomeForKind, exerciseTypeFor, newProgress } from './mastery';
+import { addXp, invCount, mobsWaiting, XP } from './economy';
+import { ALL_BIOME_IDS, previousDayKey, todayKey } from './state';
+
+/**
+ * Boss, biome unlocks, per-exercise bookkeeping, achievements.
+ */
+
+export const BOSS = {
+  size: 6,
+  /** Correct answers (of 6) needed to win. */
+  winAt: 4,
+  minHearts: 3,
+  /** Mastery level an item must reach to count toward the boss threshold. */
+  readyLevel: 2,
+} as const;
+
+function currentBuiltin(state: SaveState, content: ContentItem[]): ContentItem[] {
+  return content.filter((c) => c.source === 'builtin' && c.biome === state.biomes.current);
+}
+
+/** Share of the current biome's built-in items at level ≥ 2, and the threshold (for a "boss wakes in…" bar). */
+export function bossProgress(state: SaveState, content: ContentItem[], biomes: readonly BiomeDef[]): { ratio: number; threshold: number; missing: number } {
+  const def = biomes.find((b) => b.id === state.biomes.current);
+  const items = currentBuiltin(state, content);
+  const ready = items.filter((c) => (state.progress[c.id]?.level ?? 0) >= BOSS.readyLevel).length;
+  const threshold = def?.bossThreshold ?? 1;
+  const ratio = items.length ? ready / items.length : 0;
+  return { ratio, threshold, missing: Math.max(0, Math.ceil(threshold * items.length) - ready) };
+}
+
+/** Threshold reached, no mobs waiting, hearts ≥ 3, and this biome's boss not yet beaten. */
+export function bossReady(state: SaveState, content: ContentItem[], biomes: readonly BiomeDef[]): boolean {
+  if (state.biomes.bossesBeaten.includes(state.biomes.current)) return false;
+  if (!biomes.some((b) => b.id === state.biomes.current)) return false;
+  if (mobsWaiting(state) || state.hearts < BOSS.minHearts) return false;
+  const { ratio, threshold } = bossProgress(state, content, biomes);
+  return currentBuiltin(state, content).length > 0 && ratio >= threshold;
+}
+
+/**
+ * 6 boss exercises: 2 words at hear-type, 2 sentences at their own level, 2 sentences at dictation
+ * (the best-known sentences get dictation). Missing sentences are replaced by words at hear-type.
+ */
+export function bossExercises(state: SaveState, content: ContentItem[], rng: Rng): { itemId: string; type: ExerciseType }[] {
+  const level = (c: ContentItem) => state.progress[c.id]?.level ?? -1;
+  const best = (items: ContentItem[]) => rng.shuffle(items).sort((a, b) => level(b) - level(a));
+  let pool = currentBuiltin(state, content);
+  if (pool.length < BOSS.size) {
+    pool = content.filter((c) => c.source === 'builtin' && state.biomes.unlocked.includes(c.biome));
+  }
+  const ws = best(pool.filter((c) => c.kind === 'word'));
+  const ss = best(pool.filter((c) => c.kind === 'sentence'));
+  const dict = ss.slice(0, 2);
+  const own = ss.slice(2, 4);
+  const wordsNeeded = 2 + (2 - dict.length) + (2 - own.length);
+  const wordPicks = ws.slice(0, wordsNeeded);
+  const out: { itemId: string; type: ExerciseType }[] = [];
+  const w = () => { const c = wordPicks.shift(); if (c) out.push({ itemId: c.id, type: 'hear-type' }); };
+  const o = () => { const c = own.shift(); if (c) out.push({ itemId: c.id, type: exerciseTypeFor(c, state.progress[c.id]) }); else w(); };
+  const d = () => { const c = dict.shift(); if (c) out.push({ itemId: c.id, type: 'dictation' }); else w(); };
+  w(); o(); w(); o(); d(); d();
+  return out;
+}
+
+export function bossWon(correctCount: number): boolean {
+  return correctCount >= BOSS.winAt;
+}
+
+/** Marks the current boss beaten, grants its skin, unlocks and moves to the next biome (null after the last). */
+export function winBoss(state: SaveState, biomes: readonly BiomeDef[]): { unlocked: BiomeId | null; skin: SkinId } {
+  const cur = state.biomes.current;
+  const def = biomes.find((b) => b.id === cur);
+  if (!state.biomes.bossesBeaten.includes(cur)) state.biomes.bossesBeaten.push(cur);
+  const skin: SkinId = def?.rewardSkin ?? 'classic';
+  if (!state.skins.includes(skin)) state.skins.push(skin);
+  const ordered = [...biomes].sort((a, b) => a.order - b.order);
+  const next = def ? ordered.find((b) => b.order > def.order) : undefined;
+  let unlocked: BiomeId | null = null;
+  if (next) {
+    if (!state.biomes.unlocked.includes(next.id)) {
+      state.biomes.unlocked.push(next.id);
+      unlocked = next.id;
+    }
+    state.biomes.current = next.id;
+  }
+  return { unlocked, skin };
+}
+
+// ───────────── per-exercise bookkeeping ─────────────
+
+const MAX_DAILY_ENTRIES = 90;
+/** Time counted per exercise is capped (a phone left on the table shouldn't count as play). */
+const MAX_COUNTED_MS = 3 * 60_000;
+
+const SENTENCE_TYPES: ReadonlySet<ExerciseType> = new Set(SENTENCE_LADDER);
+
+/**
+ * Records one answered exercise: mastery progress, pendingMisses (wrong, not a current mob),
+ * +2 XP when correct, totals, today's DailyStat and the day streak.
+ * context 'recovery': only stats/streak change (recovery never moves mastery or adds misses).
+ */
+export function recordExercise(state: SaveState, outcome: ExerciseOutcome, now: number, opts: { context?: ExerciseContext } = {}): void {
+  const { spec, correct } = outcome;
+  const id = spec.itemId;
+  const recovery = opts.context === 'recovery';
+
+  if (!recovery) {
+    const kind = SENTENCE_TYPES.has(spec.type) ? 'sentence' : 'word';
+    const p: ItemProgress = state.progress[id] ?? newProgress(now);
+    state.progress[id] = applyOutcomeForKind(p, kind, correct, outcome.timeMs, now);
+    if (correct) addXp(state, XP.correct);
+    else if (!state.night.mobs.includes(id) && !state.night.pendingMisses.includes(id)) {
+      state.night.pendingMisses.push(id);
+    }
+  }
+
+  const st = state.stats;
+  st.totalExercises += 1;
+  if (correct) st.totalCorrect += 1;
+
+  const today = todayKey(now);
+  let day = st.daily.find((d) => d.day === today);
+  if (!day) {
+    day = { day: today, exercises: 0, correct: 0, minutes: 0 };
+    st.daily.push(day);
+    if (st.daily.length > MAX_DAILY_ENTRIES) st.daily.splice(0, st.daily.length - MAX_DAILY_ENTRIES);
+  }
+  day.exercises += 1;
+  if (correct) day.correct += 1;
+  day.minutes += Math.min(Math.max(0, outcome.timeMs), MAX_COUNTED_MS) / 60_000;
+
+  if (st.lastPlayDay !== today) {
+    st.streakDays = st.lastPlayDay !== null && st.lastPlayDay === previousDayKey(today) ? st.streakDays + 1 : 1;
+    st.lastPlayDay = today;
+  }
+}
+
+export function isPerfectRound(results: readonly boolean[]): boolean {
+  return results.length > 0 && results.every(Boolean);
+}
+
+// ───────────── achievements ─────────────
+
+/** Event facts that can't be derived from the save state alone. */
+export interface AchievementHints {
+  crafted?: boolean;
+  perfectRound?: boolean;
+  /** The exercise just answered (for dictation-master / robot-fixer). */
+  outcome?: ExerciseOutcome;
+}
+
+/** Distinct items answered correctly at least once ("words I know"). */
+export function knownItems(state: SaveState): number {
+  return Object.values(state.progress).filter((p) => p.correct > 0).length;
+}
+
+const RULES: Record<AchievementId, (s: SaveState, h: AchievementHints) => boolean> = {
+  'first-block': (s) => s.stats.blocksPlaced >= 1,
+  'first-craft': (_s, h) => !!h.crafted,
+  'first-night': (s) => s.night.lastNightDay !== null && !s.night.active,
+  'first-boss': (s) => s.biomes.bossesBeaten.length >= 1,
+  'streak-3': (s) => s.stats.streakDays >= 3,
+  'streak-7': (s) => s.stats.streakDays >= 7,
+  'streak-30': (s) => s.stats.streakDays >= 30,
+  'words-50': (s) => knownItems(s) >= 50,
+  'words-200': (s) => knownItems(s) >= 200,
+  'words-500': (s) => knownItems(s) >= 500,
+  'first-diamond': (s) => invCount(s, 'diamond') > 0 || invCount(s, 'diamond-block') > 0,
+  'perfect-round': (_s, h) => !!h.perfectRound,
+  'builder-100': (s) => s.stats.blocksPlaced >= 100,
+  'builder-1000': (s) => s.stats.blocksPlaced >= 1000,
+  'quest-done': (s) => s.parentLists.some((l) => l.questDone),
+  'dictation-master': (s, h) =>
+    !!h.outcome && h.outcome.correct && h.outcome.spec.type === 'dictation' &&
+    (s.progress[h.outcome.spec.itemId]?.level ?? 0) >= 3,
+  'robot-fixer': (_s, h) => !!h.outcome && h.outcome.correct && h.outcome.spec.type === 'broken-ai',
+  'all-biomes': (s) => ALL_BIOME_IDS.every((b) => s.biomes.bossesBeaten.includes(b)),
+};
+
+/**
+ * Returns newly earned achievements and writes them (value = time earned).
+ * 'all-biomes' also grants the astronaut skin. Call after every exercise, craft, placement and boss.
+ */
+export function checkAchievements(state: SaveState, now: number = Date.now(), hints: AchievementHints = {}): AchievementId[] {
+  const earned: AchievementId[] = [];
+  for (const id of Object.keys(RULES) as AchievementId[]) {
+    if (state.achievements[id] !== undefined) continue;
+    if (RULES[id](state, hints)) {
+      state.achievements[id] = now;
+      earned.push(id);
+    }
+  }
+  if (earned.includes('all-biomes') && !state.skins.includes('astronaut')) state.skins.push('astronaut');
+  return earned;
+}

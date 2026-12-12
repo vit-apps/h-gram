@@ -1,0 +1,84 @@
+/**
+ * In-game Hebrew keyboard (layout SI-1452, ADR-0010). The phone's own
+ * keyboard never opens in exercises: it would autocorrect for the child.
+ * Plain buttons only: no focusable text inputs anywhere.
+ */
+import { G } from '../../i18n/he-game';
+import { h } from '../dom';
+
+/** Rows in typing order. In an RTL container the first key is the rightmost. */
+export const KEYBOARD_ROWS: readonly (readonly string[])[] = [
+  ['ק', 'ר', 'א', 'ט', 'ו', 'ן', 'ם', 'פ'],
+  ['ש', 'ד', 'ג', 'כ', 'ע', 'י', 'ח', 'ל', 'ך', 'ף'],
+  ['ז', 'ס', 'ב', 'ה', 'נ', 'מ', 'צ', 'ת', 'ץ'],
+];
+
+export interface KeyboardOpts {
+  onKey(ch: string): void;
+  onBackspace(): void;
+  onSpace?(): void;
+  onSubmit(): void;
+  /** Called on every key press for the tap sound. */
+  sfx?: () => void;
+}
+
+export function createHebrewKeyboard(opts: KeyboardOpts): HTMLElement {
+  const press = (fn: () => void) => (ev: Event) => {
+    ev.preventDefault();
+    opts.sfx?.();
+    fn();
+  };
+
+  const letterRows = KEYBOARD_ROWS.map((row, r) =>
+    h('div', { class: ['kb-row', `kb-row-${r + 1}`] },
+      row.map((ch) =>
+        h('button', {
+          type: 'button',
+          class: 'kb-key',
+          tabindex: '-1',
+          testid: `key-${ch}`,
+          'data-key': ch,
+          'aria-label': ch,
+          onclick: press(() => opts.onKey(ch)),
+        }, h('span', { class: 'kb-glyph' }, ch)),
+      ),
+    ),
+  );
+
+  const bottom = h('div', { class: 'kb-row kb-row-bottom' },
+    h('button', {
+      type: 'button', class: 'kb-key kb-fn kb-back', tabindex: '-1', testid: 'key-backspace',
+      'aria-label': G.exercise.backspace, onclick: press(() => opts.onBackspace()),
+    }, h('span', { class: 'kb-glyph' }, '⌫')),
+    opts.onSpace
+      ? h('button', {
+          type: 'button', class: 'kb-key kb-space', tabindex: '-1', testid: 'key-space',
+          'aria-label': G.exercise.space, onclick: press(() => opts.onSpace?.()),
+        }, h('span', { class: 'kb-glyph' }, G.exercise.space))
+      : h('span', { class: 'kb-gap' }),
+    h('button', {
+      type: 'button', class: 'kb-key kb-fn kb-submit', tabindex: '-1', testid: 'key-submit',
+      'aria-label': G.exercise.submit, onclick: press(() => opts.onSubmit()),
+    }, h('span', { class: 'kb-glyph' }, '✔')),
+  );
+
+  return h('div', {
+    class: 'kb', dir: 'rtl', role: 'group', 'aria-label': G.exercise.keyboard, testid: 'keyboard',
+    // never let a key press steal focus or select text
+    onpointerdown: (ev: Event) => ev.preventDefault(),
+  }, ...letterRows, bottom);
+}
+
+/** Enable/disable the ✔ key (e.g. until something is typed). */
+export function keyboardSetSubmit(kb: HTMLElement, enabled: boolean): void {
+  const btn = kb.querySelector<HTMLButtonElement>('.kb-submit');
+  if (!btn) return;
+  btn.disabled = !enabled;
+  btn.classList.toggle('is-disabled', !enabled);
+}
+
+/** Disable the whole keyboard (after submitting). */
+export function keyboardSetDisabled(kb: HTMLElement, disabled: boolean): void {
+  kb.querySelectorAll<HTMLButtonElement>('button').forEach((b) => { b.disabled = disabled; });
+  kb.classList.toggle('kb-off', disabled);
+}

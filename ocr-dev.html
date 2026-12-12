@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>בדיקת זיהוי כתב</title>
+  <!-- Developer-only page for checking src/platform/ocr.ts and share.ts in a real browser.
+       Not part of the game build (vite only builds index.html). -->
+</head>
+<body>
+  <canvas id="c" width="900" height="300"></canvas>
+  <pre id="out"></pre>
+  <script type="module">
+    import { recognizeHebrew, preprocessImage } from '/src/platform/ocr.ts';
+    import { recordClip } from '/src/platform/share.ts';
+
+    /** Draw lines of Hebrew text black-on-white and return a PNG blob. */
+    async function renderText(lines, opts = {}) {
+      const { font = '64px "Arial Hebrew", Arial, sans-serif', lineHeight = 96, noise = 0, fade = 0 } = opts;
+      const c = document.getElementById('c');
+      c.width = 1000; c.height = lineHeight * lines.length + 60;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#000'; ctx.font = font; ctx.direction = 'rtl'; ctx.textAlign = 'right';
+      lines.forEach((l, i) => ctx.fillText(l, c.width - 40, 80 + i * lineHeight));
+      if (fade) { ctx.fillStyle = `rgba(255,255,255,${fade})`; ctx.fillRect(0, 0, c.width, c.height); }
+      for (let i = 0; i < noise; i++) { ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.4})`; ctx.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2); }
+      return await new Promise((r) => c.toBlob(r, 'image/png'));
+    }
+
+    /** Same as recognizeHebrew but without the canvas pre-processing (to compare). */
+    async function recognizeRaw(blob) {
+      const { createWorker } = await import('tesseract.js');
+      const w = await createWorker('heb', 1, { workerPath: './ocr/worker.min.js', corePath: './ocr/', langPath: './ocr/', cacheMethod: 'none' });
+      try { return (await w.recognize(blob)).data.text.trim(); } finally { await w.terminate(); }
+    }
+
+    window.hg = { recognizeRaw, preprocessImage, renderText, recognizeHebrew, recordClip, canvas: () => document.getElementById('c') };
+    document.getElementById('out').textContent = 'מוכן';
+  </script>
+</body>
+</html>

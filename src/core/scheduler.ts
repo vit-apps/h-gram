@@ -1,0 +1,194 @@
+import type { ContentItem, ItemProgress, Rng, SaveState } from './types';
+import { ROUND_SIZE } from './types';
+import { ladderFor } from './mastery';
+import { todayKey } from './state';
+
+/**
+ * Round building, due items, night start/end. See design/specs/game-rules-tuning.md.
+ */
+
+export const ROUND = {
+  maxDue: 2,
+  maxParent: 2,
+  /** Current-biome share of the in-progress fill. */
+  currentBiomeShare: 0.7,
+  /** New items per round by working-set size (seen items below level 2). */
+  newWhenSmall: 2, smallWorkingSet: 8,
+  newWhenMedium: 1, mediumWorkingSet: 15,
+} as const;
+
+export const NIGHT = {
+  maxMobs: 6,
+  missesTrigger: 5,
+  /** A session starts after this long without an exercise. */
+  sessionGapMs: 30 * 60_000,
+} as const;
+
+const isDue = (p: ItemProgress | undefined, now: number) => !!p && p.seen > 0 && p.due <= now;
+
+/** Ids of seen items whose review is due, most overdue first. */
+export function dueItems(state: SaveState, content: ContentItem[], now: number): string[] {
+  return content
+    .filter((c) => isDue(state.progress[c.id], now))
+    .sort((a, b) => (state.progress[a.id] as ItemProgress).due - (state.progress[b.id] as ItemProgress).due)
+    .map((c) => c.id);
+}
+
+function activeListIds(state: SaveState): Set<string> {
+  return new Set(state.parentLists.filter((l) => l.active).map((l) => l.id));
+}
+
+function isParentActive(item: ContentItem, active: Set<string>): boolean {
+  return item.source === 'parent' && !!item.listId && active.has(item.listId);
+}
+
+/** Built-in items of unlocked biomes, plus items of active parent lists. */
+function eligible(state: SaveState, item: ContentItem, active: Set<string>): boolean {
+  if (item.source === 'parent') return isParentActive(item, active);
+  return state.biomes.unlocked.includes(item.biome);
+}
+
+/** Due first, then never seen, then lowest level; random among equals. */
+function byNeed(state: SaveState, items: ContentItem[], rng: Rng, now: number): ContentItem[] {
+  const score = (c: ContentItem) => {
+    const p = state.progress[c.id];
+    if (isDue(p, now)) return 0;
+    if (!p || p.seen === 0) return 1;
+    return 2 + p.level;
+  };
+  return rng.shuffle(items).sort((a, b) => score(a) - score(b));
+}
+
+function pickWeighted(items: ContentItem[], state: SaveState, rng: Rng): ContentItem {
+  // weaker items (lower level) are picked more often
+  const w = items.map((c) => ladderFor(c).length - (state.progress[c.id]?.level ?? 0));
+  const total = w.reduce((s, x) => s + x, 0);
+  let r = rng.next() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= w[i] as number;
+    if (r < 0) return items[i] as ContentItem;
+  }
+  return items[items.length - 1] as ContentItem;
+}
+
+/**
+ * Item ids for one round (default 5), unique, due items first.
+ * With opts.listId: a quest round from that parent list only.
+ * Items that are tonight's mobs are left out (they are fought as mobs).
+ */
+export function buildRound(
+  state: SaveState,
+  content: ContentItem[],
+  rng: Rng,
+  now: number,
+  opts: { size?: number; listId?: string } = {},
+): string[] {
+  const size = opts.size ?? ROUND_SIZE;
+  if (opts.listId) {
+    const fromList = content.filter((c) => c.listId === opts.listId);
+    const list = state.parentLists.find((l) => l.id === opts.listId);
+    const ids = new Set(fromList.map((c) => c.id));
+    for (const c of list?.items ?? []) if (!ids.has(c.id)) { fromList.push(c); ids.add(c.id); }
+    return byNeed(state, fromList, rng, now).slice(0, size).map((c) => c.id);
+  }
+
+  const active = activeListIds(state);
+  const mobs = state.night.active ? new Set(state.night.mobs) : new Set<string>();
+  const pool = content.filter((c) => eligible(state, c, active) && !mobs.has(c.id));
+  const chosen: string[] = [];
+  const taken = new Set<string>();
+  const add = (id: string) => {
+    if (chosen.length < size && !taken.has(id)) { chosen.push(id); taken.add(id); }
+  };
+  const free = (c: ContentItem) => !taken.has(c.id);
+  const unseen = (c: ContentItem) => !state.progress[c.id] || (state.progress[c.id] as ItemProgress).seen === 0;
+  const current = state.biomes.current;
+
+  // 1. due
+  for (const id of dueItems(state, pool, now).slice(0, ROUND.maxDue)) add(id);
+
+  // 2. active parent lists
+  const parent = byNeed(state, pool.filter((c) => isParentActive(c, active) && free(c)), rng, now);
+  for (const c of parent.slice(0, ROUND.maxParent)) add(c.id);
+
+  // 3. new items: current biome, built-in, lowest grade first
+  const newOrder = (items: ContentItem[]) => rng.shuffle(items).sort((a, b) => a.grade - b.grade);
+  const workingSet = pool.filter((c) => !unseen(c) && (state.progress[c.id] as ItemProgress).level < 2).length;
+  const newCount = workingSet < ROUND.smallWorkingSet ? ROUND.newWhenSmall
+    : workingSet < ROUND.mediumWorkingSet ? ROUND.newWhenMedium : 0;
+  const fresh = newOrder(pool.filter((c) => c.source === 'builtin' && c.biome === current && unseen(c) && free(c)));
+  for (const c of fresh.slice(0, newCount)) add(c.id);
+
+  // 4. fill with in-progress items, 70% current biome
+  const inProg = pool.filter((c) => !unseen(c));
+  while (chosen.length < size) {
+    const cur = inProg.filter((c) => free(c) && c.biome === current);
+    const other = inProg.filter((c) => free(c) && c.biome !== current);
+    if (cur.length === 0 && other.length === 0) break;
+    const wantCurrent = rng.next() < ROUND.currentBiomeShare;
+    const from = (wantCurrent && cur.length > 0) || other.length === 0 ? cur : other;
+    add(pickWeighted(from, state, rng).id);
+  }
+
+  // 5. still short (early game): more new items, then anything eligible
+  if (chosen.length < size) {
+    const moreNew = [
+      ...newOrder(pool.filter((c) => c.biome === current && unseen(c) && free(c))),
+      ...newOrder(pool.filter((c) => c.biome !== current && unseen(c) && free(c))),
+    ];
+    for (const c of moreNew) add(c.id);
+    for (const c of rng.shuffle(pool)) add(c.id);
+  }
+  return chosen;
+}
+
+/** Epoch ms of the last answered exercise (0 if none). */
+export function lastActivity(state: SaveState): number {
+  let last = 0;
+  for (const p of Object.values(state.progress)) if (p.lastSeen > last) last = p.lastSeen;
+  return last;
+}
+
+/** True when the world screen mounts after more than 30 min without an exercise. */
+export function isSessionStart(state: SaveState, now: number): boolean {
+  const last = lastActivity(state);
+  return last > 0 && now - last > NIGHT.sessionGapMs;
+}
+
+/**
+ * Night falls when (a) a session starts, no night yet today, and something is due; or
+ * (b) 5+ misses are pending. Never while a night is already active.
+ * `sessionStart`: pass isSessionStart(state, now) on the first world-screen mount.
+ */
+export function shouldStartNight(state: SaveState, now: number, sessionStart: boolean): boolean {
+  if (state.night.active) return false;
+  if (state.night.pendingMisses.length >= NIGHT.missesTrigger) return true;
+  if (!sessionStart || state.night.lastNightDay === todayKey(now)) return false;
+  return Object.values(state.progress).some((p) => isDue(p, now));
+}
+
+/** mobs = pending misses ∪ most-overdue due items (max 6). Sets lastNightDay, clears used/unknown misses. */
+export function startNight(state: SaveState, content: ContentItem[], now: number): void {
+  const known = new Set(content.map((c) => c.id));
+  const mobs: string[] = [];
+  const push = (id: string) => {
+    if (mobs.length < NIGHT.maxMobs && known.has(id) && !mobs.includes(id)) mobs.push(id);
+  };
+  for (const id of state.night.pendingMisses) push(id);
+  for (const id of dueItems(state, content, now)) push(id);
+  state.night.mobs = mobs;
+  state.night.active = mobs.length > 0;
+  state.night.lastNightDay = todayKey(now);
+  state.night.pendingMisses = state.night.pendingMisses.filter((id) => known.has(id) && !mobs.includes(id));
+}
+
+/** Removes a defeated mob; when none remain, day returns. Returns true if the night just ended. */
+export function defeatMob(state: SaveState, itemId: string): boolean {
+  const before = state.night.mobs.length;
+  state.night.mobs = state.night.mobs.filter((id) => id !== itemId);
+  if (state.night.active && state.night.mobs.length === 0 && before > 0) {
+    state.night.active = false;
+    return true;
+  }
+  return false;
+}

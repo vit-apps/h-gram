@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>תצוגת מסכים</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1d140c; overflow: hidden; overscroll-behavior: none; }
+    #world, #ui, #overlay { position: fixed; inset: 0; }
+    #world { background: linear-gradient(#7cc4f0 0 45%, #5fae3a 45% 60%, #7a5634 60%); }
+    #ui, #overlay { pointer-events: none; }
+    #ui > *, #overlay > * { pointer-events: auto; }
+    #tools { position: fixed; inset-block-end: 0; inset-inline: 0; z-index: 999; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #000c; pointer-events: auto; }
+    #tools button { font: 12px sans-serif; padding: 4px 6px; }
+  </style>
+</head>
+<body>
+  <div id="world"></div>
+  <div id="ui"></div>
+  <div id="overlay"></div>
+  <div id="tools" hidden></div>
+  <script type="module" src="/src/ui/dev-main.ts"></script>
+</body>
+</html>

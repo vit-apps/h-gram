@@ -1,0 +1,242 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { BlockId, CraftId, InventoryId, MaterialId, SkinId } from '../../../src/core/types';
+import type { BiomeId } from '../../../src/core/types';
+import type { BossKind, MobKind } from '../../../src/app/contracts';
+import type { BoxPart, Pattern, VoxelModel } from '../../../src/art/types';
+import {
+  ART, appIconSvg, bgPatternCss, bossPortraitSvg, heartSvg, logoSvg, mobPortraitSvg, robotSvg, skinPreviewSvg, stoneButtonBg, villagerPortraitSvg,
+} from '../../../src/art';
+import { CONFUSABLE_PAIRS, GLYPHS, REQUIRED_CHARS, bitmap, buildOtf, otfToWoff2 } from '../../../scripts/gen-font.mjs';
+
+const BLOCKS: BlockId[] = [
+  'grass', 'dirt', 'stone', 'wood', 'planks', 'leaves', 'sand', 'sandstone', 'cactus',
+  'snow', 'ice', 'glass', 'brick', 'coal-ore', 'iron-ore', 'gold-ore', 'diamond-ore',
+  'iron-block', 'gold-block', 'diamond-block', 'emerald-block', 'lava-rock', 'glow-stone',
+  'wool-red', 'wool-blue', 'wool-yellow', 'wool-white', 'flower', 'torch', 'door', 'bed',
+  'chest', 'lantern', 'fence', 'bookshelf', 'crafting-table',
+];
+const MATERIALS: MaterialId[] = ['stick', 'coal', 'iron', 'gold', 'diamond', 'emerald', 'string', 'apple', 'golden-apple'];
+const CRAFTS: CraftId[] = [...BLOCKS, 'sword', 'pickaxe', 'shield'];
+const INVENTORY: InventoryId[] = [...BLOCKS, ...MATERIALS];
+const MOBS: MobKind[] = ['slime', 'skeleton', 'spider', 'zombie', 'ghost', 'golem'];
+const BOSSES: BossKind[] = ['sand-worm', 'treant', 'yeti', 'stone-giant', 'cave-dragon', 'fire-king'];
+const SKINS: SkinId[] = ['classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut'];
+const BIOMES: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
+
+function checkPattern(p: Pattern, dims: Array<[number, number]>, label: string): void {
+  const h = p.rows.length;
+  const w = p.rows[0]?.length ?? 0;
+  expect(dims.some(([dw, dh]) => dw === w && dh === h), `${label}: ${w}x${h} not in ${JSON.stringify(dims)}`).toBe(true);
+  for (const row of p.rows) expect(row.length, `${label}: ragged row`).toBe(w);
+  for (const row of p.rows) {
+    for (const ch of row) {
+      if (ch === '.') continue;
+      expect(p.palette[ch], `${label}: char '${ch}' missing from palette`).toBeTruthy();
+    }
+  }
+  for (const [k, v] of Object.entries(p.palette)) {
+    expect(k.length, `${label}: palette key`).toBe(1);
+    expect(k).not.toBe('.');
+    expect(v, `${label}: colour ${v}`).toMatch(/^#[0-9a-fA-F]{6}$/);
+  }
+}
+
+function checkModel(m: VoxelModel, label: string): void {
+  expect(m.parts.length).toBeGreaterThanOrEqual(2);
+  const names = new Set<string>();
+  for (const part of m.parts as BoxPart[]) {
+    expect(names.has(part.name), `${label}: duplicate part ${part.name}`).toBe(false);
+    names.add(part.name);
+    const [w, h, d] = part.size.map((v) => Math.max(1, Math.round(v))) as [number, number, number];
+    const allowed: Array<[number, number]> = [[16, 16], [w, h], [d, h], [w, d]];
+    checkPattern(part.faces.all, allowed, `${label}/${part.name}/all`);
+    for (const key of ['front', 'back', 'top'] as const) {
+      const p = part.faces[key];
+      if (p) checkPattern(p, allowed, `${label}/${part.name}/${key}`);
+    }
+    for (const n of [...part.size, ...part.pos]) expect(Number.isFinite(n)).toBe(true);
+  }
+}
+
+describe('block textures', () => {
+  it('has art for every BlockId and nothing else', () => {
+    expect(Object.keys(ART.blocks).sort()).toEqual([...BLOCKS].sort());
+  });
+  it.each(BLOCKS)('%s: top/side/bottom are 16x16 with palette chars', (id) => {
+    const b = ART.blocks[id];
+    for (const face of ['top', 'side', 'bottom'] as const) checkPattern(b[face], [[16, 16]], `${id}/${face}`);
+  });
+  it('transparent blocks really have transparent pixels, opaque ones have none', () => {
+    for (const id of BLOCKS) {
+      const b = ART.blocks[id];
+      const hasHole = ['top', 'side', 'bottom'].some((f) => b[f as 'top'].rows.some((r) => r.includes('.')));
+      if (b.transparent) expect(hasHole, id).toBe(true);
+      else expect(hasHole, `${id} is opaque but has holes`).toBe(false);
+    }
+  });
+  it('flags light-emitting and cross blocks as designed', () => {
+    for (const id of ['torch', 'lantern', 'glow-stone', 'lava-rock'] as BlockId[]) expect(ART.blocks[id].emissive).toBe(true);
+    for (const id of ['flower', 'torch'] as BlockId[]) expect(ART.blocks[id].cross).toBe(true);
+    for (const id of ['glass', 'leaves', 'flower', 'torch'] as BlockId[]) expect(ART.blocks[id].transparent).toBe(true);
+  });
+  it('different blocks do not share the same side texture', () => {
+    const seen = new Map<string, string>();
+    for (const id of BLOCKS) {
+      const key = JSON.stringify(ART.blocks[id].side);
+      expect(seen.has(key), `${id} duplicates ${seen.get(key)}`).toBe(false);
+      seen.set(key, id);
+    }
+  });
+});
+
+describe('models', () => {
+  it.each(MOBS)('mob %s', (k) => checkModel(ART.mobs[k], `mob ${k}`));
+  it.each(BOSSES)('boss %s is taller than every mob', (k) => {
+    checkModel(ART.bosses[k], `boss ${k}`);
+    const top = (m: VoxelModel) => Math.max(...m.parts.map((p) => p.pos[1] + p.size[1] / 2));
+    const tallestMob = Math.max(...MOBS.map((m) => top(ART.mobs[m])));
+    expect(top(ART.bosses[k])).toBeGreaterThan(tallestMob);
+  });
+  it('villager', () => checkModel(ART.villager, 'villager'));
+  it('has exactly the six mobs and six bosses', () => {
+    expect(Object.keys(ART.mobs).sort()).toEqual([...MOBS].sort());
+    expect(Object.keys(ART.bosses).sort()).toEqual([...BOSSES].sort());
+  });
+});
+
+describe('avatar', () => {
+  it.each(SKINS)('skin %s uses the classic proportions', (s) => {
+    const m = ART.avatar(s);
+    checkModel(m, `avatar ${s}`);
+    const get = (n: string) => m.parts.find((p) => p.name === n)!;
+    expect(get('head').size).toEqual([8, 8, 8]);
+    expect(get('body').size).toEqual([8, 12, 4]);
+    for (const n of ['arm-l', 'arm-r', 'leg-l', 'leg-r']) expect(get(n).size).toEqual([4, 12, 4]);
+    // feet on the ground, head on top: 32 units tall
+    expect(get('head').pos[1] + 4).toBe(32);
+  });
+  it('9 skins are visibly different from each other', () => {
+    const sigs = SKINS.map((s) => JSON.stringify(ART.avatar(s)));
+    expect(new Set(sigs).size).toBe(9);
+    const previews = SKINS.map((s) => skinPreviewSvg(s));
+    expect(new Set(previews).size).toBe(9);
+  });
+  it('is cached per skin', () => {
+    expect(ART.avatar('ninja')).toBe(ART.avatar('ninja'));
+  });
+});
+
+const LATIN = /[A-Za-z]/;
+function checkSvg(svg: string, label: string): void {
+  expect(svg.startsWith('<svg'), label).toBe(true);
+  expect(svg.endsWith('</svg>'), label).toBe(true);
+  expect(svg, label).not.toMatch(/<text|<title|<desc|aria-label|<script|<foreignObject/i);
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  expect(doc.querySelector('parsererror'), `${label}: parse error`).toBeNull();
+  expect(doc.documentElement.tagName.toLowerCase(), label).toBe('svg');
+  expect(doc.documentElement.getAttribute('viewBox'), label).toBeTruthy();
+  expect(svg, label).toContain('crispEdges');
+  // no text nodes with Latin letters
+  const textOnly = svg.replace(/<[^>]*>/g, '');
+  expect(textOnly, `${label}: text content`).not.toMatch(LATIN);
+  expect(doc.querySelectorAll('path, rect').length, `${label}: empty`).toBeGreaterThan(0);
+}
+
+describe('icons', () => {
+  it.each([...new Set<string>([...INVENTORY, ...CRAFTS])])('icon %s is a parseable svg without text', (id) => {
+    checkSvg(ART.icon(id as InventoryId), `icon ${id}`);
+  });
+  it('every icon is unique', () => {
+    const all = [...new Set<string>([...INVENTORY, ...CRAFTS])];
+    expect(new Set(all.map((id) => ART.icon(id as InventoryId))).size).toBe(all.length);
+  });
+  it('is stable across calls', () => {
+    expect(ART.icon('diamond')).toBe(ART.icon('diamond'));
+  });
+});
+
+describe('ui art', () => {
+  it('logo, hearts, robot, portraits, app icons', () => {
+    checkSvg(logoSvg(), 'logo');
+    checkSvg(appIconSvg(false), 'appicon');
+    checkSvg(appIconSvg(true), 'maskable');
+    checkSvg(heartSvg(true), 'heart');
+    checkSvg(heartSvg(false), 'heart empty');
+    expect(heartSvg(true)).not.toBe(heartSvg(false));
+    const robots = (['idle', 'talk', 'broken'] as const).map((m) => robotSvg(m));
+    robots.forEach((r, i) => checkSvg(r, `robot ${i}`));
+    expect(new Set(robots).size).toBe(3);
+    checkSvg(villagerPortraitSvg(), 'villager');
+    for (const k of MOBS) checkSvg(mobPortraitSvg(k), `mob ${k}`);
+    for (const k of BOSSES) checkSvg(bossPortraitSvg(k), `boss ${k}`);
+    for (const s of SKINS) checkSvg(skinPreviewSvg(s), `skin ${s}`);
+  });
+  it('stone button and biome backgrounds are css-safe data urls', () => {
+    const stone = stoneButtonBg();
+    expect(stone).toMatch(/^url\('data:image\/svg\+xml/);
+    expect(stone).not.toContain('"');
+    const seen = new Set<string>();
+    for (const b of BIOMES) {
+      const css = bgPatternCss(b);
+      expect(css).toContain('background-image:url(');
+      expect(css).toContain('image-rendering:pixelated');
+      expect(css).not.toContain('"');
+      seen.add(css);
+    }
+    expect(seen.size).toBe(BIOMES.length);
+  });
+});
+
+describe('pixel font', () => {
+  const dir = join(__dirname, '..', '..', '..', 'src', 'font');
+  it('has every required character on an 8x10 grid', () => {
+    for (const ch of REQUIRED_CHARS) {
+      const bm = bitmap(ch);
+      expect(bm, `missing ${ch}`).not.toBeNull();
+      expect(bm!.width, ch).toBeLessThanOrEqual(8);
+      expect(bm!.rows.length).toBe(10);
+      expect(bm!.rows.some((r) => r.some(Boolean)), `${ch} is empty`).toBe(true);
+    }
+    expect(Object.keys(GLYPHS).filter((c) => /[א-ת]/.test(c)).length).toBe(27);
+  });
+  it('keeps confusable letters clearly distinct (>= 3 differing pixels)', () => {
+    for (const [a, b] of CONFUSABLE_PAIRS) {
+      const A = bitmap(a)!;
+      const B = bitmap(b)!;
+      let diff = 0;
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 8; x++) if (!!A.rows[y]![x] !== !!B.rows[y]![x]) diff++;
+      expect(diff, `${a} vs ${b}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('final letters descend below the baseline, regular ones do not', () => {
+    for (const ch of 'ךןףץ') expect(bitmap(ch)!.rows[9]!.some(Boolean), ch).toBe(true);
+    for (const ch of 'אבגדהוזחטיכמנסעפצרשתם') expect(bitmap(ch)!.rows[8]!.some(Boolean), ch).toBe(false);
+  });
+  it('ships a valid woff2 that matches the generator', () => {
+    const file = join(dir, 'pixel-hebrew.woff2');
+    expect(existsSync(file)).toBe(true);
+    const buf = readFileSync(file);
+    expect(buf.toString('latin1', 0, 4)).toBe('wOF2');
+    expect(buf.readUInt32BE(8)).toBe(buf.length);
+    expect(buf.equals(otfToWoff2(buildOtf()))).toBe(true);
+  });
+  it('font.css declares HgramPixel with a relative url', () => {
+    const css = readFileSync(join(dir, 'font.css'), 'utf8');
+    expect(css).toContain('@font-face');
+    expect(css).toMatch(/font-family:\s*'HgramPixel'/);
+    expect(css).toMatch(/url\('\.\/pixel-hebrew\.woff2'\)/);
+  });
+});
+
+describe('PWA icons', () => {
+  it.each(['icon-192.png', 'icon-512.png', 'maskable-512.png'])('%s is a PNG of the right size', (f) => {
+    const buf = readFileSync(join(__dirname, '..', '..', '..', 'public', 'icons', f));
+    expect(buf.subarray(1, 4).toString('latin1')).toBe('PNG');
+    const size = f.includes('192') ? 192 : 512;
+    expect(buf.readUInt32BE(16)).toBe(size);
+    expect(buf.readUInt32BE(20)).toBe(size);
+  });
+});

@@ -1,0 +1,533 @@
+/**
+ * 16×16 block textures. Every pattern is generated deterministically (seeded
+ * noise + hand-placed features) so the world looks identical on every phone.
+ * Warm, limited palettes; ore speckles; no text.
+ */
+import type { BlockId } from '../core/types';
+import type { BlockArt, Pattern } from './types';
+import { Grid, pick, rng } from './kit';
+
+type Pal = Record<string, string>;
+
+const S = 16;
+
+/** One texture from a seed, a palette and a draw function. */
+function tex(seed: number, pal: Pal, draw: (g: Grid, r: () => number) => void, fill = '.'): Pattern {
+  const g = new Grid(S, S, fill);
+  draw(g, rng(seed));
+  return g.pattern(pal);
+}
+
+/** All six faces identical. */
+function same(p: Pattern, extra: Partial<BlockArt> = {}): BlockArt {
+  return { top: p, side: p, bottom: p, ...extra };
+}
+
+// ───────────────────────── basic materials ─────────────────────────
+
+const STONE_PAL: Pal = { a: '#8e8c88', b: '#7f7d79', c: '#9d9b96', d: '#6d6b68' };
+function stoneGrid(g: Grid, r: () => number): void {
+  g.noise(r, 'abcd', [5, 4, 3, 1]);
+  // a few small cracks / dark flecks
+  for (let i = 0; i < 5; i++) {
+    const x = 1 + Math.floor(r() * 13);
+    const y = 1 + Math.floor(r() * 14);
+    g.px(x, y, 'd').px(x + 1, y, 'd');
+  }
+}
+const stone = tex(11, STONE_PAL, stoneGrid);
+
+const DIRT_PAL: Pal = { a: '#8a5d3a', b: '#7a5030', c: '#946741', d: '#6a4528', p: '#b08a62' };
+function dirtGrid(g: Grid, r: () => number): void {
+  g.noise(r, 'abcd', [5, 4, 3, 2]);
+  g.speckle(r, 'p', 6);
+  g.speckle(r, 'd', 5);
+}
+const dirt = tex(12, DIRT_PAL, dirtGrid);
+
+const GRASS_PAL: Pal = { ...DIRT_PAL, g: '#68b53b', h: '#7ccb4a', i: '#559e2f', j: '#468a28' };
+const grassTop = tex(13, GRASS_PAL, (g, r) => {
+  g.noise(r, 'ghi', [4, 3, 3]);
+  g.speckle(r, 'j', 8);
+  g.speckle(r, 'h', 5);
+});
+const grassSide = tex(14, GRASS_PAL, (g, r) => {
+  dirtGrid(g, r);
+  for (let x = 0; x < S; x++) {
+    const depth = 3 + (r() < 0.5 ? 1 : 0) + (r() < 0.2 ? 1 : 0);
+    for (let y = 0; y < depth; y++) g.px(x, y, pick(r, 'ghi', [4, 3, 3]));
+    g.px(x, depth - 1, r() < 0.6 ? 'j' : 'i');
+    if (r() < 0.25) g.px(x, depth, 'i');
+  }
+});
+
+const WOOD_PAL: Pal = { a: '#b98349', b: '#a87340', c: '#c99559', d: '#8a5c30', k: '#5e4023', e: '#ddb274' };
+const woodTop = tex(15, WOOD_PAL, (g) => {
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
+      const ring = Math.floor(d);
+      let c: string;
+      if (d >= 6.5) c = 'k';
+      else if (d < 1.5) c = 'd';
+      else c = ring % 2 === 0 ? 'a' : 'e';
+      g.px(x, y, c);
+    }
+  }
+  g.px(7, 7, 'k').px(8, 8, 'd');
+  // faint radial cracks
+  g.px(3, 7, 'b').px(12, 8, 'b').px(8, 3, 'b').px(7, 12, 'b');
+});
+const woodSide = tex(16, WOOD_PAL, (g, r) => {
+  for (let x = 0; x < S; x++) {
+    const col = x % 5 === 0 ? 'k' : x % 5 === 3 ? 'd' : pick(r, 'abc', [3, 3, 2]);
+    for (let y = 0; y < S; y++) g.px(x, y, r() < 0.12 ? pick(r, 'abdc') : col);
+  }
+  // knots
+  g.px(9, 4, 'k').px(10, 4, 'k').px(9, 5, 'd').px(10, 5, 'k');
+  g.px(3, 11, 'd').px(3, 12, 'k');
+});
+
+const PLANK_PAL: Pal = { a: '#c8955a', b: '#bb8650', c: '#d3a269', d: '#a8733f', s: '#7d5530', g: '#b07a45', n: '#5e4023' };
+const planks = tex(17, PLANK_PAL, (g, r) => {
+  const seams = [11, 4, 13, 7];
+  for (let b = 0; b < 4; b++) {
+    const base = 'abca'[b]!;
+    for (let y = b * 4; y < b * 4 + 4; y++) for (let x = 0; x < S; x++) g.px(x, y, r() < 0.15 ? 'g' : base);
+    // grain dashes
+    for (let k = 0; k < 2; k++) {
+      const gx = Math.floor(r() * 11);
+      g.rect(gx, b * 4 + 1 + Math.floor(r() * 2), 3, 1, 'd');
+    }
+    g.rect(0, b * 4 + 3, S, 1, 's');
+    const sx = seams[b]!;
+    g.rect(sx, b * 4, 1, 3, 's');
+    g.px(sx - 2, b * 4 + 1, 'n').px(sx + 2, b * 4 + 1, 'n');
+  }
+});
+
+const LEAF_PAL: Pal = { a: '#4e9a35', b: '#3f8a2d', c: '#62b043', d: '#2f6f24', e: '#74c455' };
+function leaves(seed: number, light: boolean): Pattern {
+  return tex(seed, LEAF_PAL, (g, r) => {
+    g.noise(r, light ? 'acbe' : 'abcd', [4, 3, 3, 2]);
+    // transparent gaps, in small clusters so the canopy looks fluffy
+    for (let i = 0; i < 9; i++) {
+      const x = Math.floor(r() * S);
+      const y = Math.floor(r() * S);
+      g.px(x, y, '.');
+      if (r() < 0.45) g.px(x + 1, y, '.');
+    }
+    // dark pixels under gaps give depth
+    for (let y = 1; y < S; y++) for (let x = 0; x < S; x++) if (g.get(x, y - 1) === '.' && g.get(x, y) !== '.' && r() < 0.8) g.px(x, y, 'd');
+  });
+}
+const leafSide = leaves(18, false);
+const leafTop = leaves(19, true);
+
+const SAND_PAL: Pal = { a: '#e8d28f', b: '#dcc57e', c: '#f0dda0', d: '#cdb56f', e: '#bda35e' };
+const sand = tex(20, SAND_PAL, (g, r) => {
+  g.noise(r, 'abcd', [4, 4, 3, 2]);
+  g.speckle(r, 'e', 7);
+});
+
+const SANDSTONE_PAL: Pal = { ...SAND_PAL, l: '#f2e2aa', m: '#d6bd78', n: '#b9a05a' };
+const sandstoneSide = tex(21, SANDSTONE_PAL, (g, r) => {
+  for (let y = 0; y < S; y++) {
+    const band = y % 6;
+    for (let x = 0; x < S; x++) {
+      let c = pick(r, 'aab', [3, 2, 1]);
+      if (band === 0) c = pick(r, 'lca', [2, 2, 1]);
+      if (band === 5) c = pick(r, 'mdn', [3, 3, 1]);
+      g.px(x, y, c);
+    }
+  }
+});
+const sandstoneTop = tex(22, SANDSTONE_PAL, (g, r) => {
+  g.noise(r, 'abcl', [4, 3, 2, 2]);
+  g.frame(0, 0, S, S, 'm');
+});
+
+const CACTUS_PAL: Pal = { a: '#4f8f3a', b: '#437d31', c: '#62a64a', d: '#356a28', s: '#f1e3a3' };
+const cactusSide = tex(23, CACTUS_PAL, (g, r) => {
+  for (let x = 0; x < S; x++) {
+    const col = x === 0 || x === 15 ? 'd' : x % 4 === 2 ? 'b' : x % 4 === 0 ? 'c' : 'a';
+    for (let y = 0; y < S; y++) g.px(x, y, col);
+  }
+  for (let y = 2; y < S; y += 5) {
+    g.px(2, y, 's').px(6, y + 2, 's').px(10, y, 's').px(14, y + 2, 's');
+  }
+  g.speckle(r, 'd', 5);
+});
+const cactusTop = tex(24, CACTUS_PAL, (g, r) => {
+  g.noise(r, 'aac', [4, 3, 2]);
+  g.frame(0, 0, S, S, 'd').frame(1, 1, 14, 14, 'b');
+  g.rect(6, 6, 4, 4, 'c').px(7, 7, 's').px(8, 8, 's');
+});
+
+const SNOW_PAL: Pal = { a: '#f4f8fb', b: '#e9f0f6', c: '#dbe7f0', d: '#ffffff', e: '#c8d9e8' };
+const snow = tex(25, SNOW_PAL, (g, r) => {
+  g.noise(r, 'abdc', [4, 3, 3, 1]);
+  g.speckle(r, 'e', 4);
+});
+
+const ICE_PAL: Pal = { a: '#bfe6f5', b: '#a9d9ee', c: '#d6f1fb', d: '#8fc9e2', w: '#f4fcff' };
+const ice = tex(26, ICE_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 4, 3]);
+  for (let i = 0; i < S; i++) {
+    for (let y = 0; y < S; y++) {
+      const x = i;
+      const diag = (x + y) % 11;
+      if (diag === 3 && r() < 0.8) g.px(x, y, 'w');
+      if (diag === 4 && r() < 0.5) g.px(x, y, 'c');
+      if ((x - y + 16) % 13 === 5 && r() < 0.5) g.px(x, y, 'd');
+    }
+  }
+});
+
+const GLASS_PAL: Pal = { e: '#e2f5fa', f: '#9ed3e6', g: '#ffffff' };
+const glass = tex(27, GLASS_PAL, (g) => {
+  g.frame(0, 0, S, S, 'e');
+  g.px(1, 1, 'f').px(14, 1, 'f').px(1, 14, 'f').px(14, 14, 'f');
+  g.rect(3, 3, 1, 1, 'g').rect(4, 4, 1, 1, 'g').rect(5, 5, 1, 1, 'g');
+  g.rect(3, 6, 1, 1, 'g').rect(4, 7, 1, 1, 'g');
+  g.rect(11, 11, 1, 1, 'g').rect(12, 12, 1, 1, 'g');
+});
+
+const BRICK_PAL: Pal = { r: '#b4513c', s: '#a14532', t: '#c8654b', m: '#d6c9b2', d: '#7f3526' };
+const brick = tex(28, BRICK_PAL, (g, r) => {
+  g.rect(0, 0, S, S, 'm');
+  for (let row = 0; row < 4; row++) {
+    const y = row * 4;
+    const off = row % 2 === 0 ? 0 : 4;
+    for (let bx = -8; bx < S; bx += 8) {
+      const x0 = bx + off;
+      for (let y2 = y; y2 < y + 3; y2++) {
+        for (let x = x0 + 1; x < x0 + 8; x++) {
+          if (x < 0 || x >= S) continue;
+          g.px(x, y2, y2 === y ? 't' : y2 === y + 2 ? 's' : pick(r, 'rrs', [3, 3, 1]));
+        }
+      }
+    }
+    // mortar wraps horizontally at row end (4th px row stays mortar)
+  }
+  g.speckle(r, 'd', 4, (c) => c === 's' || c === 'r');
+});
+
+// ───────────────────────── ores ─────────────────────────
+
+const CLUSTERS: Array<[number, number, string[]]> = [
+  [2, 2, ['oo.', 'ooo', '.o.']],
+  [10, 1, ['.oo', 'ooo', 'oo.']],
+  [5, 7, ['ooo', 'ooo']],
+  [11, 8, ['oo', 'oo', '.o']],
+  [2, 11, ['o.', 'oo', 'oo']],
+  [8, 12, ['oo.', '.oo']],
+];
+
+function ore(seed: number, main: string, hi: string, lo: string): Pattern {
+  const pal: Pal = { ...STONE_PAL, o: main, h: hi, l: lo };
+  return tex(seed, pal, (g, r) => {
+    stoneGrid(g, r);
+    for (const [cx, cy, art] of CLUSTERS) {
+      art.forEach((line, j) => {
+        [...line].forEach((ch, i) => {
+          if (ch !== 'o') return;
+          const upLeft = art[j - 1]?.[i] === 'o' || line[i - 1] === 'o';
+          const downRight = art[j + 1]?.[i] === 'o' || line[i + 1] === 'o';
+          g.px(cx + i, cy + j, !upLeft ? 'h' : !downRight ? 'l' : 'o');
+        });
+      });
+    }
+  });
+}
+
+// ───────────────────────── metal / gem blocks ─────────────────────────
+
+function treasure(seed: number, base: string, light: string, dark: string, deep: string, shine: string, gem: boolean): Pattern {
+  const pal: Pal = { a: base, l: light, d: dark, e: deep, w: shine };
+  return tex(seed, pal, (g, r) => {
+    g.rect(0, 0, S, S, 'a');
+    g.noise(r, 'aaal', [6, 6, 2, 0]);
+    g.rect(1, 1, 14, 14, 'a');
+    for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (r() < 0.2) g.px(x, y, 'l');
+    // bevel
+    g.frame(0, 0, S, S, 'e');
+    g.rect(1, 1, 14, 1, 'l').rect(1, 1, 1, 14, 'l');
+    g.rect(2, 14, 13, 1, 'd').rect(14, 2, 1, 13, 'd');
+    if (gem) {
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const d = Math.abs(x - 7.5) + Math.abs(y - 7.5);
+          if (d < 6) g.px(x, y, d < 2 ? 'w' : x + y < 15 ? 'l' : 'd');
+          if (d >= 5.5 && d < 6) g.px(x, y, 'e');
+        }
+      }
+      g.px(6, 6, 'w').px(7, 5, 'w');
+    } else {
+      // rivets and a diagonal shine
+      for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]] as const) g.px(x, y, 'e');
+      for (let i = 0; i < 6; i++) g.px(4 + i, 9 - i, 'w').px(5 + i, 9 - i, 'l');
+    }
+  });
+}
+
+// ───────────────────────── fire & glow ─────────────────────────
+
+const lavaRock = tex(41, { a: '#3b2622', b: '#2e1d1a', c: '#4b312b', o: '#ff7a1c', y: '#ffc83d' }, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 3]);
+  const starts: Array<[number, number]> = [[3, 0], [10, 0], [0, 7], [12, 15], [15, 9]];
+  for (const [sx, sy] of starts) {
+    let x = sx;
+    let y = sy;
+    for (let i = 0; i < 12; i++) {
+      g.px(x, y, r() < 0.4 ? 'y' : 'o');
+      if (r() < 0.35) g.px(x + 1, y, 'o');
+      const m = r();
+      if (sy === 7 && sx === 0) {
+        x += 1;
+        y += m < 0.4 ? -1 : m < 0.7 ? 0 : 1;
+      } else {
+        y += sy === 15 ? -1 : 1;
+        x += m < 0.33 ? -1 : m < 0.66 ? 0 : 1;
+      }
+      if (x < 0 || x > 15 || y < 0 || y > 15) break;
+    }
+  }
+});
+
+const glowStone = tex(42, { a: '#f5c04a', b: '#e0a233', c: '#ffe08a', w: '#fff6c8', d: '#c47f22' }, (g, r) => {
+  const seeds: Array<[number, number, string]> = [];
+  for (let i = 0; i < 8; i++) seeds.push([Math.floor(r() * S), Math.floor(r() * S), 'abca'[i % 4]!]);
+  const owner = (x: number, y: number): number => {
+    let best = 0;
+    let bd = 1e9;
+    seeds.forEach(([sx, sy], idx) => {
+      for (const ox of [-S, 0, S]) {
+        for (const oy of [-S, 0, S]) {
+          const d = (x - sx - ox) ** 2 + (y - sy - oy) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = idx;
+          }
+        }
+      }
+    });
+    return best;
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) g.px(x, y, seeds[owner(x, y)]![2]);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      if (owner(x, y) !== owner(Math.min(S - 1, x + 1), y) || owner(x, y) !== owner(x, Math.min(S - 1, y + 1))) {
+        if (r() < 0.7) g.px(x, y, 'd');
+      }
+    }
+  }
+  g.speckle(r, 'w', 7);
+});
+
+// ───────────────────────── wool ─────────────────────────
+
+function wool(seed: number, a: string, b: string, c: string): Pattern {
+  return tex(seed, { a, b, c }, (g, r) => {
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const v = ((x + (y % 4 < 2 ? 0 : 2)) % 4) < 2;
+        g.px(x, y, r() < 0.12 ? 'c' : v ? 'a' : 'b');
+      }
+    }
+  });
+}
+
+// ───────────────────────── plants & lights (cross blocks) ─────────────────────────
+
+const flowerPat = tex(51, { s: '#3f8a2d', l: '#62b043', p: '#e8456b', q: '#ff7a98', y: '#ffd23f', w: '#ffffff' }, (g) => {
+  g.stamp(4, 1, ['...pp...', '.ppqqpp.', 'ppqyyqpp', 'ppqyyqpp', '.ppqqpp.', '...pp...']);
+  g.rect(7, 7, 2, 9, 's');
+  g.px(7, 9, 'l').px(7, 11, 'l');
+  g.stamp(4, 10, ['ll', '.l'], {}).px(5, 11, 's');
+  g.stamp(9, 12, ['.ll', 'll.'], {});
+  g.px(6, 3, 'w');
+});
+
+const torchPat = tex(52, { b: '#8a5d3a', d: '#6b4a2c', k: '#3a2c22', y: '#ffd23f', o: '#ff8a1f', w: '#fff3b0' }, (g) => {
+  g.rect(7, 7, 2, 9, 'b');
+  g.rect(8, 7, 1, 9, 'd');
+  g.rect(7, 6, 2, 1, 'k');
+  g.stamp(5, 0, ['..yy..', '.yooy.', '.yoyy.', '.ywwy.', '..yy..'].map((l) => l), {});
+  g.px(7, 1, 'o').px(8, 1, 'o');
+  g.rect(7, 2, 2, 3, 'o');
+  g.rect(7, 3, 2, 2, 'y').px(7, 3, 'w');
+  g.px(7, 5, 'y').px(8, 5, 'o');
+});
+
+// ───────────────────────── furniture ─────────────────────────
+
+const DOOR_PAL: Pal = { a: '#a8733f', b: '#98653a', c: '#bb8650', d: '#6b4a2c', e: '#7d5530', g: '#f2c94c', w: '#bfe6f5' };
+const doorSide = tex(61, DOOR_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 2]);
+  g.frame(0, 0, S, S, 'd');
+  g.frame(2, 2, 12, 5, 'e').frame(2, 9, 12, 5, 'e');
+  g.rect(3, 3, 10, 3, 'w'); // window panes
+  g.rect(7, 3, 2, 3, 'e');
+  g.rect(3, 10, 10, 3, 'c');
+  g.px(12, 8, 'g').px(12, 7, 'g').px(11, 8, 'g');
+});
+const doorEdge = tex(62, DOOR_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 2]);
+  g.frame(0, 0, S, S, 'd');
+});
+
+const BED_PAL: Pal = { r: '#c8412f', s: '#b0372a', t: '#de5a45', w: '#f4efe4', x: '#d8d0bf', a: '#a8733f', d: '#6b4a2c', c: '#c8955a' };
+const bedTop = tex(63, BED_PAL, (g, r) => {
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) g.px(x, y, ((x >> 2) + (y >> 2)) % 2 ? 'r' : 's');
+  g.rect(1, 1, 14, 5, 'w').rect(1, 5, 14, 1, 'x').frame(1, 1, 14, 5, 'x');
+  g.rect(2, 2, 12, 2, 'w');
+  g.rect(0, 7, S, 1, 't');
+  g.speckle(r, 't', 6, (c) => c === 'r');
+});
+const bedSide = tex(64, BED_PAL, (g, r) => {
+  g.noise(r, 'rrst', [5, 3, 2]);
+  g.rect(0, 0, S, 1, 't');
+  g.rect(0, 9, S, 1, 's');
+  g.rect(0, 10, S, 6, 'a');
+  g.rect(0, 10, S, 1, 'c');
+  g.rect(0, 15, S, 1, 'd');
+  g.rect(0, 10, 2, 6, 'd').rect(14, 10, 2, 6, 'd');
+});
+
+const CHEST_PAL: Pal = { a: '#b07a45', b: '#9e6a38', c: '#c28a52', d: '#6b4a2c', k: '#4a3822', g: '#f2c94c', m: '#8a8d96' };
+const chestTop = tex(65, CHEST_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 2]);
+  g.frame(0, 0, S, S, 'k');
+  g.rect(1, 1, 14, 1, 'c').rect(1, 1, 1, 14, 'c');
+  g.rect(6, 0, 4, S, 'd').rect(7, 0, 2, S, 'm');
+});
+const chestSide = tex(66, CHEST_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 2]);
+  g.frame(0, 0, S, S, 'k');
+  g.rect(1, 1, 14, 1, 'c');
+  g.rect(0, 6, S, 2, 'k');
+  g.rect(1, 8, 14, 1, 'b');
+  g.rect(6, 5, 4, 5, 'm').rect(7, 6, 2, 3, 'g').px(8, 7, 'k');
+  g.rect(2, 0, 2, S, 'd');
+  g.rect(12, 0, 2, S, 'd');
+  g.rect(2, 6, 2, 2, 'k').rect(12, 6, 2, 2, 'k');
+});
+
+const LANTERN_PAL: Pal = { k: '#3a3a3f', m: '#55555c', y: '#ffd45a', w: '#fff3b0', o: '#f2a33a' };
+const lanternSide = tex(67, LANTERN_PAL, (g) => {
+  g.rect(0, 0, S, 16, 'o');
+  g.rect(2, 2, 12, 12, 'y');
+  g.rect(5, 4, 6, 8, 'w');
+  g.rect(0, 0, S, 3, 'k').rect(0, 13, S, 3, 'k');
+  g.rect(1, 1, 14, 1, 'm').rect(1, 14, 14, 1, 'm');
+  g.rect(0, 3, 2, 10, 'k').rect(14, 3, 2, 10, 'k');
+  g.rect(7, 3, 2, 10, 'o');
+});
+const lanternTop = tex(68, LANTERN_PAL, (g) => {
+  g.rect(0, 0, S, S, 'k').frame(1, 1, 14, 14, 'm');
+  g.rect(5, 5, 6, 6, 'o').rect(6, 6, 4, 4, 'y').rect(7, 7, 2, 2, 'w');
+});
+
+const FENCE_PAL: Pal = { a: '#b98349', b: '#a87340', c: '#c99559', d: '#8a5c30' };
+const fenceSide = tex(69, FENCE_PAL, (g, r) => {
+  for (const x0 of [2, 10]) {
+    g.rect(x0, 0, 4, S, 'a').rect(x0, 0, 1, S, 'c').rect(x0 + 3, 0, 1, S, 'd');
+    g.speckle(r, 'b', 0);
+  }
+  g.rect(6, 3, 4, 3, 'b').rect(6, 3, 4, 1, 'c').rect(6, 5, 4, 1, 'd');
+  g.rect(6, 10, 4, 3, 'b').rect(6, 10, 4, 1, 'c').rect(6, 12, 4, 1, 'd');
+  g.rect(0, 0, 0, 0, 'a');
+  // posts' caps
+  g.rect(2, 0, 4, 1, 'c').rect(10, 0, 4, 1, 'c');
+});
+const fenceTop = tex(70, FENCE_PAL, (g) => {
+  g.rect(2, 2, 4, 4, 'c').rect(10, 2, 4, 4, 'c').rect(2, 10, 4, 4, 'c').rect(10, 10, 4, 4, 'c');
+  g.rect(3, 3, 2, 2, 'a').rect(11, 3, 2, 2, 'a').rect(3, 11, 2, 2, 'a').rect(11, 11, 2, 2, 'a');
+});
+
+const SHELF_PAL: Pal = { ...PLANK_PAL, R: '#c8412f', B: '#3f6fb5', G: '#4e9a35', Y: '#e8b83a', P: '#8a4fb0', O: '#e0762e', k: '#3a2c22' };
+const bookshelfSide = tex(71, SHELF_PAL, (g, r) => {
+  g.rect(0, 0, S, S, 'a');
+  g.noise(r, 'abca', [3, 3, 2, 2]);
+  for (const [y0, y1] of [[2, 7], [9, 14]] as const) {
+    g.rect(1, y0, 14, y1 - y0, 'k');
+    let x = 1;
+    while (x < 15) {
+      const w = r() < 0.3 ? 3 : 2;
+      const col = pick(r, 'RBGYPO');
+      const top = y0 + (r() < 0.4 ? 1 : 0);
+      g.rect(x, top, Math.min(w, 15 - x), y1 - top, col);
+      g.px(x, top, 'k');
+      if (w > 2 && x + 1 < 15) g.px(x + 1, top + 1, 'a');
+      x += w;
+    }
+  }
+  g.rect(0, 0, S, 2, 'd').rect(0, 7, S, 2, 'd').rect(0, 14, S, 2, 'd');
+  g.rect(0, 0, S, 1, 'a').rect(0, 7, S, 1, 'a').rect(0, 14, S, 1, 'a');
+});
+
+const CRAFT_PAL: Pal = { a: '#c8955a', b: '#bb8650', c: '#d3a269', d: '#a8733f', s: '#7d5530', k: '#5e4023', m: '#9a9ca5', r: '#c8412f', u: '#3f6fb5' };
+const craftTop = tex(72, CRAFT_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 3]);
+  g.frame(0, 0, S, S, 'k');
+  g.frame(1, 1, 14, 14, 'd');
+  g.rect(5, 2, 1, 12, 's').rect(10, 2, 1, 12, 's').rect(2, 5, 12, 1, 's').rect(2, 10, 12, 1, 's');
+  g.rect(2, 2, 3, 3, 'c').rect(11, 11, 3, 3, 'c');
+  g.px(3, 3, 'm').px(12, 3, 'r').px(3, 12, 'u');
+});
+const craftSide = tex(73, CRAFT_PAL, (g, r) => {
+  g.noise(r, 'abc', [4, 3, 3]);
+  g.rect(0, 0, S, 2, 'd').rect(0, 0, S, 1, 'k');
+  g.rect(0, 14, S, 2, 'd').rect(0, 15, S, 1, 'k');
+  // saw and hammer silhouettes on the wall
+  g.rect(2, 4, 5, 2, 'm').px(2, 6, 'm').px(4, 6, 'm').px(6, 6, 'm').rect(7, 3, 2, 3, 'k');
+  g.rect(10, 4, 4, 3, 'm').rect(11, 7, 2, 5, 'k');
+  g.rect(3, 9, 4, 3, 'r').rect(9, 9, 3, 3, 'u');
+  g.rect(0, 2, 1, 12, 'd').rect(15, 2, 1, 12, 'd');
+});
+
+// ───────────────────────── the library ─────────────────────────
+
+function grassBlock(): BlockArt {
+  return { top: grassTop, side: grassSide, bottom: dirt };
+}
+
+export const BLOCK_ART: Record<BlockId, BlockArt> = {
+  grass: grassBlock(),
+  dirt: same(dirt),
+  stone: same(stone),
+  wood: { top: woodTop, side: woodSide, bottom: woodTop },
+  planks: same(planks),
+  leaves: { top: leafTop, side: leafSide, bottom: leafSide, transparent: true },
+  sand: same(sand),
+  sandstone: { top: sandstoneTop, side: sandstoneSide, bottom: sandstoneTop },
+  cactus: { top: cactusTop, side: cactusSide, bottom: cactusTop },
+  snow: same(snow),
+  ice: same(ice),
+  glass: same(glass, { transparent: true }),
+  brick: same(brick),
+  'coal-ore': same(ore(31, '#2b2b2e', '#5a5a60', '#18181a')),
+  'iron-ore': same(ore(32, '#d9a97c', '#f1cfa8', '#a8774f')),
+  'gold-ore': same(ore(33, '#f6d24a', '#fff0a0', '#c99a1a')),
+  'diamond-ore': same(ore(34, '#4fdcd6', '#c8fffb', '#259ab8')),
+  'iron-block': same(treasure(35, '#d6d8dd', '#f0f1f4', '#a9acb4', '#7e818b', '#ffffff', false)),
+  'gold-block': same(treasure(36, '#f6cf45', '#ffe98a', '#d19c1e', '#a8741a', '#fffbd0', false)),
+  'diamond-block': same(treasure(37, '#52d8d4', '#9ff5f0', '#2aa3bc', '#1c7a96', '#ffffff', true)),
+  'emerald-block': same(treasure(38, '#3fc46b', '#8be8a6', '#238a4c', '#176b3a', '#e8fff0', true)),
+  'lava-rock': same(lavaRock, { emissive: true }),
+  'glow-stone': same(glowStone, { emissive: true }),
+  'wool-red': same(wool(43, '#c8412f', '#d9553f', '#a6322a')),
+  'wool-blue': same(wool(44, '#3f6fb5', '#5287cc', '#2f5594')),
+  'wool-yellow': same(wool(45, '#f0c53a', '#f8d95e', '#d3a21f')),
+  'wool-white': same(wool(46, '#f0ebe0', '#fbf8f0', '#d9d2c2')),
+  flower: same(flowerPat, { transparent: true, cross: true }),
+  torch: same(torchPat, { transparent: true, cross: true, emissive: true }),
+  door: { top: doorEdge, side: doorSide, bottom: doorEdge },
+  bed: { top: bedTop, side: bedSide, bottom: planks },
+  chest: { top: chestTop, side: chestSide, bottom: planks },
+  lantern: { top: lanternTop, side: lanternSide, bottom: lanternTop, emissive: true },
+  fence: { top: fenceTop, side: fenceSide, bottom: fenceTop, transparent: true },
+  bookshelf: { top: planks, side: bookshelfSide, bottom: planks },
+  'crafting-table': { top: craftTop, side: craftSide, bottom: planks },
+};

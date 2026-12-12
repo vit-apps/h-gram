@@ -1,0 +1,318 @@
+/**
+ * Save / load / validate / migrate.
+ *
+ * Principle: never lose the child's progress.
+ *  - `validateState` is strict (used to decide whether a record is healthy).
+ *  - `migrate` is lenient: it fills missing sections with defaults and repairs
+ *    out-of-range numbers, and only throws SaveCorruptError for records that
+ *    are not recognisably a save at all.
+ *  - `loadState` never throws for bad data: a record that failed validation
+ *    is copied to `corrupt-<ts>` (the original stays in place) before it is
+ *    repaired, or before null is returned.
+ */
+import type {
+  BiomeId, DailyStat, ItemProgress, ParentList, SaveState, Settings, SkinId, WorldSave,
+} from '../core/types';
+import { MAX_HEARTS } from '../core/types';
+import { BIOME_IDS, SKIN_IDS, defaultSaveState, defaultSettings, emptyWorld } from './defaults';
+import { SaveCorruptError } from './errors';
+import { MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
+
+const MAX_CORRUPT_COPIES = 3;
+const CORRUPT_PREFIX = 'corrupt-';
+
+// ───────────────────────── small predicates ─────────────────────────
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isNonNeg = (v: unknown): v is number => isNum(v) && v >= 0;
+const isInt = (v: unknown, min: number, max: number): v is number =>
+  isNum(v) && Number.isInteger(v) && v >= min && v <= max;
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
+const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
+const isBiome = (v: unknown): v is BiomeId => (BIOME_IDS as readonly unknown[]).includes(v);
+const isSkin = (v: unknown): v is SkinId => (SKIN_IDS as readonly unknown[]).includes(v);
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Decoded byte length of a padded base64 string, or -1 if it is not valid base64. */
+function base64ByteLength(s: string): number {
+  if (s.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return -1;
+  const pad = s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0;
+  return (s.length / 4) * 3 - pad;
+}
+
+// ───────────────────────── section validators ─────────────────────────
+
+function isWorld(v: unknown): v is WorldSave {
+  if (!isObj(v)) return false;
+  const size = v.size;
+  if (!Array.isArray(size) || size.length !== 3 || !size.every((n) => isInt(n, 1, 512))) return false;
+  if (!isStr(v.blocks)) return false;
+  const [sx, sy, sz] = size as number[];
+  if (base64ByteLength(v.blocks) !== sx! * sy! * sz!) return false;
+  const a = v.avatar;
+  return isObj(a) && isNum(a.x) && isNum(a.z);
+}
+
+function isProgress(v: unknown): v is ItemProgress {
+  return isObj(v)
+    && isInt(v.level, 0, 20) && isInt(v.box, 0, 5)
+    && isNum(v.due) && isNonNeg(v.streak) && isNonNeg(v.seen)
+    && isNonNeg(v.correct) && isNonNeg(v.wrong) && isNum(v.lastSeen);
+}
+
+function isItem(v: unknown): boolean {
+  if (!isObj(v)) return false;
+  if (!isStr(v.id) || !isStr(v.text)) return false;
+  if (v.kind !== 'word' && v.kind !== 'sentence') return false;
+  if (!isInt(v.grade, 2, 5) || !isBiome(v.biome) || !isStrArr(v.tags) || !isStr(v.source)) return false;
+  if (v.variants !== undefined && !isStrArr(v.variants)) return false;
+  if (v.kind === 'sentence' && !isStrArr(v.focus)) return false;
+  return true;
+}
+
+function isParentList(v: unknown): v is ParentList {
+  return isObj(v)
+    && isStr(v.id) && isStr(v.title) && isNum(v.createdAt)
+    && isBool(v.active) && isBool(v.questDone)
+    && Array.isArray(v.items) && v.items.every(isItem);
+}
+
+function isDaily(v: unknown): v is DailyStat {
+  return isObj(v) && isStr(v.day) && isNonNeg(v.exercises) && isNonNeg(v.correct) && isNonNeg(v.minutes);
+}
+
+function isSettings(v: unknown): v is Settings {
+  return isObj(v)
+    && isNum(v.sfxVolume) && v.sfxVolume >= 0 && v.sfxVolume <= 1
+    && isNum(v.musicVolume) && v.musicVolume >= 0 && v.musicVolume <= 1
+    && isBool(v.voiceInput)
+    && isNum(v.speechRate) && v.speechRate >= 0.6 - 1e-9 && v.speechRate <= 1.2 + 1e-9;
+}
+
+function numRecord(v: unknown): boolean {
+  return isObj(v) && Object.values(v).every(isNonNeg);
+}
+
+/** Strict shape check of a SaveState. */
+export function validateState(x: unknown): x is SaveState {
+  if (!isObj(x)) return false;
+  if (x.version !== 1 || !isNum(x.createdAt)) return false;
+
+  const p = x.profile;
+  if (!isObj(p) || !isStr(p.name) || !isSkin(p.skin) || !isBool(p.onboarded)) return false;
+
+  if (!isInt(x.hearts, 0, MAX_HEARTS) || !isNonNeg(x.xp)) return false;
+  if (!numRecord(x.inventory) || !isWorld(x.world)) return false;
+
+  if (!isObj(x.progress) || !Object.values(x.progress).every(isProgress)) return false;
+
+  const b = x.biomes;
+  if (!isObj(b) || !Array.isArray(b.unlocked) || b.unlocked.length === 0 || !b.unlocked.every(isBiome)
+    || !isBiome(b.current) || !Array.isArray(b.bossesBeaten) || !b.bossesBeaten.every(isBiome)) return false;
+
+  const n = x.night;
+  if (!isObj(n) || !isBool(n.active) || !isStrArr(n.mobs) || !isStrArr(n.pendingMisses)
+    || !(n.lastNightDay === null || isStr(n.lastNightDay))) return false;
+
+  if (!numRecord(x.achievements)) return false;
+  if (!Array.isArray(x.skins) || !x.skins.every(isSkin)) return false;
+
+  const st = x.stats;
+  if (!isObj(st) || !Array.isArray(st.daily) || !st.daily.every(isDaily)
+    || !isNonNeg(st.streakDays) || !(st.lastPlayDay === null || isStr(st.lastPlayDay))
+    || !isNonNeg(st.blocksPlaced) || !isNonNeg(st.totalExercises) || !isNonNeg(st.totalCorrect)) return false;
+
+  if (!isSettings(x.settings)) return false;
+  return Array.isArray(x.parentLists) && x.parentLists.every(isParentList);
+}
+
+// ───────────────────────── migrate ─────────────────────────
+
+const KNOWN_KEYS = [
+  'createdAt', 'profile', 'hearts', 'xp', 'inventory', 'world', 'progress', 'biomes', 'night',
+  'achievements', 'skins', 'stats', 'settings', 'parentLists',
+];
+
+function fixProgress(v: unknown): ItemProgress | null {
+  if (!isObj(v)) return null;
+  const n = (x: unknown, d: number) => (isNonNeg(x) ? x : d);
+  const i = (x: unknown, lo: number, hi: number, d: number) => (isNum(x) ? clamp(Math.round(x), lo, hi) : d);
+  return {
+    level: i(v.level, 0, 20, 0),
+    box: i(v.box, 0, 5, 0),
+    due: isNum(v.due) ? v.due : 0,
+    streak: n(v.streak, 0),
+    seen: n(v.seen, 0),
+    correct: n(v.correct, 0),
+    wrong: n(v.wrong, 0),
+    lastSeen: isNum(v.lastSeen) ? v.lastSeen : 0,
+  };
+}
+
+function fixNumRecord(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isObj(v)) return out;
+  for (const [k, val] of Object.entries(v)) if (isNonNeg(val)) out[k] = val;
+  return out;
+}
+
+function fixSettings(v: unknown): Settings {
+  const d = defaultSettings();
+  const o = isObj(v) ? v : {};
+  return {
+    sfxVolume: isNum(o.sfxVolume) ? clamp(o.sfxVolume, 0, 1) : d.sfxVolume,
+    musicVolume: isNum(o.musicVolume) ? clamp(o.musicVolume, 0, 1) : d.musicVolume,
+    voiceInput: isBool(o.voiceInput) ? o.voiceInput : d.voiceInput,
+    speechRate: isNum(o.speechRate) ? clamp(o.speechRate, 0.6, 1.2) : d.speechRate,
+  };
+}
+
+function fixList(v: unknown): ParentList | null {
+  if (!isObj(v) || !isStr(v.id)) return null;
+  const items = Array.isArray(v.items) ? v.items.filter(isItem) : [];
+  return {
+    id: v.id,
+    title: isStr(v.title) ? v.title : '',
+    createdAt: isNum(v.createdAt) ? v.createdAt : 0,
+    active: isBool(v.active) ? v.active : false,
+    questDone: isBool(v.questDone) ? v.questDone : false,
+    items: items as ParentList['items'],
+  };
+}
+
+/**
+ * Turn any stored record into a valid SaveState, filling gaps with defaults.
+ * Throws SaveCorruptError only if `raw` is not recognisably a save.
+ */
+export function migrate(raw: unknown): SaveState {
+  if (!isObj(raw)) throw new SaveCorruptError('save is not an object');
+  if (raw.version !== undefined && raw.version !== 1) {
+    throw new SaveCorruptError(`unsupported save version: ${String(raw.version)}`);
+  }
+  if (!KNOWN_KEYS.some((k) => k in raw)) throw new SaveCorruptError('save has no known fields');
+
+  const now = Date.now();
+  const def = defaultSaveState(now);
+
+  const profile = isObj(raw.profile) ? raw.profile : {};
+
+  const progress: Record<string, ItemProgress> = {};
+  if (isObj(raw.progress)) {
+    for (const [id, p] of Object.entries(raw.progress)) {
+      const fixed = fixProgress(p);
+      if (fixed) progress[id] = fixed;
+    }
+  }
+
+  const b = isObj(raw.biomes) ? raw.biomes : {};
+  let unlocked = Array.isArray(b.unlocked) ? b.unlocked.filter(isBiome) : [];
+  if (unlocked.length === 0) unlocked = ['meadow'];
+  const current = isBiome(b.current) ? b.current : unlocked[0]!;
+
+  const n = isObj(raw.night) ? raw.night : {};
+  const st = isObj(raw.stats) ? raw.stats : {};
+  const skins = Array.isArray(raw.skins) ? raw.skins.filter(isSkin) : [];
+
+  const state: SaveState = {
+    version: 1,
+    createdAt: isNum(raw.createdAt) ? raw.createdAt : def.createdAt,
+    profile: {
+      name: isStr(profile.name) ? profile.name : '',
+      skin: isSkin(profile.skin) ? profile.skin : 'classic',
+      onboarded: isBool(profile.onboarded) ? profile.onboarded : false,
+    },
+    hearts: isNum(raw.hearts) ? clamp(Math.round(raw.hearts), 0, MAX_HEARTS) : MAX_HEARTS,
+    xp: isNonNeg(raw.xp) ? raw.xp : 0,
+    inventory: fixNumRecord(raw.inventory) as SaveState['inventory'],
+    world: isWorld(raw.world) ? raw.world : emptyWorld(),
+    progress,
+    biomes: {
+      unlocked,
+      current,
+      bossesBeaten: Array.isArray(b.bossesBeaten) ? b.bossesBeaten.filter(isBiome) : [],
+    },
+    night: {
+      active: isBool(n.active) ? n.active : false,
+      mobs: isStrArr(n.mobs) ? n.mobs : [],
+      lastNightDay: isStr(n.lastNightDay) ? n.lastNightDay : null,
+      pendingMisses: isStrArr(n.pendingMisses) ? n.pendingMisses : [],
+    },
+    achievements: fixNumRecord(raw.achievements) as SaveState['achievements'],
+    skins: skins.length > 0 ? skins : ['classic'],
+    stats: {
+      daily: Array.isArray(st.daily) ? st.daily.filter(isDaily) : [],
+      streakDays: isNonNeg(st.streakDays) ? st.streakDays : 0,
+      lastPlayDay: isStr(st.lastPlayDay) ? st.lastPlayDay : null,
+      blocksPlaced: isNonNeg(st.blocksPlaced) ? st.blocksPlaced : 0,
+      totalExercises: isNonNeg(st.totalExercises) ? st.totalExercises : 0,
+      totalCorrect: isNonNeg(st.totalCorrect) ? st.totalCorrect : 0,
+    },
+    settings: fixSettings(raw.settings),
+    parentLists: Array.isArray(raw.parentLists)
+      ? raw.parentLists.map(fixList).filter((l): l is ParentList => l !== null)
+      : [],
+  };
+
+  if (!validateState(state)) throw new SaveCorruptError('save could not be repaired');
+  return state;
+}
+
+// ───────────────────────── IndexedDB ─────────────────────────
+
+/** Copy a damaged record to `corrupt-<ts>` and trim old copies. Best effort: never throws. */
+async function keepCorruptCopy(db: IDBDatabase, record: unknown): Promise<void> {
+  try {
+    const tx = db.transaction(STATE_STORE, 'readwrite');
+    const store = tx.objectStore(STATE_STORE);
+    let key = `${CORRUPT_PREFIX}${Date.now()}`;
+    // two repairs in the same millisecond must not overwrite each other
+    while (await reqResult(store.getKey(key)) !== undefined) key += 'x';
+    store.put(record, key);
+    const keys = (await reqResult(store.getAllKeys())).map(String).filter((k) => k.startsWith(CORRUPT_PREFIX)).sort();
+    for (const old of keys.slice(0, Math.max(0, keys.length - MAX_CORRUPT_COPIES))) store.delete(old);
+    await txDone(tx);
+  } catch {
+    /* the safety copy is best effort */
+  }
+}
+
+/**
+ * Load the saved game. Returns null if there is none, or if the record is
+ * unusable (a copy is then kept under `corrupt-<ts>`). A record that is only
+ * damaged is repaired with migrate() (the original is kept as a copy).
+ */
+export async function loadState(db: IDBDatabase): Promise<SaveState | null> {
+  let record: unknown;
+  try {
+    record = await reqResult(db.transaction(STATE_STORE, 'readonly').objectStore(STATE_STORE).get(MAIN_KEY));
+  } catch {
+    return null;
+  }
+  if (record === undefined) return null;
+  if (validateState(record)) return record;
+
+  await keepCorruptCopy(db, record);
+  try {
+    return migrate(record);
+  } catch {
+    return null;
+  }
+}
+
+/** Write the save. Resolves when the transaction has committed; rejects on quota or other errors. */
+export async function saveState(db: IDBDatabase, s: SaveState): Promise<void> {
+  const tx = db.transaction(STATE_STORE, 'readwrite');
+  const done = txDone(tx);
+  try {
+    tx.objectStore(STATE_STORE).put(s, MAIN_KEY);
+  } catch (e) {
+    // e.g. DataCloneError: abort so the previous save stays untouched
+    try { tx.abort(); } catch { /* already finished */ }
+    await done.catch(() => undefined);
+    throw e;
+  }
+  await done;
+}

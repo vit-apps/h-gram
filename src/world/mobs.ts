@@ -1,0 +1,194 @@
+/** Night mobs, the villager and the boss: placement, idle animation, hit-tests, defeat poof. */
+import * as THREE from 'three';
+import type { ArtLibrary } from '../art/types';
+import type { BossKind, MobKind, MobView } from '../app/contracts';
+import { animateModel, buildModel, type ModelInstance } from './models';
+import type { Terrain } from './terrain';
+
+export interface Actor {
+  id: string;
+  kind: 'mob' | 'villager' | 'boss';
+  model: ModelInstance;
+  /** Feet position. */
+  pos: THREE.Vector3;
+  phase: number;
+  /** 0..1 while dying; -1 alive. */
+  dying: number;
+  float: number;
+  scale: number;
+}
+
+const GHOSTLY: MobKind[] = ['ghost'];
+
+/** Scale so the model reads well on the island: mobs ≥ ~1.3 blocks, bosses ~4.5 blocks tall. */
+function fitScale(height: number, kind: Actor['kind']): number {
+  if (height <= 0) return 1;
+  if (kind === 'boss') return Math.min(2, Math.max(1, 4.5 / height));
+  if (kind === 'mob') return Math.min(1.5, Math.max(1, 1.3 / height));
+  return 1;
+}
+
+export class Actors {
+  readonly group = new THREE.Group();
+  readonly mobs = new Map<string, Actor>();
+  villager: Actor | null = null;
+  boss: Actor | null = null;
+  private center = new THREE.Vector3(16, 8, 16);
+  private tmpBox = new THREE.Box3();
+
+  /** Set by the view: is a point visible from the camera (not hidden behind blocks)? */
+  visible: (x: number, y: number, z: number) => boolean = () => true;
+
+  constructor(private art: ArtLibrary, private terrain: Terrain) {}
+
+  setCenter(c: THREE.Vector3): void { this.center.copy(c); }
+
+  setMobs(list: MobView[], frontYaw: number): void {
+    const keep = new Set(list.map((m) => m.id));
+    for (const [id, a] of this.mobs) if (!keep.has(id) && a.dying < 0) this.remove(a);
+    const fresh = list.filter((m) => !this.mobs.has(m.id));
+    const n = this.mobs.size + fresh.length;
+    let i = this.mobs.size;
+    for (const m of fresh) {
+      const model = buildModel(this.art.mobs[m.kind], { opacity: GHOSTLY.includes(m.kind) ? 0.78 : 1 });
+      const a: Actor = { id: m.id, kind: 'mob', model, pos: new THREE.Vector3(), phase: i * 1.7, dying: -1, float: GHOSTLY.includes(m.kind) ? 0.6 : 0, scale: fitScale(model.height, 'mob') };
+      // Spread mobs on an arc facing the camera so the child sees them all;
+      // nudge each one sideways until it is not hidden behind trees or hills.
+      const spread = Math.min(Math.PI * 1.6, 0.55 * n);
+      const ang = frontYaw + (n === 1 ? 0 : -spread / 2 + (spread * i) / (n - 1));
+      const taken = [...this.mobs.values()].map((o) => o.pos);
+      for (const off of [0, 0.22, -0.22, 0.44, -0.44, 0.7, -0.7, 1, -1]) {
+        this.edgeSpot(ang + off, a.pos, 1.2);
+        const crowded = taken.some((p) => Math.hypot(p.x - a.pos.x, p.z - a.pos.z) < 1.3);
+        if (!crowded && this.visible(a.pos.x, a.pos.y + model.height * a.scale * 0.6, a.pos.z)) break;
+      }
+      this.group.add(model.root);
+      this.mobs.set(m.id, a);
+      i++;
+    }
+  }
+
+  setVillager(visible: boolean): void {
+    if (!visible) { if (this.villager) this.remove(this.villager); this.villager = null; return; }
+    if (this.villager) return;
+    const model = buildModel(this.art.villager);
+    const a: Actor = { id: 'villager', kind: 'villager', model, pos: new THREE.Vector3(), phase: 0.3, dying: -1, float: 0, scale: 1 };
+    // A visible spot a few blocks from the center, on the ground.
+    const cx = Math.floor(this.center.x), cz = Math.floor(this.center.z);
+    for (const [dx, dz] of [[-3, 2], [2, -3], [3, 1], [-2, -3], [1, 3], [-3, -1], [3, -2]] as const) {
+      const x = cx + dx, z = cz + dz;
+      const y = this.terrain.groundY(x, z);
+      if (y < 0) continue;
+      a.pos.set(x + 0.5, y, z + 0.5);
+      if (this.visible(a.pos.x, y + model.height * 0.6, a.pos.z)) break;
+    }
+    this.group.add(model.root);
+    this.villager = a;
+  }
+
+  setBoss(kind: BossKind | null, frontYaw: number): void {
+    if (this.boss) { this.remove(this.boss); this.boss = null; }
+    if (!kind) return;
+    const model = buildModel(this.art.bosses[kind]);
+    const a: Actor = { id: 'boss', kind: 'boss', model, pos: new THREE.Vector3(), phase: 0, dying: -1, float: 0, scale: fitScale(model.height, 'boss') };
+    this.edgeSpot(frontYaw, a.pos, 2.5);
+    this.group.add(model.root);
+    this.boss = a;
+  }
+
+  /** Finds the island rim along a direction (angle in the xz plane) and stands there. */
+  private edgeSpot(angle: number, out: THREE.Vector3, inset: number): void {
+    const dx = Math.sin(angle), dz = Math.cos(angle);
+    let lastX = Math.floor(this.center.x), lastZ = Math.floor(this.center.z);
+    for (let r = 0; r < 24; r += 0.5) {
+      const x = Math.floor(this.center.x + dx * r), z = Math.floor(this.center.z + dz * r);
+      if (this.terrain.groundY(x, z) >= 0) { lastX = x; lastZ = z; }
+    }
+    let rx = lastX + 0.5 - dx * inset, rz = lastZ + 0.5 - dz * inset;
+    let y = this.terrain.groundY(Math.floor(rx), Math.floor(rz));
+    if (y < 0) { rx = lastX + 0.5; rz = lastZ + 0.5; y = this.terrain.groundY(lastX, lastZ); }
+    out.set(rx, Math.max(0, y), rz);
+  }
+
+  /** Mark the mob as dying (poof handled by the view). Returns its position or null. */
+  kill(id: string): Actor | null {
+    const a = id === 'boss' ? this.boss : this.mobs.get(id);
+    if (!a || a.dying >= 0) return null;
+    a.dying = 0;
+    return a;
+  }
+
+  forceRemove(id: string): void {
+    const a = id === 'boss' ? this.boss : this.mobs.get(id);
+    if (a) this.remove(a);
+  }
+
+  private remove(a: Actor): void {
+    this.group.remove(a.model.root);
+    a.model.dispose();
+    if (a.kind === 'mob') this.mobs.delete(a.id);
+    if (a === this.boss) this.boss = null;
+    if (a === this.villager) this.villager = null;
+  }
+
+  update(dt: number, t: number, lookAt: THREE.Vector3): void {
+    const each = (a: Actor) => {
+      const r = a.model.root;
+      const bob = a.kind === 'mob' ? Math.abs(Math.sin(t * 3 + a.phase)) * 0.18 : 0;
+      const fl = a.float ? a.float + Math.sin(t * 2 + a.phase) * 0.15 : 0;
+      r.position.set(a.pos.x, a.pos.y + bob + fl, a.pos.z);
+      // Face the camera-ish point.
+      r.rotation.y = Math.atan2(lookAt.x - a.pos.x, lookAt.z - a.pos.z);
+      animateModel(a.model, t, a.kind === 'boss' ? 0.3 : 0, a.phase);
+      if (a.dying >= 0) {
+        a.dying += dt / 0.35;
+        const k = Math.min(1, a.dying);
+        r.scale.set(a.scale * (1 + k * 0.4), a.scale * Math.max(0.01, 1 - k), a.scale * (1 + k * 0.4));
+        if (k >= 1) this.remove(a);
+      } else {
+        // Squash and stretch for life.
+        const sq = a.kind === 'mob' ? Math.sin(t * 6 + a.phase) * 0.04 : Math.sin(t * 1.5) * 0.02;
+        r.scale.set(a.scale * (1 + sq), a.scale * (1 - sq), a.scale * (1 + sq));
+      }
+    };
+    for (const a of this.mobs.values()) each(a);
+    if (this.villager) each(this.villager);
+    if (this.boss) each(this.boss);
+    void dt;
+  }
+
+  /** Ray vs actor boxes. Returns the nearest actor and its distance along the ray. */
+  hit(ray: THREE.Ray): { actor: Actor; t: number } | null {
+    let best: { actor: Actor; t: number } | null = null;
+    const p = new THREE.Vector3();
+    const test = (a: Actor) => {
+      if (a.dying >= 0) return;
+      // Generous boxes: small fingers, moving targets.
+      const r = Math.max(0.45, a.model.radius * a.scale) + 0.3;
+      const h = a.model.height * a.scale + 0.3;
+      const y0 = a.model.root.position.y;
+      this.tmpBox.min.set(a.pos.x - r, y0, a.pos.z - r);
+      this.tmpBox.max.set(a.pos.x + r, y0 + h, a.pos.z + r);
+      if (ray.intersectBox(this.tmpBox, p)) {
+        const t = p.distanceTo(ray.origin);
+        if (!best || t < best.t) best = { actor: a, t };
+      }
+    };
+    for (const a of this.mobs.values()) test(a);
+    if (this.villager) test(this.villager);
+    if (this.boss) test(this.boss);
+    return best;
+  }
+
+  count(): number {
+    let n = 0;
+    for (const a of this.mobs.values()) if (a.dying < 0) n++;
+    return n;
+  }
+
+  dispose(): void {
+    for (const a of [...this.mobs.values()]) this.remove(a);
+    if (this.villager) this.remove(this.villager);
+    if (this.boss) this.remove(this.boss);
+  }
+}

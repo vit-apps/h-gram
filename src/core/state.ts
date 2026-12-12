@@ -1,0 +1,43 @@
+import type { BiomeId, SaveState, WorldSave } from './types';
+import { MAX_HEARTS } from './types';
+
+/** All biome ids in play order (type-level list; biome data itself lives in src/content). */
+export const ALL_BIOME_IDS: readonly BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
+
+/** Starter kit: enough to place a few blocks and craft planks right away (first-block / first-craft in minute one). */
+export const STARTER_INVENTORY: SaveState['inventory'] = { dirt: 8, grass: 6, wood: 3, flower: 2 };
+
+export function createInitialState(now: number, world: WorldSave): SaveState {
+  return {
+    version: 1,
+    createdAt: now,
+    profile: { name: '', skin: 'classic', onboarded: false },
+    hearts: MAX_HEARTS,
+    xp: 0,
+    inventory: { ...STARTER_INVENTORY },
+    world,
+    progress: {},
+    biomes: { unlocked: ['meadow'], current: 'meadow', bossesBeaten: [] },
+    night: { active: false, mobs: [], lastNightDay: null, pendingMisses: [] },
+    achievements: {},
+    skins: ['classic'],
+    stats: { daily: [], streakDays: 0, lastPlayDay: null, blocksPlaced: 0, totalExercises: 0, totalCorrect: 0 },
+    settings: { sfxVolume: 0.8, musicVolume: 0.5, voiceInput: true, speechRate: 0.9 },
+    parentLists: [],
+  };
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Local-date key 'YYYY-MM-DD'. */
+export function todayKey(now: number): string {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Local-date key of the day before `day` ('YYYY-MM-DD'). DST-safe (uses calendar arithmetic). */
+export function previousDayKey(day: string): string {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  const dt = new Date(y, m - 1, d - 1, 12);
+  return todayKey(dt.getTime());
+}
