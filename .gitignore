@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.superpowers/
+.playwright-mcp/
+.remember/
+.DS_Store
+*.log
