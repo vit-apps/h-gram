@@ -97,6 +97,14 @@ Mark each item pass or fail on each phone. Write down anything odd, even if you 
     Watch a child (or at least yourself) play for 10 minutes without helping.
     Expected: the child understands what to do without explanation, wants one more round, and is not frustrated by mistakes. This is the most important item: write down where the child got bored, confused or stuck.
 
+20. **Special events (new).**
+    - After the first mining round of the day, a "אירוע מיוחד" chip appears on the island. Each day it rotates: secret lock (המנעול הסודי), wandering trader (הסוחר הנודד), treasure map crossword (מפת אוצר). Beating a boss also drops a treasure map.
+    - Expected: each game is easy to understand without explanation, the crossword reads right to left, the lock's green/yellow/grey colors are clear, and finishing always opens a chest with an emerald. Pressing back mid-puzzle asks before leaving.
+    - Tell me which of the three your child likes most and which is confusing.
+21. **Clue sign and hear button (new).**
+    - In every exercise, the 💡 clue is a big parchment sign right above the word.
+    - In exercises where the word isn't read aloud first, the blue button says "שמעו"; after it has played once it says "שמעו שוב".
+
 ## How to report
 
 How to report: tell Claude in plain words what you saw (the phone model, what you did, what you expected, what happened, and a screenshot or screen recording if you can). Claude will then run `/improve` with your request: the game designer and the Hebrew expert shape it, the team builds and tests it, and the result appears in the preview for you to try again. For a mispronounced word, just write the Hebrew word and how it sounded; Claude will fix its pronunciation form or ask you to record it from the parents' area.
