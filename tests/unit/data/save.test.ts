@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { freshDb, rawGet, rawKeys, rawPut } from './helpers';
-import { loadState, saveState, migrate, validateState } from '../../../src/data/save';
+import { loadState, saveState, migrate, validateState, hasSavedState } from '../../../src/data/save';
 import { defaultSaveState } from '../../../src/data/defaults';
-import { SaveCorruptError } from '../../../src/data/errors';
+import { SaveCorruptError, SaveReadError } from '../../../src/data/errors';
 import type { SaveState } from '../../../src/core/types';
 
 const NOW = 1_700_000_000_000;
@@ -145,10 +145,10 @@ describe('save / load', () => {
     expect((await loadState(db))!.xp).toBe(99);
   });
 
-  it('a corrupt record returns null and keeps a copy under corrupt-<ts>', async () => {
+  it('a corrupt record rejects with SaveCorruptError and keeps a copy under corrupt-<ts>', async () => {
     const db = await freshDb();
     await rawPut(db, 'state', 'main', { hello: 'world' });
-    expect(await loadState(db)).toBeNull();
+    await expect(loadState(db)).rejects.toBeInstanceOf(SaveCorruptError);
     const keys = (await rawKeys(db, 'state')).map(String);
     const copy = keys.find((k) => k.startsWith('corrupt-'));
     expect(copy).toBeDefined();
@@ -160,7 +160,7 @@ describe('save / load', () => {
   it('a non-object record is also corrupt', async () => {
     const db = await freshDb();
     await rawPut(db, 'state', 'main', 'garbage');
-    expect(await loadState(db)).toBeNull();
+    await expect(loadState(db)).rejects.toBeInstanceOf(SaveCorruptError);
     expect((await rawKeys(db, 'state')).some((k) => String(k).startsWith('corrupt-'))).toBe(true);
   });
 
@@ -183,7 +183,7 @@ describe('save / load', () => {
     const db = await freshDb();
     for (let i = 0; i < 6; i++) {
       await rawPut(db, 'state', 'main', { junk: i });
-      await loadState(db);
+      await loadState(db).catch(() => undefined);
       await new Promise((r) => setTimeout(r, 2));
     }
     const copies = (await rawKeys(db, 'state')).filter((k) => String(k).startsWith('corrupt-'));
@@ -198,5 +198,103 @@ describe('save / load', () => {
     unclonable.profile.name = () => 1; // functions cannot be structured-cloned
     await expect(saveState(db, unclonable)).rejects.toBeTruthy();
     expect(await loadState(db)).toEqual(s);
+  });
+});
+
+/** A db whose reads fail, to prove "unreadable" is not confused with "absent". */
+function failingTxDb(real: IDBDatabase): IDBDatabase {
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === 'transaction') return () => { throw new DOMException('backing store', 'UnknownError'); };
+      const v = Reflect.get(target, prop, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+}
+
+function failingRequestDb(real: IDBDatabase): IDBDatabase {
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === 'transaction') {
+        return () => ({
+          objectStore: () => ({
+            get: () => {
+              const req: any = { error: new DOMException('read failed', 'UnknownError') };
+              setTimeout(() => req.onerror?.(), 0);
+              return req;
+            },
+            getKey: () => {
+              const req: any = { error: new DOMException('read failed', 'UnknownError') };
+              setTimeout(() => req.onerror?.(), 0);
+              return req;
+            },
+          }),
+        });
+      }
+      const v = Reflect.get(target, prop, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+}
+
+describe('loadState: absent vs unreadable vs corrupt', () => {
+  it('an empty database resolves null', async () => {
+    await expect(loadState(await freshDb())).resolves.toBeNull();
+  });
+
+  it('a transaction that throws rejects with SaveReadError (never null)', async () => {
+    const db = await freshDb();
+    await saveState(db, goodState());
+    const err = await loadState(failingTxDb(db)).catch((e) => e);
+    expect(err).toBeInstanceOf(SaveReadError);
+    expect(err.name).toBe('SaveReadError');
+    expect(err.cause).toBeDefined();
+  });
+
+  it('a request that errors rejects with SaveReadError and the stored save is untouched', async () => {
+    const db = await freshDb();
+    const s = goodState();
+    await saveState(db, s);
+    await expect(loadState(failingRequestDb(db))).rejects.toBeInstanceOf(SaveReadError);
+    expect(await rawGet(db, 'state', 'main')).toEqual(s);
+    expect((await rawKeys(db, 'state')).map(String)).toEqual(['main']);
+  });
+
+  it('an unrepairable record keeps a corrupt copy AND rejects with SaveCorruptError; main is untouched', async () => {
+    const db = await freshDb();
+    const junk = { version: 2, anything: true };
+    await rawPut(db, 'state', 'main', junk);
+    await expect(loadState(db)).rejects.toBeInstanceOf(SaveCorruptError);
+    const keys = (await rawKeys(db, 'state')).map(String);
+    const copy = keys.find((k) => k.startsWith('corrupt-'));
+    expect(copy).toBeDefined();
+    expect(await rawGet(db, 'state', copy!)).toEqual(junk);
+    expect(await rawGet(db, 'state', 'main')).toEqual(junk);
+  });
+
+  it('SaveReadError and SaveCorruptError are distinct classes', () => {
+    expect(new SaveReadError('x')).not.toBeInstanceOf(SaveCorruptError);
+    expect(new SaveCorruptError('x')).not.toBeInstanceOf(SaveReadError);
+  });
+});
+
+describe('hasSavedState', () => {
+  it('is false on an empty db, true once a main record exists (even a corrupt one)', async () => {
+    const db = await freshDb();
+    expect(await hasSavedState(db)).toBe(false);
+    await rawPut(db, 'state', 'main', { junk: 1 });
+    expect(await hasSavedState(db)).toBe(true);
+  });
+
+  it('ignores safety copies', async () => {
+    const db = await freshDb();
+    await rawPut(db, 'state', 'corrupt-1', { junk: 1 });
+    expect(await hasSavedState(db)).toBe(false);
+  });
+
+  it('rejects with SaveReadError when it cannot tell', async () => {
+    const db = await freshDb();
+    await expect(hasSavedState(failingTxDb(db))).rejects.toBeInstanceOf(SaveReadError);
+    await expect(hasSavedState(failingRequestDb(db))).rejects.toBeInstanceOf(SaveReadError);
   });
 });

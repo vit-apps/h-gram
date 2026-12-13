@@ -14,6 +14,8 @@ Mark each item pass or fail on each phone. Write down anything odd, even if you 
    Go through onboarding (the sound test), then play and listen to **10 different words** read aloud (the hear-and-type and hear-and-tiles exercises).
    Expected: every word is clearly Hebrew and pronounced correctly (for example ספר read as sefer when it means a book).
    Note any mispronounced word: write the Hebrew word and what you heard. If the phone has no Hebrew voice, the game should say so, switch to exercises without sound, and never go silent mid-exercise; then install a voice (the parents' guide explains how) and test again.
+   **Late voices:** on the S21 a Hebrew voice IS installed, so the "no Hebrew voice" notice on onboarding step 1 must disappear within a second or two, and the first mining round must include listening exercises once the child reaches them. If the notice stays although a voice exists, report it (Chrome on Android loads voices late).
+   **Back button:** pressing the Android back button inside the game goes back to the island and never closes the game in the middle of an exercise.
 
 ## The island
 

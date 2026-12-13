@@ -1,7 +1,9 @@
 /**
  * Text-to-speech.
  *  - Picks a Hebrew voice (lang he / he-IL, or the legacy Android code iw).
- *    Voices load asynchronously: we wait for `voiceschanged` for up to 1.5 s.
+ *    Voices load asynchronously (Android Chrome often returns [] at first):
+ *    `voiceschanged` is listened to from creation, `available()` re-queries
+ *    on every call, and `onVoicesChanged` lets the UI react to late voices.
  *  - A parent recording (item.audioId) is played through an <audio> element
  *    and overrides TTS; if it is missing or fails, TTS is the fallback.
  *  - Never throws, always resolves (Android Chrome sometimes never fires
@@ -26,7 +28,13 @@ export function pickHebrewVoice<T extends { lang: string; localService?: boolean
   );
 }
 
-export function createTts(getAudioBlob: (id: string) => Promise<Blob | undefined>, rate: () => number): Tts {
+/** The Tts contract plus a late-voices subscription (structural addition). */
+export type VoiceAwareTts = Tts & {
+  /** Called whenever the browser reports a changed voice list. Returns an unsubscribe function. */
+  onVoicesChanged(cb: () => void): () => void;
+};
+
+export function createTts(getAudioBlob: (id: string) => Promise<Blob | undefined>, rate: () => number): VoiceAwareTts {
   const synth: SpeechSynthesis | undefined =
     typeof speechSynthesis !== 'undefined' ? speechSynthesis : undefined;
 
@@ -43,21 +51,28 @@ export function createTts(getAudioBlob: (id: string) => Promise<Blob | undefined
     }
   };
 
+  const listeners = new Set<() => void>();
+
   if (synth) {
     refreshVoice();
+    let onChange: (() => void) | undefined;
     voicesReady = new Promise<void>((resolve) => {
       if (voice) return resolve();
       const timer = setTimeout(resolve, VOICE_WAIT_MS);
-      try {
-        // Also keeps the choice fresh if a voice pack finishes installing later.
-        synth.addEventListener('voiceschanged', () => {
-          refreshVoice();
-          if (voice) { clearTimeout(timer); resolve(); }
-        });
-      } catch {
-        /* very old browsers: the timeout covers it */
-      }
+      onChange = () => { if (voice) { clearTimeout(timer); resolve(); } };
     });
+    try {
+      // Always listen: voices can arrive late, or a voice pack can finish installing later.
+      synth.addEventListener('voiceschanged', () => {
+        refreshVoice();
+        onChange?.();
+        for (const cb of [...listeners]) {
+          try { cb(); } catch { /* a bad subscriber must not break the others */ }
+        }
+      });
+    } catch {
+      /* very old browsers: the timeout and lazy re-query cover it */
+    }
   } else {
     voicesReady = Promise.resolve();
   }
@@ -134,8 +149,13 @@ export function createTts(getAudioBlob: (id: string) => Promise<Blob | undefined
 
   return {
     available() {
-      if (!voice) refreshVoice();
+      if (synth) refreshVoice(); // lazy: getVoices() may have filled since the last call
       return voice !== undefined;
+    },
+
+    onVoicesChanged(cb: () => void): () => void {
+      listeners.add(cb);
+      return () => { listeners.delete(cb); };
     },
 
     say,

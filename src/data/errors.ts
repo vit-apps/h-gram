@@ -7,6 +7,20 @@ export class SaveCorruptError extends Error {
   }
 }
 
+/**
+ * The saved game could not be READ (IndexedDB transaction/request failure).
+ * The record may well be fine: the caller must retry or show an error and must
+ * never start a fresh game over it.
+ */
+export class SaveReadError extends Error {
+  override readonly name = 'SaveReadError';
+  override readonly cause?: unknown;
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.cause = cause;
+  }
+}
+
 export type BackupErrorCode =
   | 'not-json'      // the file is not JSON at all
   | 'wrong-app'     // JSON, but not an h-gram backup

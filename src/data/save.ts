@@ -6,16 +6,18 @@
  *  - `migrate` is lenient: it fills missing sections with defaults and repairs
  *    out-of-range numbers, and only throws SaveCorruptError for records that
  *    are not recognisably a save at all.
- *  - `loadState` never throws for bad data: a record that failed validation
- *    is copied to `corrupt-<ts>` (the original stays in place) before it is
- *    repaired, or before null is returned.
+ *  - `loadState` resolves null ONLY when no record exists. A read failure
+ *    rejects with SaveReadError. A record that failed validation is copied to
+ *    `corrupt-<ts>` (the original stays in place) before it is repaired; if it
+ *    cannot be repaired, loadState rejects with SaveCorruptError. Callers must
+ *    never overwrite `main` after either rejection.
  */
 import type {
   BiomeId, DailyStat, ItemProgress, ParentList, SaveState, Settings, SkinId, WorldSave,
 } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 import { BIOME_IDS, SKIN_IDS, defaultSaveState, defaultSettings, emptyWorld } from './defaults';
-import { SaveCorruptError } from './errors';
+import { SaveCorruptError, SaveReadError } from './errors';
 import { MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
 
 const MAX_CORRUPT_COPIES = 3;
@@ -280,25 +282,35 @@ async function keepCorruptCopy(db: IDBDatabase, record: unknown): Promise<void> 
 }
 
 /**
- * Load the saved game. Returns null if there is none, or if the record is
- * unusable (a copy is then kept under `corrupt-<ts>`). A record that is only
- * damaged is repaired with migrate() (the original is kept as a copy).
+ * Load the saved game.
+ *  - no record at all: resolves null (the only case that does)
+ *  - read/transaction failure: rejects with SaveReadError
+ *  - damaged but repairable: a copy is kept under `corrupt-<ts>`, resolves the repaired state
+ *  - damaged and unrepairable: the copy is kept, rejects with SaveCorruptError
  */
 export async function loadState(db: IDBDatabase): Promise<SaveState | null> {
   let record: unknown;
   try {
     record = await reqResult(db.transaction(STATE_STORE, 'readonly').objectStore(STATE_STORE).get(MAIN_KEY));
-  } catch {
-    return null;
+  } catch (e) {
+    throw new SaveReadError('could not read the saved game', e);
   }
   if (record === undefined) return null;
   if (validateState(record)) return record;
 
   await keepCorruptCopy(db, record);
+  return migrate(record); // throws SaveCorruptError when unrepairable
+}
+
+/**
+ * True if a `main` record exists (healthy or not). For safety checks before
+ * writing a fresh state. Rejects with SaveReadError when it cannot tell.
+ */
+export async function hasSavedState(db: IDBDatabase): Promise<boolean> {
   try {
-    return migrate(record);
-  } catch {
-    return null;
+    return (await reqResult(db.transaction(STATE_STORE, 'readonly').objectStore(STATE_STORE).getKey(MAIN_KEY))) !== undefined;
+  } catch (e) {
+    throw new SaveReadError('could not check for a saved game', e);
   }
 }
 

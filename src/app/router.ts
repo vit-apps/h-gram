@@ -9,7 +9,19 @@ export function createRouter(
   screens: Partial<Record<ScreenId, ScreenFactory>>,
   getCtx: () => AppCtx,
   worldEl: HTMLElement,
+  /** True while something (e.g. an exercise overlay) must not be left via the back button. */
+  isBackBlocked: () => boolean = () => false,
 ): Router & { isFullscreen(): boolean } {
+  // Android back button (review R9): while away from the hub screens we keep one
+  // extra history entry; popping it navigates back inside the game instead of
+  // closing the app.
+  const HUB = new Set<ScreenId>(['world', 'splash', 'onboarding']);
+  const hasHistory = typeof history !== 'undefined' && typeof addEventListener === 'function';
+  let guarded = false;
+  const syncGuard = () => {
+    if (!hasHistory || guarded || HUB.has(activeId)) return;
+    try { history.pushState({ hgram: 1 }, ''); guarded = true; } catch { /* ignore */ }
+  };
   const stack: { id: ScreenId; params: Record<string, string> }[] = [];
   let active: Screen | null = null;
   let activeId: ScreenId = 'splash';
@@ -30,6 +42,7 @@ export function createRouter(
     ctx.world.setPaused(screen.fullscreen);
     worldEl.style.visibility = screen.fullscreen ? 'hidden' : 'visible';
     await screen.mount(root, ctx, params);
+    syncGuard();
   };
 
   const enqueue = (fn: () => Promise<void>) => {
@@ -37,7 +50,7 @@ export function createRouter(
     return navigating;
   };
 
-  return {
+  const router: Router & { isFullscreen(): boolean } = {
     go(id, params = {}) {
       return enqueue(async () => {
         if (id === 'world') stack.length = 0; // world is the hub: reset history
@@ -56,4 +69,17 @@ export function createRouter(
     current: () => activeId,
     isFullscreen: () => active?.fullscreen ?? false,
   };
+
+  if (hasHistory) {
+    addEventListener('popstate', () => {
+      guarded = false;
+      if (isBackBlocked()) { syncGuardForce(); return; }
+      if (HUB.has(activeId)) return; // the guard is used up; the next back leaves the app
+      void router.back();
+    });
+  }
+  function syncGuardForce() {
+    try { history.pushState({ hgram: 1 }, ''); guarded = true; } catch { /* ignore */ }
+  }
+  return router;
 }

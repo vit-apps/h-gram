@@ -4,6 +4,7 @@ import { createStore } from './store';
 import { createRouter } from './router';
 import { setDb } from './db-handle';
 import { installTestHooks } from './testhooks';
+import { currentExercise } from './exercise-bridge';
 import { HE_APP } from '../i18n/he';
 
 import { createRng } from '../core/rng';
@@ -35,6 +36,35 @@ export function worldIsEmpty(b64: string): boolean {
   }
 }
 
+/** Full-page Hebrew notice when the save can't be read. Resolves with the user's choice. */
+function showLoadFailure(): Promise<'retry' | 'fresh'> {
+  return new Promise((resolve) => {
+    const el = document.getElementById('boot') ?? document.body.appendChild(document.createElement('div'));
+    el.id = 'boot';
+    el.replaceChildren();
+    const box = document.createElement('div');
+    box.setAttribute('style', 'max-width:320px;text-align:center;line-height:1.5;padding:16px');
+    const p = document.createElement('p');
+    p.textContent = HE_APP.loadFailed;
+    const mk = (label: string, testid: string, bg: string, onClick: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.dataset.testid = testid;
+      b.setAttribute('style', `display:block;width:100%;margin-top:12px;min-height:52px;font:800 20px sans-serif;color:#fff;background:${bg};border:3px solid #111;border-radius:6px`);
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    let confirmFresh = false;
+    const fresh = mk(HE_APP.loadFresh, 'load-fresh', '#7a5634', () => {
+      if (!confirmFresh) { confirmFresh = true; fresh.textContent = HE_APP.loadFreshConfirm; return; }
+      resolve('fresh');
+    });
+    box.append(p, mk(HE_APP.loadRetry, 'load-retry', '#3b8526', () => resolve('retry')), fresh);
+    el.appendChild(box);
+  });
+}
+
 function seedFromUrl(): number | null {
   const s = new URLSearchParams(location.search).get('seed');
   return s && /^\d+$/.test(s) ? Number(s) : null;
@@ -55,7 +85,18 @@ export async function boot(): Promise<AppCtx> {
   const rng = createRng(seed);
 
   let state: SaveState | null = null;
-  try { state = await loadState(db); } catch (e) { console.error(e); }
+  try {
+    state = await loadState(db);
+  } catch (e) {
+    // A save exists but could not be read (transient storage error, or damaged
+    // beyond repair: a corrupt-<ts> copy is kept). NEVER fall through to a new
+    // game here, because the first write would overwrite the child's progress
+    // (review R3).
+    console.error(e);
+    const choice = await showLoadFailure();
+    if (choice === 'retry') { location.reload(); return new Promise<AppCtx>(() => {}); }
+    state = null; // explicit "start over" by the user; the damaged copy stays in the DB
+  }
   if (!state) state = createInitialState(Date.now(), generateIsland(seed));
   // A repaired (migrated) save may come back with an all-air world: regrow the island.
   else if (worldIsEmpty(state.world.blocks)) state.world = generateIsland(seed);
@@ -81,7 +122,7 @@ export async function boot(): Promise<AppCtx> {
   world.setAvatarSkin(store.get().profile.skin);
 
   let ctx!: AppCtx;
-  const router = createRouter(uiEl, SCREENS, () => ctx, worldEl);
+  const router = createRouter(uiEl, SCREENS, () => ctx, worldEl, () => currentExercise() !== null);
 
   ctx = {
     channel,

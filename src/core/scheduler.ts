@@ -167,28 +167,65 @@ export function isSessionStart(state: SaveState, now: number): boolean {
  * Night falls when (a) a session starts, no night yet today, and something is due; or
  * (b) 5+ misses are pending (3+ before the very first night). Never while a night is already active.
  * `sessionStart`: pass isSessionStart(state, now) on the first world-screen mount.
+ * `content`: the current content pool. Only due items and misses that exist in it count, so items
+ * of a deactivated or deleted parent list never trigger a (phantom) night. Omitting it falls back to
+ * counting every progress entry; startNight still refuses to start an empty night in that case.
  */
-export function shouldStartNight(state: SaveState, now: number, sessionStart: boolean): boolean {
+export function shouldStartNight(state: SaveState, now: number, sessionStart: boolean, content?: ContentItem[]): boolean {
   if (state.night.active) return false;
+  const known = content ? new Set(content.map((c) => c.id)) : null;
+  const misses = known ? state.night.pendingMisses.filter((id) => known.has(id)) : state.night.pendingMisses;
   const trigger = state.night.lastNightDay === null ? NIGHT.firstNightMisses : NIGHT.missesTrigger;
-  if (state.night.pendingMisses.length >= trigger) return true;
+  if (misses.length >= trigger) return true;
   if (!sessionStart || state.night.lastNightDay === todayKey(now)) return false;
+  if (content) return dueItems(state, content, now).length > 0;
   return Object.values(state.progress).some((p) => isDue(p, now));
 }
 
-/** mobs = pending misses ∪ most-overdue due items (max 6). Sets lastNightDay, clears used/unknown misses. */
-export function startNight(state: SaveState, content: ContentItem[], now: number): void {
+/**
+ * Drops every id in night.mobs and night.pendingMisses that isn't in `content` (e.g. items of a
+ * deactivated or deleted parent list). Returns the removed ids (unique; mobs first, then misses).
+ * An active night with no mobs left ends, exactly as if the last mob had been defeated
+ * (lastNightDay is kept: that night really happened). Call on world mount, night-screen mount and
+ * after parent list edits; compare night.active before/after to know whether day just returned.
+ */
+export function pruneNight(state: SaveState, content: ContentItem[]): string[] {
   const known = new Set(content.map((c) => c.id));
+  const removed: string[] = [];
+  const keep = (id: string) => {
+    if (known.has(id)) return true;
+    if (!removed.includes(id)) removed.push(id);
+    return false;
+  };
+  state.night.mobs = state.night.mobs.filter(keep);
+  state.night.pendingMisses = state.night.pendingMisses.filter(keep);
+  if (state.night.active && state.night.mobs.length === 0) state.night.active = false;
+  return removed;
+}
+
+/**
+ * mobs = pending misses ∪ most-overdue due items (max 6), only items in `content`.
+ * Unknown misses are pruned first. With no mob to fight nothing starts: the night stays inactive
+ * and lastNightDay is not consumed (so no phantom night and no `first-night`).
+ * Otherwise sets lastNightDay and clears the misses that became mobs.
+ */
+export function startNight(state: SaveState, content: ContentItem[], now: number): void {
+  pruneNight(state, content);
   const mobs: string[] = [];
   const push = (id: string) => {
-    if (mobs.length < NIGHT.maxMobs && known.has(id) && !mobs.includes(id)) mobs.push(id);
+    if (mobs.length < NIGHT.maxMobs && !mobs.includes(id)) mobs.push(id);
   };
   for (const id of state.night.pendingMisses) push(id);
   for (const id of dueItems(state, content, now)) push(id);
+  if (mobs.length === 0) {
+    state.night.mobs = [];
+    state.night.active = false;
+    return;
+  }
   state.night.mobs = mobs;
-  state.night.active = mobs.length > 0;
+  state.night.active = true;
   state.night.lastNightDay = todayKey(now);
-  state.night.pendingMisses = state.night.pendingMisses.filter((id) => known.has(id) && !mobs.includes(id));
+  state.night.pendingMisses = state.night.pendingMisses.filter((id) => !mobs.includes(id));
 }
 
 /** Removes a defeated mob; when none remain, day returns. Returns true if the night just ended. */

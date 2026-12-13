@@ -163,3 +163,65 @@ describe('createTts', () => {
     expect(env.spoken).toHaveLength(1);
   });
 });
+
+describe('late voices (Android Chrome returns [] on the first getVoices call)', () => {
+  it('available() turns true when voices arrive later, with and without a voiceschanged event', async () => {
+    vi.useFakeTimers();
+    const all: SpeechSynthesisVoice[] = [];
+    const env = installSynth(all);
+    const tts = createTts(async () => undefined, () => 1);
+    expect(tts.available()).toBe(false);
+    vi.advanceTimersByTime(300);
+    all.push(voice('he-IL'));
+    // lazily re-queried even before the event arrives
+    expect(tts.available()).toBe(true);
+    env.fire('voiceschanged');
+    expect(tts.available()).toBe(true);
+  });
+
+  it('onVoicesChanged fires on voiceschanged (even when a voice already existed) and can be unsubscribed', () => {
+    const all: SpeechSynthesisVoice[] = [voice('en-US')];
+    const env = installSynth(all);
+    const tts = createTts(async () => undefined, () => 1);
+    const cb = vi.fn();
+    const off = tts.onVoicesChanged(cb);
+    all.push(voice('he-IL'));
+    env.fire('voiceschanged');
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(tts.available()).toBe(true);
+    off();
+    env.fire('voiceschanged');
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+
+  it('a throwing subscriber does not break the others', () => {
+    const env = installSynth([]);
+    const tts = createTts(async () => undefined, () => 1);
+    const ok = vi.fn();
+    tts.onVoicesChanged(() => { throw new Error('boom'); });
+    tts.onVoicesChanged(ok);
+    expect(() => env.fire('voiceschanged')).not.toThrow();
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+
+  it('with a fake synth that fills voices after a delay, the listener sees the change', async () => {
+    vi.useFakeTimers();
+    const all: SpeechSynthesisVoice[] = [];
+    const env = installSynth(all);
+    const tts = createTts(async () => undefined, () => 1);
+    const seen: boolean[] = [];
+    tts.onVoicesChanged(() => seen.push(tts.available()));
+    setTimeout(() => { all.push(voice('he-IL')); env.fire('voiceschanged'); }, 800);
+    expect(tts.available()).toBe(false);
+    vi.advanceTimersByTime(900);
+    expect(seen).toEqual([true]);
+    expect(tts.available()).toBe(true);
+  });
+
+  it('onVoicesChanged is a harmless no-op without speechSynthesis', () => {
+    const tts = createTts(async () => undefined, () => 1);
+    const off = tts.onVoicesChanged(() => undefined);
+    expect(typeof off).toBe('function');
+    expect(() => off()).not.toThrow();
+  });
+});

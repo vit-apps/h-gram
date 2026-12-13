@@ -56,6 +56,12 @@ Tonight's mobs are left out of mining rounds. The child should meet those words 
 
 `startNight` puts pending misses first, then the most-overdue due items. It drops pending misses whose item no longer exists (a deleted parent list), so they can't keep triggering nights. A wrong answer on a current mob is not queued again as a miss. `defeatMob` ends the night when the last mob falls.
 
+**Content-pool pruning (review R1, R8, 2026-12-13).** "Exists" always means "is in the current content pool" (built-in items plus items of *active* parent lists).
+
+- `pruneNight(state, content): string[]` removes every id in `night.mobs` and `night.pendingMisses` that isn't in the pool, and returns the removed ids. If an active night is left with no mobs, it ends, exactly like defeating the last mob. `lastNightDay` is kept, because that night really happened, so `first-night` is earned. Reason: a mob whose word the parent switched off can never be fought, and before this fix it kept the boss locked and the night music on forever. Ending the night quietly is the kind outcome; the child didn't fail, the word just went away. Removed mobs aren't counted as defeated (no XP or drop): it's a cleanup, not a win. The UI calls it on world mount, on night-screen mount and after parent list edits, and announces day if `night.active` went from true to false.
+- `shouldStartNight(state, now, sessionStart, content?)` counts only pending misses and due items that are in `content`. Without `content` it falls back to the old count, and `startNight` is still safe.
+- `startNight` prunes first. If there's nothing to fight, it starts nothing: the night stays inactive, and `lastNightDay` is **not** consumed, so a real night can still come later that day. No phantom night means no unearned `first-night`.
+
 ## Drops (`core/economy.ts`, `DROP`, `COMMON_DROPS`)
 
 Tier = `(grade − 2) + floor(level / 2)`, as in the plan. Pass the progress from before the answer.
