@@ -103,6 +103,47 @@ function inputSamples(b: Uint8Array): InFile {
   return { tracks, fragments };
 }
 
+
+/** Per track: [index of the fragment's first sample, tfdt] for every fragment of the input. */
+function inputFragStarts(b: Uint8Array): Map<number, Array<[number, number]>> {
+  const res = new Map<number, Array<[number, number]>>();
+  const counts = new Map<number, number>();
+  const per = inputSamples(b).tracks;
+  const fragIdx = new Map<number, number>();
+  for (const moof of walk(b).filter((n) => n.type === 'moof')) {
+    for (const traf of moof.kids.filter((k) => k.type === 'traf')) {
+      const tfhd = traf.kids.find((k) => k.type === 'tfhd')!;
+      const id = u32(b, tfhd.start + 12);
+      const tfdtBox = traf.kids.find((k) => k.type === 'tfdt');
+      if (!tfdtBox) continue;
+      const v = b[tfdtBox.start + 8]!;
+      const tfdt = v === 1 ? Number(dvOf(b).getBigUint64(tfdtBox.start + 12)) : u32(b, tfdtBox.start + 12);
+      const fi = fragIdx.get(id) ?? 0;
+      fragIdx.set(id, fi + 1);
+      const first = counts.get(id) ?? 0;
+      counts.set(id, first + (per.get(id)!.fragCounts[fi] ?? 0));
+      if (!res.has(id)) res.set(id, []);
+      res.get(id)!.push([first, tfdt]);
+    }
+  }
+  return res;
+}
+
+/** Decode time of every sample of an output track, from its stts. */
+function outDecodeTimes(b: Uint8Array, trak: N): number[] {
+  const dv = dvOf(b);
+  const stts = all([trak], 'stts')[0]!;
+  const n = dv.getUint32(stts.start + 12);
+  const times: number[] = [];
+  let t = 0;
+  for (let i = 0; i < n; i++) {
+    const cnt = dv.getUint32(stts.start + 16 + i * 8);
+    const d = dv.getUint32(stts.start + 20 + i * 8);
+    for (let k = 0; k < cnt; k++) { times.push(t); t += d; }
+  }
+  return times;
+}
+
 /** Read the sample table of an output track: per-sample byte ranges and tables. */
 function outTrack(b: Uint8Array, trak: N) {
   const dv = dvOf(b);
@@ -235,6 +276,24 @@ describe.each(FIXTURES)('defragmentMp4 on %s', (file) => {
         expect(size).toBe(src[i]!.size);
         expect(sha(out.subarray(off, off + size))).toBe(sha(input.subarray(src[i]!.off, src[i]!.off + src[i]!.size)));
       });
+    }
+  });
+
+  it('(l) every fragment starts exactly at its tfdt in the output (no A/V drift across fragments)', () => {
+    const out = defragmentMp4(input);
+    const starts = inputFragStarts(input);
+    const outTraks = all(walk(out), 'trak');
+    for (const trak of outTraks) {
+      const tkhd = all([trak], 'tkhd')[0]!;
+      const id = u32(out, tkhd.start + 20);
+      const frags = starts.get(id);
+      if (!frags || frags.length === 0) continue;
+      const times = outDecodeTimes(out, trak);
+      const base = frags[0]![1];
+      for (const [firstSample, tfdt] of frags) {
+        if (firstSample >= times.length) continue; // a dropped, truncated trailing fragment
+        expect(times[firstSample]).toBe(tfdt - base);
+      }
     }
   });
 

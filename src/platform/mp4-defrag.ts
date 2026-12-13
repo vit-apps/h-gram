@@ -157,6 +157,15 @@ function commitTraf(t: FragTraf, copies: number[], payloadSoFar: number): number
     // a gap before this fragment: stretch the previous sample so A/V stays in sync
     tr.dur[tr.dur.length - 1]! += t.tfdt - tr.decode;
     tr.decode = t.tfdt;
+  } else if (t.tfdt !== undefined && t.tfdt < tr.decode && tr.dur.length > 0) {
+    // an overlap (the previous fragment's summed durations ran past this tfdt):
+    // shorten the previous sample so decode times keep matching tfdt and the
+    // track doesn't drift against the other one (review finding, ~11 ms per boundary)
+    const last = tr.dur.length - 1;
+    const overlap = tr.decode - t.tfdt;
+    const shortened = Math.max(1, tr.dur[last]! - overlap);
+    tr.decode -= tr.dur[last]! - shortened;
+    tr.dur[last] = shortened;
   }
   const fallback = tr.info.handler === 'soun' ? 1024 : Math.max(1, Math.round(tr.info.timescale / 30));
   const chunk: Chunk = { count: t.samples.length, sdi: t.sdi || 1, rel: payloadSoFar };
