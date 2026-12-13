@@ -1,6 +1,6 @@
 import type { ContentItem, ItemProgress, Rng, SaveState } from './types';
 import { ROUND_SIZE } from './types';
-import { ladderFor } from './mastery';
+import { ladderFor, LEARNED_LEVEL } from './mastery';
 import { todayKey } from './state';
 
 /**
@@ -20,6 +20,8 @@ export const ROUND = {
 export const NIGHT = {
   maxMobs: 6,
   missesTrigger: 5,
+  /** The very first night comes sooner, so a new player meets mobs on day one. */
+  firstNightMisses: 3,
   /** A session starts after this long without an exercise. */
   sessionGapMs: 30 * 60_000,
 } as const;
@@ -113,32 +115,38 @@ export function buildRound(
 
   // 3. new items: current biome, built-in, lowest grade first
   const newOrder = (items: ContentItem[]) => rng.shuffle(items).sort((a, b) => a.grade - b.grade);
-  const workingSet = pool.filter((c) => !unseen(c) && (state.progress[c.id] as ItemProgress).level < 2).length;
+  const workingSet = pool.filter((c) => !unseen(c) && (state.progress[c.id] as ItemProgress).level < LEARNED_LEVEL).length;
   const newCount = workingSet < ROUND.smallWorkingSet ? ROUND.newWhenSmall
     : workingSet < ROUND.mediumWorkingSet ? ROUND.newWhenMedium : 0;
   const fresh = newOrder(pool.filter((c) => c.source === 'builtin' && c.biome === current && unseen(c) && free(c)));
   for (const c of fresh.slice(0, newCount)) add(c.id);
 
-  // 4. fill with in-progress items, 70% current biome
-  const inProg = pool.filter((c) => !unseen(c));
-  while (chosen.length < size) {
-    const cur = inProg.filter((c) => free(c) && c.biome === current);
-    const other = inProg.filter((c) => free(c) && c.biome !== current);
-    if (cur.length === 0 && other.length === 0) break;
-    const wantCurrent = rng.next() < ROUND.currentBiomeShare;
-    const from = (wantCurrent && cur.length > 0) || other.length === 0 ? cur : other;
-    add(pickWeighted(from, state, rng).id);
-  }
+  // 4. fill with items still being learned (seen, level < LEARNED_LEVEL), 70% current biome
+  const learning = (c: ContentItem) => !unseen(c) && (state.progress[c.id] as ItemProgress).level < LEARNED_LEVEL;
+  const fill = (candidates: ContentItem[]) => {
+    while (chosen.length < size) {
+      const cur = candidates.filter((c) => free(c) && c.biome === current);
+      const other = candidates.filter((c) => free(c) && c.biome !== current);
+      if (cur.length === 0 && other.length === 0) break;
+      const wantCurrent = rng.next() < ROUND.currentBiomeShare;
+      const from = (wantCurrent && cur.length > 0) || other.length === 0 ? cur : other;
+      add(pickWeighted(from, state, rng).id);
+    }
+  };
+  fill(pool.filter(learning));
 
-  // 5. still short (early game): more new items, then anything eligible
+  // 5. still short: more new items (a strong child whose words are all learned keeps meeting new ones)
   if (chosen.length < size) {
     const moreNew = [
       ...newOrder(pool.filter((c) => c.biome === current && unseen(c) && free(c))),
       ...newOrder(pool.filter((c) => c.biome !== current && unseen(c) && free(c))),
     ];
     for (const c of moreNew) add(c.id);
-    for (const c of rng.shuffle(pool)) add(c.id);
   }
+
+  // 6. then a review of learned items that aren't due yet (weaker first), then anything eligible
+  fill(pool.filter((c) => !unseen(c)));
+  for (const c of rng.shuffle(pool)) add(c.id);
   return chosen;
 }
 
@@ -157,12 +165,13 @@ export function isSessionStart(state: SaveState, now: number): boolean {
 
 /**
  * Night falls when (a) a session starts, no night yet today, and something is due; or
- * (b) 5+ misses are pending. Never while a night is already active.
+ * (b) 5+ misses are pending (3+ before the very first night). Never while a night is already active.
  * `sessionStart`: pass isSessionStart(state, now) on the first world-screen mount.
  */
 export function shouldStartNight(state: SaveState, now: number, sessionStart: boolean): boolean {
   if (state.night.active) return false;
-  if (state.night.pendingMisses.length >= NIGHT.missesTrigger) return true;
+  const trigger = state.night.lastNightDay === null ? NIGHT.firstNightMisses : NIGHT.missesTrigger;
+  if (state.night.pendingMisses.length >= trigger) return true;
   if (!sessionStart || state.night.lastNightDay === todayKey(now)) return false;
   return Object.values(state.progress).some((p) => isDue(p, now));
 }

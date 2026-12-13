@@ -9,7 +9,7 @@ import type { BoxPart, Pattern, VoxelModel } from '../../../src/art/types';
 import {
   ART, appIconSvg, bgPatternCss, bossPortraitSvg, heartSvg, logoSvg, mobPortraitSvg, robotSvg, skinPreviewSvg, stoneButtonBg, villagerPortraitSvg,
 } from '../../../src/art';
-import { CONFUSABLE_PAIRS, GLYPHS, REQUIRED_CHARS, bitmap, buildOtf, otfToWoff2 } from '../../../scripts/gen-font.mjs';
+import { CONFUSABLE_PAIRS, GLYPHS, REQUIRED_CHARS, ROWS, bitmap, buildOtf, otfToWoff2 } from '../../../scripts/gen-font.mjs';
 
 const BLOCKS: BlockId[] = [
   'grass', 'dirt', 'stone', 'wood', 'planks', 'leaves', 'sand', 'sandstone', 'cactus',
@@ -192,12 +192,12 @@ describe('ui art', () => {
 
 describe('pixel font', () => {
   const dir = join(__dirname, '..', '..', '..', 'src', 'font');
-  it('has every required character on an 8x10 grid', () => {
+  it('has every required character on an 8x11 grid', () => {
     for (const ch of REQUIRED_CHARS) {
       const bm = bitmap(ch);
       expect(bm, `missing ${ch}`).not.toBeNull();
       expect(bm!.width, ch).toBeLessThanOrEqual(8);
-      expect(bm!.rows.length).toBe(10);
+      expect(bm!.rows.length).toBe(ROWS);
       expect(bm!.rows.some((r) => r.some(Boolean)), `${ch} is empty`).toBe(true);
     }
     expect(Object.keys(GLYPHS).filter((c) => /[א-ת]/.test(c)).length).toBe(27);
@@ -207,13 +207,67 @@ describe('pixel font', () => {
       const A = bitmap(a)!;
       const B = bitmap(b)!;
       let diff = 0;
-      for (let y = 0; y < 10; y++) for (let x = 0; x < 8; x++) if (!!A.rows[y]![x] !== !!B.rows[y]![x]) diff++;
+      for (let y = 0; y < ROWS; y++) for (let x = 0; x < 8; x++) if (!!A.rows[y]![x] !== !!B.rows[y]![x]) diff++;
       expect(diff, `${a} vs ${b}`).toBeGreaterThanOrEqual(3);
     }
   });
+  it('draws the key shapes the way the printed letters look', () => {
+    const ink = (ch: string) => bitmap(ch)!.rows.map((r) => r.map((b) => (b ? '#' : '.')).join(''));
+    const w = (ch: string) => bitmap(ch)!.width;
+    // closed outline? flood-fill the empty cells from outside the glyph box; interior cells that stay empty = closed
+    const enclosed = (ch: string): number => {
+      const rows = bitmap(ch)!.rows;
+      const W = w(ch) + 2;
+      const H = ROWS + 2;
+      const on = (x: number, y: number) => !!rows[y - 1]?.[x - 1];
+      const seen = new Set<string>(['0,0']);
+      const stack: Array<[number, number]> = [[0, 0]];
+      while (stack.length) {
+        const [x, y] = stack.pop()!;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H || on(nx, ny) || seen.has(`${nx},${ny}`)) continue;
+          seen.add(`${nx},${ny}`);
+          stack.push([nx, ny]);
+        }
+      }
+      let inside = 0;
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (!on(x, y) && !seen.has(`${x},${y}`)) inside++;
+      return inside;
+    };
+    // ם and ס are closed outlines (not filled); ם has square corners, ס has cut (round) corners
+    expect(enclosed('ם'), 'ם closed').toBeGreaterThan(0);
+    expect(enclosed('ס'), 'ס closed').toBeGreaterThan(0);
+    expect(ink('ם')[1]![0]).toBe('#'); // sharp top-left corner
+    expect(ink('ם')[8]![5]).toBe('#'); // sharp bottom-right corner
+    expect(ink('ם')[2]![1]).toBe('.'); // hollow inside
+    expect(ink('ס')[1]![0]).toBe('.'); // round corner
+    // ט is open at the top, מ is open at the bottom, ב/כ/נ/ג are open shapes
+    for (const ch of 'טמבכנגדהחת') expect(enclosed(ch), `${ch} must be open`).toBe(0);
+    // ט: gap in the top row between its left stem and its curl
+    expect(ink('ט')[1]!.slice(1, 3)).toBe('..');
+    // מ: open gap on the bottom row between the left leg and the right foot
+    expect(ink('מ')[8]!.slice(1, 4)).toBe('...');
+    // נ is narrow with a base; כ is wider, rounded on its RIGHT and open to the LEFT (like a reversed C, not a Latin C)
+    expect(w('נ')).toBeLessThan(w('כ'));
+    expect(ink('נ')[8]).toBe('#####');
+    const kaf = ink('כ');
+    const kafW = w('כ');
+    for (let y = 2; y <= 7; y++) expect(kaf[y]![0], `כ row ${y}: leftmost column must be empty (open left)`).toBe('.');
+    for (let y = 3; y <= 6; y++) expect(kaf[y]![kafW - 1], `כ row ${y}: right side must be solid`).toBe('#');
+    expect(kaf[1]![kafW - 1], 'כ rounded top-right corner').toBe('.');
+    expect(kaf[8]![kafW - 1], 'כ rounded bottom-right corner').toBe('.');
+    expect(kaf[1]![0]).toBe('#'); // top bar reaches the left edge
+    expect(kaf[8]![0]).toBe('#'); // bottom bar reaches the left edge
+    // ב keeps its square corner and a base that extends past the stem; כ has neither
+    expect(ink('ב')[1]!.endsWith('#.')).toBe(true);
+    expect(ink('ב')[8]![w('ב') - 1]).toBe('#');
+    expect(ink('ב')[3]![w('ב') - 2]).toBe('#');
+  });
   it('final letters descend below the baseline, regular ones do not', () => {
-    for (const ch of 'ךןףץ') expect(bitmap(ch)!.rows[9]!.some(Boolean), ch).toBe(true);
-    for (const ch of 'אבגדהוזחטיכמנסעפצרשתם') expect(bitmap(ch)!.rows[8]!.some(Boolean), ch).toBe(false);
+    for (const ch of 'ךןףץ') expect(bitmap(ch)!.rows[10]!.some(Boolean), ch).toBe(true);
+    for (const ch of 'אבגדהוזחטיכמנסעפצרשתם') expect(bitmap(ch)!.rows[9]!.some(Boolean), ch).toBe(false);
   });
   it('ships a valid woff2 that matches the generator', () => {
     const file = join(dir, 'pixel-hebrew.woff2');

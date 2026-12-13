@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bossExercises, bossProgress, bossReady, bossWon, checkAchievements, isPerfectRound, recordExercise, winBoss,
+  BOSS, bossExercises, bossProgress, bossReady, bossWon, checkAchievements, HEARTS_REGEN, isPerfectRound, recordExercise, winBoss,
 } from '../../../src/core/progression';
 import { completeQuest, questRounds, villagerList } from '../../../src/core/quests';
 import { newProgress } from '../../../src/core/mastery';
@@ -37,6 +37,28 @@ describe('state', () => {
   });
 });
 
+describe('hearts earned by spelling', () => {
+  it('every HEARTS_REGEN.everyCorrect-th correct answer (not recovery) gives a heart back', () => {
+    const s = state();
+    s.hearts = 2;
+    for (let i = 1; i < HEARTS_REGEN.everyCorrect; i++) recordExercise(s, out(hearType(`w-${i}`), true), NOW + i);
+    expect(s.hearts).toBe(2);
+    recordExercise(s, out(hearType('w-x'), true), NOW + 100);
+    expect(s.hearts).toBe(3);
+    // wrong answers and recovery don't count; never above max
+    const t = state();
+    t.stats.totalCorrect = HEARTS_REGEN.everyCorrect - 1;
+    t.hearts = 1;
+    recordExercise(t, out(hearType('w-1'), false), NOW);
+    recordExercise(t, out(hearType('w-1'), true), NOW, { context: 'recovery' });
+    expect(t.hearts).toBe(1);
+    const full = state();
+    full.stats.totalCorrect = HEARTS_REGEN.everyCorrect - 1;
+    recordExercise(full, out(hearType('w-1'), true), NOW);
+    expect(full.hearts).toBe(5);
+  });
+});
+
 describe('boss', () => {
   it('bossReady needs the threshold of built-in items at level ≥ 2', () => {
     const s = state();
@@ -50,6 +72,21 @@ describe('boss', () => {
     // parent items don't count
     const withParent = [...c, ...Array.from({ length: 20 }, (_, i) => word(`p-x-${i}`, 'גדר', { source: 'parent', listId: 'x' }))];
     expect(bossReady(s, withParent, BIOMES)).toBe(true);
+  });
+
+  it('the boss never asks for more than BOSS.maxReadyItems learned items', () => {
+    const s = state();
+    const c = meadow(100, 0); // 0.6 of 100 = 60, capped
+    const ids = c.map((x) => x.id);
+    levelUp(s, ids.slice(0, BOSS.maxReadyItems - 1), 2);
+    const before = bossProgress(s, c, BIOMES);
+    expect(before.missing).toBe(1);
+    expect(Math.ceil(before.threshold * c.length)).toBe(BOSS.maxReadyItems);
+    expect(bossReady(s, c, BIOMES)).toBe(false);
+    levelUp(s, ids.slice(BOSS.maxReadyItems - 1, BOSS.maxReadyItems), 2);
+    const after = bossProgress(s, c, BIOMES);
+    expect(after.ratio).toBeGreaterThanOrEqual(after.threshold);
+    expect(bossReady(s, c, BIOMES)).toBe(true);
   });
 
   it('bossReady is false with mobs waiting, hearts < 3, or the boss already beaten', () => {

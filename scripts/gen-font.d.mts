@@ -1,4 +1,5 @@
 export interface GlyphDef { lines: string[]; y0: number }
+export const ROWS: number;
 export const GLYPHS: Record<string, GlyphDef>;
 export const REQUIRED_CHARS: string[];
 export const CONFUSABLE_PAIRS: Array<[string, string]>;

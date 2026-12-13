@@ -12,6 +12,8 @@ Design lens: the child is 7–10, plays in 30–60 s bursts and sometimes for lo
 | `LEVEL_UP_STREAK` | 2 | As in the plan. Two in a row filters out lucky taps on 2–3-option exercises. |
 | `FAST_TRACK_MS` / `FAST_TRACK_LEVELS` | 8 s / +2 | As in the plan. A strong reader skips missing-letter and pick-correct on known words without ever sitting a placement test. |
 | sound-alike fallback | → `scramble` for items with no trap tag | As in the plan. `prefix` and `plural-suffix` don't count as traps either. |
+| `LEARNED_LEVEL` | 2 | **Wave 4.** One shared meaning of "learned": counts for the boss (`BOSS.readyLevel`) and decides which items fill a round. |
+| `DROP_FROM_LEVEL` | **2** (plan: every miss drops a level) | **Wave 4.** A miss steps the level back only from level 2 up. On the two recognition steps (missing-letter / pick-correct, find-mob / missing-word) a miss resets the streak, box and due date and still becomes a mob, but keeps the level. With the plan rule, a child at 65% correct does a random walk with a downward drift between steps 1 and 2 and *never* reaches level 2 (pacing sim: 400+ rounds, no boss). |
 
 **Departure: the Leitner box only advances on an on-time review.** A correct answer raises the box only when the item was due (`now >= due`) or it's the item's first attempt. Early practice (in-progress fill items) still builds the streak and the level, but it doesn't push the next review out. Without this rule, a word answered right in three back-to-back rounds would jump to box 3 (4 days) after ten minutes of exposure. Spacing only helps memory if the gaps really exist.
 
@@ -25,8 +27,21 @@ Design lens: the child is 7–10, plays in 30–60 s bursts and sometimes for lo
 | `maxParent` | 2 | As in the plan. Parent words get extra weight without taking over the round. |
 | new items | 2 if the working set (seen, level < 2) is < 8; 1 if < 15; else 0 | The plan says "1–2". Gating on the working set stops a struggling child from drowning in new words. A strong child, whose words fast-track to level 2 and leave the working set, keeps getting 2 new words per round. |
 | `currentBiomeShare` | 0.7 | As in the plan. |
-| fill weighting | weight = ladder length − level | Weaker words come back more often. Mastered ones still show up sometimes, which keeps the child confident. |
+| fill weighting | weight = ladder length − level | Weaker words come back more often within each fill pass (see "fill order"). Since Wave 4, learned words come back mainly as due reviews (at most 2 per round), plus quick top-ups when nothing else is left. |
 | early game | rounds top up with new items, then anything eligible | A brand-new player gets a full round of 5 new words right away. |
+| fill order | **Wave 4:** items still being learned (level < 2) → more new items → learned items that aren't due → anything | The plan filled from every seen item, weighted by level. In practice about half of each round went to words the child already knew and that weren't due, so new words arrived at 2 per round and the working set never graduated (average child: about 190 rounds to the first boss). Learned words now come back when they're due (Leitner), which is what spaced repetition is for; they still top up a round when nothing else is left, and the 70% current-biome split applies to both passes. |
+
+### Round variety (`core/round-plan.ts`, `VARIETY`) — Wave 4
+
+`planRound(state, content, ids, rng)` turns `buildRound`'s ids into `{ itemId, type }[]`.
+
+| Constant | Value | Reason |
+|---|---|---|
+| `maxSameType` | 2 | A new player's first rounds were 4–5 missing-letter exercises in a row (pacing sim: 30–44% of rounds had 4+ identical types once the fill change made rounds more focused). Extra items of a crowded type move **one** ladder step: up if possible, otherwise down. Result: 0% of simulated rounds have 4+ identical types. |
+| `noStretchUpInto` | hear-type, dictation, broken-ai | Stretching up must stay a small step. Writing a whole word or sentence from memory is earned on the ladder, never handed out for variety. A step down is always allowed. |
+| order | easiest first, then no type twice in a row where possible | The round opens with a quick win, and alternation feels like variety even when only two types are in play. |
+
+The outcome still counts for the item's own level (`recordExercise` ignores the type), so variety never moves mastery faster or slower. A step-down answer counts the same as an at-level answer; this is a small, bounded inflation (one step, at most 3 items per round) that is worth the variety.
 
 Tonight's mobs are left out of mining rounds. The child should meet those words as mobs, not lose the mob fight to a mining round. Locked-biome built-in items never appear. Parent items appear only while their list is active.
 
@@ -35,6 +50,7 @@ Tonight's mobs are left out of mining rounds. The child should meet those words 
 | Constant | Value | Reason |
 |---|---|---|
 | `missesTrigger` | 5 | As in the plan. |
+| `firstNightMisses` | **3** (new) | **Wave 4.** The very first night (`lastNightDay === null`) falls at 3 pending misses. Night and mobs are the most exciting thing in the game, and with 5 misses plus "once per day at session start" a new player usually didn't see a mob until day 2. 3 mobs is about 30 seconds of fighting. |
 | `maxMobs` | 6 | As in the plan. That's about one minute of fighting. |
 | `sessionGapMs` | 30 min | As in the plan. `isSessionStart(state, now)` measures the gap from the latest `progress.lastSeen`, because `SaveState` has no last-play timestamp. |
 
@@ -67,7 +83,11 @@ Correct +2 (awarded inside `recordExercise`; recovery excluded), perfect round +
 
 ## Hearts (`core/hearts.ts`)
 
-As in the plan. Max 5. A shield absorbs the first mistake of each round (the caller tracks `shieldUsedThisRound`). Hearts never go below 0. At 0 hearts `mustRest` is true and `canFight` is false. `heartsAtStake(context)` is false only for `recovery`.
+As in the plan. Max 5.
+
+**Wave 4: hearts come back by spelling (`HEARTS_REGEN.everyCorrect` = 5, in `recordExercise`).** Every 5th correct answer (total, outside recovery) restores one heart, up to the max. Before this, the only ways back were the golden apple (offered only *after* losing a heart) and the 0-heart rest (which stops at 1 heart). A child who declined apples stayed at 1–2 hearts for good, and the boss (needs 3 hearts) was then locked unless the child missed words on purpose to get apple offers. This keeps ADR-0008 ("hearts are earned by spelling, never bought"). About one heart per good round: a child who misses one word per round stays level.
+
+A shield absorbs the first mistake of each round (the caller tracks `shieldUsedThisRound`). Hearts never go below 0. At 0 hearts `mustRest` is true and `canFight` is false. `heartsAtStake(context)` is false only for `recovery`.
 
 ## Boss (`core/progression.ts`, `BOSS`)
 
@@ -75,11 +95,18 @@ As in the plan. Max 5. A shield absorbs the first mistake of each round (the cal
 |---|---|---|
 | ready | `bossThreshold` of the current biome's **built-in** items at level ≥ 2, no mobs waiting, hearts ≥ 3, not already beaten | As in the plan. Parent items don't count, so a parent list can't block or rush a biome. |
 | size | 6: word hear-type, sentence at its own level, word hear-type, sentence at its own level, dictation, dictation | As in the plan. The two best-known sentences get dictation, and the order builds to a climax. Without sentences, words at hear-type fill the slots. |
+| `maxReadyItems` | **30** (new) | **Wave 4.** The boss needs `min(ceil(bossThreshold × items), 30)` learned items. Even with meadow at 0.35, the boss needed 54 learned items. Pacing sim on the real meadow bank (5-item rounds, about 1 minute each; strong = 95% correct and 70% fast first answers, average = 80% / 30%, struggling = 65% / 5%): **before** Wave 4, rounds to the first boss were strong 46, average about 190, struggling never (400+). **After** (cap + fill order + drop rule): strong 11, average 33, struggling 59. So the first boss now comes in the first session for a strong reader and in the second or third for an average one. The cap also stops later biomes (0.5 × about 185 items = 93) from taking hours each. `bossProgress` now also returns `ready` and `needed`; its `threshold` is `(needed − 0.5) / items`, so both `ratio >= threshold` and the boss screen's `ceil(threshold × total)` give `needed` exactly (plain `needed / items` fails the round trip in floating point, e.g. 7/25). Guarded by `tests/unit/core/pacing.test.ts`. |
 | `winAt` | **4 of 6** (plan: 5) | At 5 of 6, two slips lose the fight. The boss includes two sentence dictations, the hardest exercise in the game, and a 2nd–4th grader failing a boss over and over would quit. 4 of 6 still needs real mastery. |
 
 `winBoss` grants the reward skin, unlocks the next biome by `order` and **moves `current` to it**, so new content starts flowing at once. After the last biome it returns `unlocked: null`.
 
-**Recommendation for the content owner and lead (not applied, because `bossThreshold` is content data):** set meadow `bossThreshold` to about **0.35**. With 150 meadow items, 0.6 means 90 items at level 2. Even for a strong child that's about 45 rounds (about 35 minutes of mining) before the first boss, and several days for a struggling child. The first boss is the moment that teaches the child what the game is about, so it should come within the first one or two sessions. The later biomes can stay at 0.6.
+**Applied by the lead:** meadow `bossThreshold` 0.35, the others 0.5. Since Wave 4, `BOSS.maxReadyItems` caps every biome at 30 (see above). The original recommendation was: set meadow `bossThreshold` to about **0.35**. With 150 meadow items, 0.6 means 90 items at level 2. Even for a strong child that's about 45 rounds (about 35 minutes of mining) before the first boss, and several days for a struggling child. The first boss is the moment that teaches the child what the game is about, so it should come within the first one or two sessions. The later biomes can stay at 0.6.
+
+## What to do next (`core/goals.ts`, `GOAL`) — Wave 4
+
+`nextGoal(state, content, biomes, recipes)` returns one suggestion for the world screen, so the world always proposes a goal. Priority: rest → night (mob count) → boss ready → a **new** affordable recipe (the child owns none of its result) → boss almost awake (`bossCloseWords` = 5 learned words missing) → villager quest → the closest new recipe with its missing materials (`collectMaxMissing` = 6) → words still needed for the boss → mine.
+
+A new player's first suggestion is "craft planks" from the starter wood. That leads to the first craft, then the crafting table and door, while the starter inventory is still in hand. If the boss's words are learned but hearts are below 3, the goal is "mine" (hearts come back by spelling).
 
 ## Streak
 

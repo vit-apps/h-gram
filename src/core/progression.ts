@@ -3,7 +3,8 @@ import type {
   SaveState, SkinId,
 } from './types';
 import { SENTENCE_LADDER } from './types';
-import { applyOutcomeForKind, exerciseTypeFor, newProgress } from './mastery';
+import { applyOutcomeForKind, exerciseTypeFor, LEARNED_LEVEL, newProgress } from './mastery';
+import { gainHeart } from './hearts';
 import { addXp, invCount, mobsWaiting, XP } from './economy';
 import { ALL_BIOME_IDS, previousDayKey, todayKey } from './state';
 
@@ -17,21 +18,38 @@ export const BOSS = {
   winAt: 4,
   minHearts: 3,
   /** Mastery level an item must reach to count toward the boss threshold. */
-  readyLevel: 2,
+  readyLevel: LEARNED_LEVEL,
+  /**
+   * The boss never asks for more than this many learned items, however big the biome's bank
+   * (bossThreshold × items is capped here). Keeps the first boss inside the first sessions.
+   */
+  maxReadyItems: 30,
 } as const;
+
+/** Hearts come back by spelling: every Nth correct answer (outside recovery) restores one. */
+export const HEARTS_REGEN = { everyCorrect: 5 } as const;
 
 function currentBuiltin(state: SaveState, content: ContentItem[]): ContentItem[] {
   return content.filter((c) => c.source === 'builtin' && c.biome === state.biomes.current);
 }
 
-/** Share of the current biome's built-in items at level ≥ 2, and the threshold (for a "boss wakes in…" bar). */
-export function bossProgress(state: SaveState, content: ContentItem[], biomes: readonly BiomeDef[]): { ratio: number; threshold: number; missing: number } {
+/**
+ * Boss progress on the current biome's built-in items at level ≥ readyLevel.
+ * needed = min(ceil(bossThreshold × items), BOSS.maxReadyItems). `threshold` is the matching
+ * share, set half an item below needed/items so `ratio >= threshold` and
+ * `ceil(threshold × items) === needed` both hold despite floating point.
+ */
+export function bossProgress(
+  state: SaveState, content: ContentItem[], biomes: readonly BiomeDef[],
+): { ratio: number; threshold: number; missing: number; ready: number; needed: number } {
   const def = biomes.find((b) => b.id === state.biomes.current);
   const items = currentBuiltin(state, content);
   const ready = items.filter((c) => (state.progress[c.id]?.level ?? 0) >= BOSS.readyLevel).length;
-  const threshold = def?.bossThreshold ?? 1;
-  const ratio = items.length ? ready / items.length : 0;
-  return { ratio, threshold, missing: Math.max(0, Math.ceil(threshold * items.length) - ready) };
+  const n = items.length;
+  const needed = Math.min(Math.ceil((def?.bossThreshold ?? 1) * n), BOSS.maxReadyItems);
+  const threshold = n ? Math.max(0, needed - 0.5) / n : 1;
+  const ratio = n ? ready / n : 0;
+  return { ratio, threshold, missing: Math.max(0, needed - ready), ready, needed };
 }
 
 /** Threshold reached, no mobs waiting, hearts ≥ 3, and this biome's boss not yet beaten. */
@@ -102,7 +120,8 @@ const SENTENCE_TYPES: ReadonlySet<ExerciseType> = new Set(SENTENCE_LADDER);
 
 /**
  * Records one answered exercise: mastery progress, pendingMisses (wrong, not a current mob),
- * +2 XP when correct, totals, today's DailyStat and the day streak.
+ * +2 XP when correct, a heart back on every HEARTS_REGEN.everyCorrect-th correct answer,
+ * totals, today's DailyStat and the day streak.
  * context 'recovery': only stats/streak change (recovery never moves mastery or adds misses).
  */
 export function recordExercise(state: SaveState, outcome: ExerciseOutcome, now: number, opts: { context?: ExerciseContext } = {}): void {
@@ -114,8 +133,10 @@ export function recordExercise(state: SaveState, outcome: ExerciseOutcome, now: 
     const kind = SENTENCE_TYPES.has(spec.type) ? 'sentence' : 'word';
     const p: ItemProgress = state.progress[id] ?? newProgress(now);
     state.progress[id] = applyOutcomeForKind(p, kind, correct, outcome.timeMs, now);
-    if (correct) addXp(state, XP.correct);
-    else if (!state.night.mobs.includes(id) && !state.night.pendingMisses.includes(id)) {
+    if (correct) {
+      addXp(state, XP.correct);
+      if ((state.stats.totalCorrect + 1) % HEARTS_REGEN.everyCorrect === 0) gainHeart(state);
+    } else if (!state.night.mobs.includes(id) && !state.night.pendingMisses.includes(id)) {
       state.night.pendingMisses.push(id);
     }
   }

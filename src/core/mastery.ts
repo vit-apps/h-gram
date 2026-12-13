@@ -17,6 +17,17 @@ export const LEVEL_UP_STREAK = 2;
 export const FAST_TRACK_MS = 8_000;
 export const FAST_TRACK_LEVELS = 2;
 export const MAX_BOX = INTERVALS_MS.length - 1;
+/**
+ * An item at this level or above counts as "learned" (boss readiness, round fill).
+ * Below it, the item is still being learned.
+ */
+export const LEARNED_LEVEL = 2;
+/**
+ * A miss steps the level back only from this level up. The two recognition steps
+ * (missing-letter / pick-correct, find-mob / missing-word) only lose the streak, so a
+ * struggling child can't be stuck bouncing between them forever.
+ */
+export const DROP_FROM_LEVEL = 2;
 
 /** Tags that make a real sound-alike trap (others fall back to scramble at word level 3). */
 const NON_TRAP_TAGS: ReadonlySet<SpellTag> = new Set<SpellTag>(['basic', 'prefix', 'plural-suffix']);
@@ -82,7 +93,7 @@ export function applyOutcomeForKind(
     }
   } else {
     next.wrong = p.wrong + 1;
-    next.level = Math.max(0, p.level - 1);
+    next.level = p.level >= DROP_FROM_LEVEL ? p.level - 1 : p.level;
     next.streak = 0;
     next.box = 0;
     next.due = now + (INTERVALS_MS[0] as number);
@@ -93,7 +104,7 @@ export function applyOutcomeForKind(
 /**
  * Pure: returns the updated progress for one answer.
  * Correct: streak+1, level+1 at streak 2 (fast-track +2 on a quick first attempt), box+1 when on time.
- * Wrong: level-1, streak 0, box 0, due in 10 min. (Adding to pendingMisses is done by recordExercise.)
+ * Wrong: level-1 (only from DROP_FROM_LEVEL up), streak 0, box 0, due in 10 min. (Adding to pendingMisses is done by recordExercise.)
  */
 export function applyOutcome(p: ItemProgress, item: ContentItem, correct: boolean, timeMs: number, now: number): ItemProgress {
   return applyOutcomeForKind(p, item.kind, correct, timeMs, now);

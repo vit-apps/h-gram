@@ -45,6 +45,18 @@ describe('mastery', () => {
     expect(applyOutcome({ ...p0, level: 0 }, w, false, 1, NOW).level).toBe(0);
   });
 
+  it('a miss on the two recognition steps keeps the level; streak, box and due still reset', () => {
+    const p0 = { ...newProgress(NOW), level: 1, box: 2, streak: 1, seen: 4, due: NOW - 1 };
+    const p = applyOutcome(p0, w, false, 5_000, NOW);
+    expect(p.level).toBe(1);
+    expect(p.streak).toBe(0);
+    expect(p.box).toBe(0);
+    expect(p.due).toBe(NOW + 10 * MIN);
+    // from level 2 up, a miss still steps back
+    expect(applyOutcome({ ...p0, level: 2 }, w, false, 5_000, NOW).level).toBe(1);
+    expect(applyOutcome({ ...p0, level: 1 }, s, false, 5_000, NOW).level).toBe(1);
+  });
+
   it('fast-track is +2 only on the first attempt under 8 s', () => {
     const first = applyOutcome(newProgress(NOW), w, true, 5_000, NOW);
     expect(first.level).toBe(2);

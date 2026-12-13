@@ -122,8 +122,46 @@ describe('scheduler', () => {
     expect(r.length).toBe(4);
   });
 
+  it('fill uses items still being learned before reviewing learned ones', () => {
+    const s = state();
+    const c = bank();
+    for (let i = 0; i < 30; i++) seen(s, `w-m${i}`, { level: 3 }); // learned, not due
+    for (let i = 0; i < 5; i++) seen(s, `w-m${i}`, { level: 1 }); // still learning
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = buildRound(s, c, createRng(seed), NOW);
+      expect(r.sort()).toEqual(['w-m0', 'w-m1', 'w-m2', 'w-m3', 'w-m4']);
+    }
+  });
+
+  it('a strong child whose words are all learned gets new words, not re-runs of known ones', () => {
+    const s = state();
+    const c = bank();
+    for (let i = 0; i < 12; i++) seen(s, `w-m${i}`, { level: 2 });
+    const r = buildRound(s, c, createRng(4), NOW);
+    expect(r.length).toBe(5);
+    expect(r.every((id) => !s.progress[id])).toBe(true);
+  });
+
+  it('learned items are still reviewed when nothing else is left', () => {
+    const s = state();
+    const c = bank().slice(0, 6);
+    for (const x of c) seen(s, x.id, { level: 4 });
+    expect(buildRound(s, c, createRng(1), NOW).length).toBe(5);
+  });
+
+  it('the very first night comes after 3 misses (later nights need 5)', () => {
+    const s = state();
+    s.night.pendingMisses = ['a', 'b'];
+    expect(shouldStartNight(s, NOW, false)).toBe(false);
+    s.night.pendingMisses.push('c');
+    expect(shouldStartNight(s, NOW, false)).toBe(true);
+    s.night.lastNightDay = '2026-12-01';
+    expect(shouldStartNight(s, NOW, false)).toBe(false);
+  });
+
   it('night triggers at pendingMisses ≥ 5', () => {
     const s = state();
+    s.night.lastNightDay = '2026-12-01'; // not the first night
     s.night.pendingMisses = ['a', 'b', 'c', 'd'];
     expect(shouldStartNight(s, NOW, false)).toBe(false);
     s.night.pendingMisses.push('e');
