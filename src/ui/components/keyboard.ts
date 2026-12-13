@@ -6,7 +6,7 @@
 import { G } from '../../i18n/he-game';
 import { h } from '../dom';
 
-/** Rows in typing order. In an RTL container the first key is the rightmost. */
+/** Rows listed left to right, as on the SI-1452 phone keyboard; the rows are rendered dir=ltr. */
 export const KEYBOARD_ROWS: readonly (readonly string[])[] = [
   ['ק', 'ר', 'א', 'ט', 'ו', 'ן', 'ם', 'פ'],
   ['ש', 'ד', 'ג', 'כ', 'ע', 'י', 'ח', 'ל', 'ך', 'ף'],
@@ -33,7 +33,7 @@ export function createHebrewKeyboard(opts: KeyboardOpts): HTMLElement {
   };
 
   const letterRows = KEYBOARD_ROWS.map((row, r) =>
-    h('div', { class: ['kb-row', `kb-row-${r + 1}`] },
+    h('div', { class: ['kb-row', `kb-row-${r + 1}`], dir: 'ltr' },
       row.map((ch) =>
         h('button', {
           type: 'button',

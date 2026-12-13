@@ -20,6 +20,26 @@ describe('hebrew keyboard (SI-1452)', () => {
     expect(KEYBOARD_ROWS.map((r) => r.join(''))).toEqual(['קראטוןםפ', 'שדגכעיחלךף', 'זסבהנמצתץ']);
   });
 
+  it('renders the three letter rows dir=ltr, left to right as on the phone keyboard', () => {
+    const { kb } = make();
+    expect(kb.getAttribute('dir')).toBe('rtl');
+    for (const n of [1, 2, 3]) {
+      expect(kb.querySelector(`.kb-row-${n}`)?.getAttribute('dir')).toBe('ltr');
+    }
+    const rendered = [1, 2, 3].map((n) =>
+      Array.from(kb.querySelectorAll(`.kb-row-${n} .kb-key`)).map((b) => b.getAttribute('data-key')).join(''));
+    expect(rendered).toEqual(['קראטוןםפ', 'שדגכעיחלךף', 'זסבהנמצתץ']);
+  });
+
+  it('keeps the bottom row inheriting RTL: backspace first (rightmost), submit last (leftmost)', () => {
+    const { kb } = make();
+    const bottom = kb.querySelector('.kb-row-bottom') as HTMLElement;
+    expect(bottom.hasAttribute('dir')).toBe(false);
+    const ids = Array.from(bottom.querySelectorAll('.kb-key')).map((b) => b.getAttribute('data-testid'));
+    expect(ids[0]).toBe('key-backspace');
+    expect(ids[ids.length - 1]).toBe('key-submit');
+  });
+
   it('covers all 27 Hebrew letters exactly once', () => {
     const all = KEYBOARD_ROWS.flat();
     expect(all).toHaveLength(27);

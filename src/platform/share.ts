@@ -2,6 +2,8 @@
  * Share clip: record the game canvas (+ mixed game audio) with MediaRecorder,
  * then hand the file to the OS share sheet, or download it.
  */
+import { defragmentMp4 } from './mp4-defrag';
+import { fixWebmDuration } from './webm-duration';
 
 /** Preferred containers, best first: MP4 plays everywhere (chat apps, gallery); WebM is the fallback. */
 export const CLIP_MIME_CANDIDATES = [
@@ -23,6 +25,24 @@ export function pickClipMimeType(isSupported: (mime: string) => boolean): string
 export function canRecordClip(): boolean {
   return typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement !== 'undefined'
     && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+}
+
+/**
+ * MediaRecorder writes fragmented MP4 (no duration in the header: WhatsApp keeps only the
+ * first fragment, ~1 s) and WebM without a Duration. Repair the bytes so the preview and the
+ * shared file are the same, complete clip. Never throws; on any problem the original comes back.
+ */
+export async function repackageClip(blob: Blob, elapsedMs: number): Promise<Blob> {
+  try {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let fixed: Uint8Array = bytes;
+    if (blob.type.startsWith('video/mp4')) fixed = defragmentMp4(bytes);
+    else if (blob.type.startsWith('video/webm')) fixed = fixWebmDuration(bytes, elapsedMs);
+    if (fixed === bytes || fixed.length === 0) return blob;
+    return new Blob([fixed as BlobPart], { type: blob.type });
+  } catch {
+    return blob;
+  }
 }
 
 /**
@@ -48,8 +68,9 @@ export async function recordClip(canvas: HTMLCanvasElement, audio: MediaStream |
         const type = (recorder.mimeType || mimeType || 'video/webm').split(';')[0]!;
         const blob = new Blob(chunks, { type });
         if (blob.size === 0) reject(new Error('empty clip'));
-        else resolve(blob);
+        else resolve(repackageClip(blob, performance.now() - startedAt));
       };
+      const startedAt = performance.now();
       recorder.start(250);
       setTimeout(() => {
         try {

@@ -16,7 +16,7 @@
  *    cache that survives builds.
  */
 
-const BUILD_ID = '647f97f-20261213031218';
+const BUILD_ID = '063d754-dirty-20261213080337';
 
 // BEGIN shouldHandle (mirrored from src/platform/sw-scope.ts: keep identical, a unit test checks it)
 const EXCLUDED_DIRS = ['preview', 'guide'];

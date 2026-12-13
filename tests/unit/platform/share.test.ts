@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { pickClipMimeType, shareOrSave, CLIP_MIME_CANDIDATES } from '../../../src/platform/share';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { pickClipMimeType, shareOrSave, recordClip, CLIP_MIME_CANDIDATES } from '../../../src/platform/share';
 import { requestPersistence } from '../../../src/platform/persist';
 import { registerSw } from '../../../src/platform/pwa';
 
@@ -86,5 +89,76 @@ describe('registerSw', () => {
     registerSw('preview');
     expect(register).toHaveBeenCalledWith('./sw.js', { scope: './' });
     await new Promise((r) => setTimeout(r, 0)); // no unhandled rejection
+  });
+});
+
+describe('recordClip repackaging', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const fixture = (f: string) => new Uint8Array(readFileSync(join(here, 'fixtures', f)));
+
+  /** A MediaRecorder stand-in that emits the given bytes in three chunks, then stops. */
+  function stubRecorder(bytes: Uint8Array, mimeType: string) {
+    class FakeRecorder {
+      static isTypeSupported(m: string) { return m === mimeType; }
+      mimeType: string;
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(_s: unknown, opts: { mimeType?: string }) { this.mimeType = opts.mimeType ?? ''; }
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        const a = Math.floor(bytes.length / 3);
+        for (const part of [bytes.subarray(0, a), bytes.subarray(a, 2 * a), bytes.subarray(2 * a)]) {
+          this.ondataavailable?.({ data: new Blob([part as BlobPart]) });
+        }
+        this.onstop?.();
+      }
+    }
+    class FakeCanvas { captureStream() { return undefined; } }
+    class FakeStream { constructor(public tracks: unknown[]) {} }
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    vi.stubGlobal('HTMLCanvasElement', FakeCanvas);
+    vi.stubGlobal('MediaStream', FakeStream);
+    const track = { stop: vi.fn() };
+    return { captureStream: () => ({ getVideoTracks: () => [track] }) } as unknown as HTMLCanvasElement;
+  }
+
+  const kinds = (b: Uint8Array) => {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const out: string[] = [];
+    for (let p = 0; p + 8 <= b.length; p += dv.getUint32(p)) out.push(String.fromCharCode(...b.subarray(p + 4, p + 8)));
+    return out;
+  };
+
+  it('turns a fragmented mp4 recording into ftyp, moov, mdat', async () => {
+    const input = fixture('frag-av.mp4');
+    expect(kinds(input)).toContain('moof');
+    const canvas = stubRecorder(input, 'video/mp4;codecs=avc1.42E01E,mp4a.40.2');
+    const blob = await recordClip(canvas, null, 5);
+    expect(blob.type).toBe('video/mp4');
+    expect(kinds(new Uint8Array(await blob.arrayBuffer()))).toEqual(['ftyp', 'moov', 'mdat']);
+  });
+
+  it('adds a Duration to a webm recording', async () => {
+    const input = fixture('rec.webm');
+    const canvas = stubRecorder(input, 'video/webm;codecs=vp9,opus');
+    const blob = await recordClip(canvas, null, 5);
+    expect(blob.type).toBe('video/webm');
+    expect(blob.size).toBeGreaterThan(input.length);
+  });
+
+  it('resolves the original bytes when the recording is not a recognisable file', async () => {
+    const garbage = Uint8Array.from({ length: 3000 }, (_, i) => (i * 37) & 0xff);
+    const canvas = stubRecorder(garbage, 'video/mp4');
+    const blob = await recordClip(canvas, null, 5);
+    expect(blob.type).toBe('video/mp4');
+    expect(Buffer.from(await blob.arrayBuffer()).equals(Buffer.from(garbage))).toBe(true);
+  });
+
+  it('still rejects an empty recording', async () => {
+    const canvas = stubRecorder(new Uint8Array(0), 'video/mp4');
+    await expect(recordClip(canvas, null, 5)).rejects.toThrow('empty clip');
   });
 });
