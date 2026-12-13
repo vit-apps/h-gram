@@ -26,7 +26,7 @@ export const NIGHT = {
   sessionGapMs: 30 * 60_000,
 } as const;
 
-const isDue = (p: ItemProgress | undefined, now: number) => !!p && p.seen > 0 && p.due <= now;
+export const isDue = (p: ItemProgress | undefined, now: number): boolean => !!p && p.seen > 0 && p.due <= now;
 
 /** Ids of seen items whose review is due, most overdue first. */
 export function dueItems(state: SaveState, content: ContentItem[], now: number): string[] {

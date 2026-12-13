@@ -10,13 +10,14 @@ import type { BiomeId, BlockId, SaveState, SkinId } from '../core/types';
 import { Avatar } from './avatar';
 import { OrbitControls } from './controls';
 import { raycastVoxels } from './dda';
+import { EventMarker, type EventMarkerKind, type MarkerEnv } from './event-marker';
 import { expandWorld, generateIsland } from './gen';
 import { VoxelGrid } from './grid';
 import { Actors } from './mobs';
 import { Particles } from './particles';
 import { Sky } from './sky';
 import { Terrain } from './terrain';
-import { buildBlockAtlas, type BlockAtlas } from './textures';
+import { buildBlockAtlas, tileUV, type BlockAtlas } from './textures';
 
 const BIOME_ORDER: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
 const EXPAND_SEED = 0x51ed;
@@ -30,6 +31,13 @@ const NIGHT_LIGHT = { hemiSky: new THREE.Color('#8ea4f0'), hemiGround: new THREE
 const HUD_TOP = 96, HUD_BOTTOM = 156;
 /** Blocks should be at least this many CSS px wide at the default zoom (finger-friendly). */
 const MIN_BLOCK_PX = 15;
+/** Default camera yaw (controls.ts): the event chest prefers the rim the child sees first. */
+const FRONT_YAW = Math.PI / 4;
+/** Event beacon: seconds between sparks, and spark colour per event kind. */
+const SPARK_EVERY = 0.2;
+const SPARK_COLOR: Record<EventMarkerKind, number> = { map: 0xffd54a, chest: 0x7fe8ff, trader: 0x6dff8a };
+/** A tap within this many blocks behind a block hit still opens the chest (half-hidden by grass/leaves). */
+const MARKER_TAP_SLACK = 1.5;
 
 export function createWorldView(art: ArtLibrary): WorldView {
   return new IslandView(art);
@@ -56,6 +64,10 @@ class IslandView implements WorldView {
   private pressTarget: { x: number; y: number; z: number } | null = null;
   private tapCbs: ((t: WorldTap) => void)[] = [];
   private biomes: string[] = ['meadow'];
+  private marker = new EventMarker();
+  private markerMesh: THREE.Mesh;
+  private markerMat: THREE.MeshLambertMaterial;
+  private sparkT = 0;
 
   private raf = 0;
   private paused = false;
@@ -107,6 +119,13 @@ class IslandView implements WorldView {
     this.outline.add(new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), this.shadeMat));
     this.outline.visible = false;
     this.scene.add(this.outline);
+
+    // Event chest: one small textured box from the block atlas, pulsing emissive glow.
+    this.markerMat = new THREE.MeshLambertMaterial({ map: this.atlas.texture, emissive: 0xfff0c0, emissiveMap: this.atlas.texture, emissiveIntensity: 0.3 });
+    this.markerMesh = new THREE.Mesh(chestGeometry(this.atlas), this.markerMat);
+    this.markerMesh.castShadow = true;
+    this.markerMesh.visible = false;
+    this.scene.add(this.markerMesh);
 
     this.applyNight(0);
     this.load(generateIsland(1), ['meadow']);
@@ -196,6 +215,8 @@ class IslandView implements WorldView {
     this.outline.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.outlineMat.dispose();
     this.shadeMat.dispose();
+    this.markerMesh.geometry.dispose();
+    this.markerMat.dispose();
     if (this.renderer) {
       this.renderer.domElement.remove();
       this.renderer.dispose();
@@ -245,6 +266,7 @@ class IslandView implements WorldView {
     this.avatar.update(dt, this.time);
     this.lookAt.set(this.camera.position.x, this.avatar.pos.y, this.camera.position.z);
     this.actors.update(dt, this.time, this.lookAt);
+    this.animateMarker(dt);
     this.particles.update(dt);
     this.sky.update(dt, this.camera);
     this.updatePressIndicator();
@@ -453,6 +475,14 @@ class IslandView implements WorldView {
       this.emit(a.kind === 'mob' ? { kind: 'mob', mobId: a.id } : a.kind === 'villager' ? { kind: 'villager' } : { kind: 'boss' });
       return;
     }
+    // Event chest: below mobs, above blocks (a tap or a long-press both open it, never break it).
+    const o = ray.origin, d = ray.direction;
+    const mt = this.marker.hit(o.x, o.y, o.z, d.x, d.y, d.z);
+    if (mt !== null && mt * d.length() < hitDist + MARKER_TAP_SLACK) {
+      // WorldTap gains { kind: 'event' } in the contract change (lead); cast until it lands.
+      this.emit({ kind: 'event' } as unknown as WorldTap);
+      return;
+    }
     if (!hit) return;
     if (long) {
       const block = this.terrain.get(hit.x, hit.y, hit.z);
@@ -485,6 +515,7 @@ class IslandView implements WorldView {
     this.avatar.place(world.avatar.x, world.avatar.z);
     this.frameCamera(true);
     this.controls?.snap();
+    this.marker.relayout(this.markerEnv());
   }
 
   save(): SaveState['world'] {
@@ -496,7 +527,9 @@ class IslandView implements WorldView {
   }
 
   setBlock(x: number, y: number, z: number, id: BlockId | null): void {
-    this.terrain.set(Math.floor(x), Math.floor(y), Math.floor(z), id);
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    this.terrain.set(bx, by, bz, id);
+    this.marker.blockChanged(bx, by, bz, this.markerEnv());
   }
 
   expandForBiome(biome: string): void {
@@ -506,11 +539,13 @@ class IslandView implements WorldView {
     if (!this.biomes.includes(biome)) this.biomes.push(biome);
     this.terrain.load(VoxelGrid.fromSave(next));
     this.frameCamera(true);
+    this.marker.relayout(this.markerEnv());
   }
 
   setNight(night: boolean, animate = true): void {
     if (night === this.night && this.nightStart < 0) return;
     this.night = night;
+    this.marker.setNight(night);
     if (!animate) { this.nightStart = -1; this.applyNight(night ? 1 : 0); return; }
     this.nightFrom = this.nightT;
     this.nightStart = performance.now();
@@ -528,9 +563,50 @@ class IslandView implements WorldView {
     return new Promise((resolve) => setTimeout(() => { this.actors.forceRemove(mobId); resolve(); }, 650));
   }
 
-  setVillager(visible: boolean): void { this.actors.setVillager(visible); }
+  setVillager(visible: boolean): void { this.actors.setVillager(visible); this.relayoutMarkerIfCrowded(); }
 
-  setBoss(kind: BossKind | null): void { this.actors.setBoss(kind, this.controls?.currentYaw() ?? Math.PI / 4); }
+  setBoss(kind: BossKind | null): void { this.actors.setBoss(kind, this.controls?.currentYaw() ?? Math.PI / 4); this.relayoutMarkerIfCrowded(); }
+
+  // ───────────── event marker ─────────────
+
+  /** Shows the special-event chest on a free rim cell (null hides it). Hidden at night. */
+  setEventMarker(kind: EventMarkerKind | null): void {
+    this.marker.setKind(kind, this.markerEnv());
+    this.sparkT = 0;
+  }
+
+  private markerEnv(): MarkerEnv {
+    const avoid: { x: number; z: number }[] = [];
+    if (this.actors.villager) avoid.push(this.actors.villager.pos);
+    if (this.actors.boss) avoid.push(this.actors.boss.pos);
+    return { grid: this.terrain.grid, avatar: this.avatar.cell(), avoid, frontYaw: FRONT_YAW, center: this.center };
+  }
+
+  /** The villager or boss just appeared: step the chest aside if it now stands on it. */
+  private relayoutMarkerIfCrowded(): void {
+    const c = this.marker.cell();
+    if (!c) return;
+    const near = (p: THREE.Vector3 | undefined) => !!p && Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z) <= 1.5;
+    if (near(this.actors.villager?.pos) || near(this.actors.boss?.pos)) this.marker.relayout(this.markerEnv());
+  }
+
+  private animateMarker(dt: number): void {
+    const vis = this.marker.visible();
+    const m = this.markerMesh;
+    m.visible = vis;
+    if (!vis) return;
+    const c = this.marker.cell()!;
+    const t = this.time;
+    m.position.set(c.x + 0.5, c.y + 0.45 + Math.max(0, Math.sin(t * 3)) * 0.06, c.z + 0.5);
+    m.rotation.y = Math.sin(t * 0.8) * 0.18;
+    this.markerMat.emissiveIntensity = (0.22 + 0.28 * (0.5 + 0.5 * Math.sin(t * 4))) * (1 - this.nightT);
+    this.sparkT -= dt;
+    if (this.sparkT <= 0) {
+      this.sparkT += SPARK_EVERY;
+      if (this.sparkT < 0) this.sparkT = SPARK_EVERY;
+      this.particles.spark(c.x + 0.5, c.y + 0.95, c.z + 0.5, SPARK_COLOR[this.marker.current()!]);
+    }
+  }
 
   setAvatarSkin(skin: SkinId): void {
     if (skin === this.avatar.currentSkin()) return;
@@ -557,6 +633,24 @@ class IslandView implements WorldView {
 
   debug() {
     const a = this.avatar.current();
-    return { blocks: this.terrain.count(), mobs: this.actors.count(), night: this.night, fps: this.fps, avatar: { x: a.x, z: a.z } };
+    return { blocks: this.terrain.count(), mobs: this.actors.count(), night: this.night, fps: this.fps, avatar: { x: a.x, z: a.z }, event: this.marker.debugInfo() };
   }
+}
+
+/** A 0.9-block chest box with the chest's top / side / bottom atlas tiles. */
+function chestGeometry(atlas: BlockAtlas): THREE.BoxGeometry {
+  const g = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+  const [top, side, bottom] = atlas.tiles.get('chest') ?? [0, 0, 0];
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  // BoxGeometry faces: +x, -x, +y, -y, +z, -z; 4 vertices each.
+  const slots = [side, side, top, bottom, side, side];
+  for (let f = 0; f < 6; f++) {
+    const [u0, v0, u1, v1] = tileUV(slots[f]!, atlas.cols, atlas.rows);
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+    }
+  }
+  uv.needsUpdate = true;
+  return g;
 }

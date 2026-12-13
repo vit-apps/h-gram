@@ -13,10 +13,12 @@
  *    never overwrite `main` after either rejection.
  */
 import type {
-  BiomeId, DailyStat, ItemProgress, ParentList, SaveState, Settings, SkinId, WorldSave,
+  BiomeId, DailyStat, EventKind, EventOffer, ItemProgress, ParentList, SaveState, Settings, SkinId, WorldSave,
 } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
-import { BIOME_IDS, SKIN_IDS, defaultSaveState, defaultSettings, emptyWorld } from './defaults';
+import {
+  BIOME_IDS, EVENT_KINDS, EVENT_SOURCES, MAX_PENDING_EVENTS, SKIN_IDS, defaultEvents, defaultSaveState, defaultSettings, emptyWorld,
+} from './defaults';
 import { SaveCorruptError, SaveReadError } from './errors';
 import { MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
 
@@ -36,6 +38,8 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
 const isBiome = (v: unknown): v is BiomeId => (BIOME_IDS as readonly unknown[]).includes(v);
 const isSkin = (v: unknown): v is SkinId => (SKIN_IDS as readonly unknown[]).includes(v);
+const isEventKind = (v: unknown): v is EventKind => (EVENT_KINDS as readonly unknown[]).includes(v);
+const isEventSource = (v: unknown): v is EventOffer['source'] => (EVENT_SOURCES as readonly unknown[]).includes(v);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /** Decoded byte length of a padded base64 string, or -1 if it is not valid base64. */
@@ -98,6 +102,17 @@ function numRecord(v: unknown): boolean {
   return isObj(v) && Object.values(v).every(isNonNeg);
 }
 
+function isOffer(v: unknown): v is EventOffer {
+  return isObj(v) && isEventKind(v.kind) && isEventSource(v.source) && isStr(v.day) && isInt(v.seed, 0, Number.MAX_SAFE_INTEGER);
+}
+
+function isEvents(v: unknown): v is SaveState['events'] {
+  return isObj(v)
+    && (v.lastDailyDay === null || isStr(v.lastDailyDay))
+    && Array.isArray(v.pending) && v.pending.length <= MAX_PENDING_EVENTS && v.pending.every(isOffer)
+    && isObj(v.done) && Object.entries(v.done).every(([k, n]) => isEventKind(k) && isInt(n, 0, Number.MAX_SAFE_INTEGER));
+}
+
 /** Strict shape check of a SaveState. */
 export function validateState(x: unknown): x is SaveState {
   if (!isObj(x)) return false;
@@ -128,6 +143,7 @@ export function validateState(x: unknown): x is SaveState {
     || !isNonNeg(st.blocksPlaced) || !isNonNeg(st.totalExercises) || !isNonNeg(st.totalCorrect)) return false;
 
   if (!isSettings(x.settings)) return false;
+  if (!isEvents(x.events)) return false;
   return Array.isArray(x.parentLists) && x.parentLists.every(isParentList);
 }
 
@@ -135,7 +151,7 @@ export function validateState(x: unknown): x is SaveState {
 
 const KNOWN_KEYS = [
   'createdAt', 'profile', 'hearts', 'xp', 'inventory', 'world', 'progress', 'biomes', 'night',
-  'achievements', 'skins', 'stats', 'settings', 'parentLists',
+  'achievements', 'skins', 'stats', 'settings', 'parentLists', 'events',
 ];
 
 function fixProgress(v: unknown): ItemProgress | null {
@@ -183,6 +199,27 @@ function fixList(v: unknown): ParentList | null {
     questDone: isBool(v.questDone) ? v.questDone : false,
     items: items as ParentList['items'],
   };
+}
+
+/** Offers with an unknown kind/source or a bad seed are dropped, not fatal (never lose a save). */
+function fixEvents(v: unknown): SaveState['events'] {
+  const out = defaultEvents();
+  if (!isObj(v)) return out;
+  if (isStr(v.lastDailyDay)) out.lastDailyDay = v.lastDailyDay;
+  if (Array.isArray(v.pending)) {
+    for (const o of v.pending) {
+      if (out.pending.length >= MAX_PENDING_EVENTS) break;
+      if (!isObj(o) || !isEventKind(o.kind) || !isEventSource(o.source) || !isStr(o.day)) continue;
+      if (!isNum(o.seed) || o.seed < 0 || o.seed > Number.MAX_SAFE_INTEGER) continue;
+      out.pending.push({ kind: o.kind, source: o.source, day: o.day, seed: Math.round(o.seed) });
+    }
+  }
+  if (isObj(v.done)) {
+    for (const [k, n] of Object.entries(v.done)) {
+      if (isEventKind(k) && isNonNeg(n) && Number.isSafeInteger(Math.round(n))) out.done[k] = Math.round(n);
+    }
+  }
+  return out;
 }
 
 /**
@@ -256,6 +293,7 @@ export function migrate(raw: unknown): SaveState {
     parentLists: Array.isArray(raw.parentLists)
       ? raw.parentLists.map(fixList).filter((l): l is ParentList => l !== null)
       : [],
+    events: fixEvents(raw.events),
   };
 
   if (!validateState(state)) throw new SaveCorruptError('save could not be repaired');
@@ -297,6 +335,13 @@ export async function loadState(db: IDBDatabase): Promise<SaveState | null> {
   }
   if (record === undefined) return null;
   if (validateState(record)) return record;
+
+  // Additive upgrade: a healthy save from before special events only lacks `events`.
+  // Fill the default without raising a corruption alarm (no safety copy needed).
+  if (isObj(record) && record.events === undefined) {
+    const upgraded = { ...record, events: defaultEvents() };
+    if (validateState(upgraded)) return upgraded;
+  }
 
   await keepCorruptCopy(db, record);
   return migrate(record); // throws SaveCorruptError when unrepairable

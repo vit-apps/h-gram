@@ -70,10 +70,11 @@ export function generateExercise(item: ContentItem, type: ExerciseType, ctx: Gen
     case 'hear-tiles': {
       const ls = letters(item.text);
       const decoys = decoyLetters(ls, 2, rng);
-      return { type: t, itemId, tiles: scrambleTiles([...ls, ...decoys], rng), answer: normalizeWord(item.text), speak: true };
+      return { type: t, itemId, tiles: scrambleTiles([...ls, ...decoys], rng), answer: normalizeWord(item.text), ...hint, speak: true };
     }
     case 'hear-type':
-      return { type: t, itemId, answer: item.kind === 'word' ? normalizeWord(item.text) : item.text, speak: true };
+      // the meaning clue tells sound-alike words apart without giving away letters (ADR-0041)
+      return { type: t, itemId, answer: item.kind === 'word' ? normalizeWord(item.text) : item.text, ...hint, speak: true };
     case 'find-mob': {
       const ws = words(item.text);
       const i = focusIndex(item, ws, rng);

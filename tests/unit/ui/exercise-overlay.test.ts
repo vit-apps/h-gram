@@ -155,3 +155,81 @@ describe('exercise overlay', () => {
     expect((await p).replayed).toBe(true);
   });
 });
+
+describe('hear button label (ADR-0041)', () => {
+  const label = () => root.querySelector('[data-testid="exercise-hear"] .hear-label')?.textContent;
+  const hearBtn = () => root.querySelector<HTMLButtonElement>('[data-testid="exercise-hear"]')!;
+
+  it('says "שמעו" until the word has played once, then "שמעו שוב" (a non-autoplay type)', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'mining', heartsAtStake: true });
+    expect(label()).toBe('שמעו');
+    expect(hearBtn().getAttribute('aria-label')).toBe('שמעו את המילה');
+    expect(hearBtn().dataset.heard).toBe('0');
+    hearBtn().click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(label()).toBe('שמעו שוב');
+    expect(hearBtn().getAttribute('aria-label')).toBe('שמעו את המילה שוב');
+    expect(hearBtn().dataset.heard).toBe('1');
+  });
+
+  it('autoplay types say "שמעו" before the autoplay and "שמעו שוב" after it', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), { context: 'mining', heartsAtStake: true });
+    expect(label()).toBe('שמעו');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(label()).toBe('שמעו שוב');
+    expect(hearBtn().dataset.heard).toBe('1');
+  });
+
+  it('the feedback hear button follows the same rule', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'mining', heartsAtStake: true });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(50);
+    const fb = root.querySelector('[data-testid="feedback-hear"]')!;
+    expect(fb.textContent).toContain('שמעו');
+    expect(fb.textContent).not.toContain('שוב');
+    await vi.advanceTimersByTimeAsync(600); // the right spelling is read once automatically
+    expect(root.querySelector('[data-testid="feedback-hear"]')!.textContent).toContain('שמעו שוב');
+  });
+});
+
+describe('clue sign (ADR-0041)', () => {
+  const HINT = 'מקום שבו מסתכלים על כוכבים';
+
+  it('sits directly above the stage: prompt, hear, clue, stage', () => {
+    const ctx = makeCtx();
+    const spec = { ...specFor(ctx, 'missing-letter', WORD), hint: HINT } as ExerciseSpec;
+    void runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+    const ids = Array.from(root.querySelector('[data-testid="exercise"]')!.children).map((c) => c.getAttribute('data-testid'));
+    const order = ['exercise-prompt', 'exercise-hear', 'exercise-hint', 'exercise-stage'].map((id) => ids.indexOf(id));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[3]! - order[2]!).toBe(1);
+    const card = root.querySelector('[data-testid="exercise-hint"]')!;
+    expect(card.querySelector('.hint-tab')?.textContent).toBe('רמז');
+    expect(card.querySelector('.hint-text')?.textContent).toBe(HINT);
+  });
+
+  it('is shown on hear-tiles and hear-type when the spec carries a hint', () => {
+    for (const type of ['hear-tiles', 'hear-type'] as const) {
+      document.body.innerHTML = '';
+      root = document.createElement('div');
+      document.body.appendChild(root);
+      const ctx = makeCtx();
+      const spec = { ...specFor(ctx, type, WORD), hint: HINT } as ExerciseSpec;
+      void runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+      expect(root.querySelector('[data-testid="exercise-hint"] .hint-text')?.textContent).toBe(HINT);
+    }
+  });
+
+  it('is absent when the spec has no hint, and sentences never show one', () => {
+    const ctx = makeCtx();
+    const spec = specFor(ctx, 'hear-type', WORD);
+    const bare = { ...spec } as Record<string, unknown>;
+    delete bare.hint;
+    void runExerciseOverlay(root, ctx, bare as unknown as ExerciseSpec, { context: 'mining', heartsAtStake: true });
+    expect(root.querySelector('[data-testid="exercise-hint"]')).toBeNull();
+  });
+});

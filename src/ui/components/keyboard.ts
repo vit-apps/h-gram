@@ -89,3 +89,25 @@ export function keyboardSetDisabled(kb: HTMLElement, disabled: boolean): void {
   kb.querySelectorAll<HTMLButtonElement>('button').forEach((b) => { b.disabled = disabled; });
   kb.classList.toggle('kb-off', disabled);
 }
+
+export type KeyState = 'hit' | 'near' | 'miss';
+
+/** Final letter -> its regular (base) key. */
+const FINAL_BASE: Readonly<Record<string, string>> = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+
+/**
+ * Colour a letter key after a guess (secret word): green / yellow / grey, or `null` to clear.
+ * A final letter colours its base key too (the two keys are one letter to the child).
+ */
+export function keyboardSetKeyState(kb: HTMLElement, letter: string, state: KeyState | null): void {
+  const keys = new Set<string>([letter]);
+  const base = FINAL_BASE[letter];
+  if (base) keys.add(base);
+  for (const ch of keys) {
+    const btn = kb.querySelector<HTMLElement>(`.kb-key[data-key="${ch}"]`);
+    if (!btn) continue;
+    for (const s of ['hit', 'near', 'miss'] as const) btn.classList.toggle(`kb-${s}`, s === state);
+    if (state) btn.dataset.state = state;
+    else delete btn.dataset.state;
+  }
+}

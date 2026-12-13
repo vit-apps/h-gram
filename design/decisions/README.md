@@ -46,3 +46,5 @@ ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisio
 | [ADR-0038](ADR-0038-review-round-content-and-night.md) | Review round: orphaned mobs, sentence variants, long/abbreviated parent text | CALL (game designer, Hebrew expert, screens developer), from review R1, R2, R4–R8, R10, R11 | Accepted |
 | [ADR-0039](ADR-0039-splash-for-returning-players.md) | Returning players start at the splash | CALL (lead) | Accepted |
 | [ADR-0040](ADR-0040-share-clip-repackaging-and-keyboard-direction.md) | Share clip repackaging (MP4 defragment, WebM duration) and keyboard row direction | USER (request) + CALL (design) | Accepted |
+| [ADR-0041](ADR-0041-hear-label-and-clue-sign.md) | Hear button says "שמעו" until the word has played; the clue becomes a large sign card; hints are short and never leak the answer's family | USER (request) + CALL (design) | Accepted |
+| [ADR-0042](ADR-0042-special-events-word-games.md) | Special events: treasure-map crossword, secret-word lock, word-wheel trader; daily and boss scheduling, no heart risk, rewards, contract changes | USER (request) + CALL (design) | Accepted |

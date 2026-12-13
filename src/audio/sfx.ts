@@ -6,9 +6,16 @@
 import type { SfxName } from '../core/types';
 import { midiToFreq as m, noise, tone, type Synth } from './synth';
 
-export type SfxRecipe = (s: Synth, out: AudioNode, t: number) => void;
+/** `variant` is an optional small integer (0, 1, 2, ...) for recipes that vary per call. */
+export type SfxRecipe = (s: Synth, out: AudioNode, t: number, variant?: number) => void;
 
-export const SFX_RECIPES: Record<SfxName, SfxRecipe> = {
+/** Event sfx; also part of SfxName once types.ts lists them (the union is then a no-op). */
+type SfxKey = SfxName | 'chest-open' | 'tile-flip';
+
+/** Rising pentatonic ladder for consecutive tile flips (MIDI), capped so long words stay pleasant. */
+export const TILE_FLIP_LADDER = [72, 74, 76, 79, 81, 84, 86, 88] as const;
+
+export const SFX_RECIPES: Record<SfxKey, SfxRecipe> = {
   // UI tick
   tap(s, o, t) {
     tone(s, o, { type: 'square', freq: m(79), t, dur: 0.05, peak: 0.14, lowpass: 3000 });
@@ -147,6 +154,27 @@ export const SFX_RECIPES: Record<SfxName, SfxRecipe> = {
     });
     [84, 88, 91, 96].forEach((n, i) => {
       tone(s, o, { type: 'triangle', freq: m(n), t: t + 0.15 + i * 0.06, dur: 0.18, peak: 0.13 });
+    });
+  },
+
+  // Tile flip: a dry wooden click with a small pitched body; pitch climbs with the tile index
+  'tile-flip'(s, o, t, variant = 0) {
+    const i = Math.min(TILE_FLIP_LADDER.length - 1, Math.max(0, Math.floor(variant)));
+    const n = TILE_FLIP_LADDER[i]!;
+    tone(s, o, { type: 'triangle', freq: m(n), freqEnd: m(n - 3), sweep: 0.05, t, dur: 0.07, peak: 0.2, attack: 0.004, lowpass: 3200 });
+    noise(s, o, { t, dur: 0.03, peak: 0.1, filter: 'bandpass', freq: 1800 + i * 120, q: 1.4 });
+  },
+
+  // Chest opening (~0.9 s): wooden creak, a soft thunk of the lid, then a sparkle arpeggio
+  'chest-open'(s, o, t) {
+    tone(s, o, { type: 'triangle', freq: m(45), freqEnd: m(52), t, dur: 0.3, peak: 0.1, attack: 0.08, lowpass: 900 });
+    tone(s, o, { type: 'triangle', freq: m(52), freqEnd: m(49), t: t + 0.1, dur: 0.2, peak: 0.06, attack: 0.05, lowpass: 900 });
+    noise(s, o, { t, dur: 0.3, peak: 0.06, attack: 0.1, filter: 'bandpass', freq: 500, freqEnd: 900, q: 5 });
+    tone(s, o, { type: 'triangle', freq: m(50), freqEnd: m(41), t: t + 0.26, dur: 0.1, peak: 0.16 });
+    [72, 76, 79, 84, 88, 91].forEach((n, i) => {
+      const at = t + 0.32 + i * 0.07;
+      tone(s, o, { type: 'triangle', freq: m(n), t: at, dur: i === 5 ? 0.22 : 0.17, peak: 0.1 });
+      tone(s, o, { type: 'sine', freq: m(n + 12), t: at, dur: 0.12, peak: 0.04 });
     });
   },
 

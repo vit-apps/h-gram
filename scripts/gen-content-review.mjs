@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Generates design/content-review/content-review.md: the whole built-in bank as
-// tables per biome (text | variants | grade | tags | hint), for the parent to review.
+// tables per biome (text | variants | grade | tags | hint) and the words kept out of the event games, for the parent to review.
 // Usage: node scripts/gen-content-review.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -71,6 +71,21 @@ if (repeats.length) {
   for (const [t, a, b] of repeats) out.push(`| ${cell(t)} | ${BIOME_HE[a.biome]} (${a.id}) | ${BIOME_HE[b.biome]} (${b.id}) |`);
   out.push('');
 }
+
+// Words kept out of the event word games (crossword, secret word, letter chest).
+const { NO_PUZZLE_REASONS } = await load('src/content/puzzle-exclusions.ts');
+const byId = new Map(WORDS.map((w) => [w.id, w]));
+const excluded = Object.entries(NO_PUZZLE_REASONS);
+out.push(
+  `## מילים שלא נכנסות למשחקי האירועים (${excluded.length})`, '',
+  'מפת אוצר, המנעול הסודי והסוחר הנודד משתמשים רק במילים בודדות שכבר נענו נכון לפחות פעם אחת. המילים האלה לא ייכנסו אליהם.',
+  '', '| מילה | עולם | סיבה |', '|---|---|---|',
+);
+for (const [id, why] of excluded) {
+  const w = byId.get(id);
+  out.push(`| ${cell(w?.text ?? id)} | ${BIOME_HE[w?.biome] ?? ''} | ${cell(why)} |`);
+}
+out.push('');
 
 const file = resolve(root, 'design/content-review/content-review.md');
 mkdirSync(dirname(file), { recursive: true });

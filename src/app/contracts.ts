@@ -19,6 +19,7 @@ export type WorldTap =
   | { kind: 'mob'; mobId: string }
   | { kind: 'villager' }
   | { kind: 'boss' }
+  | { kind: 'event' }
   | { kind: 'ground'; x: number; z: number };
 
 export interface WorldView {
@@ -40,6 +41,8 @@ export interface WorldView {
   setBoss(kind: BossKind | null): void;
   setAvatarSkin(skin: SkinId): void;
   walkAvatarTo(x: number, z: number): void;
+  /** Set/clear the special event marker on the island (null = hide). */
+  setEventMarker(kind: 'map' | 'chest' | 'trader' | null): void;
   /** Particle burst at a block (break effect). */
   burst(x: number, y: number, z: number, block: BlockId): void;
   onTap(cb: (t: WorldTap) => void): void;
@@ -108,7 +111,7 @@ export interface AppCtx {
 
 export type ScreenId =
   | 'splash' | 'onboarding' | 'world' | 'mining' | 'crafting' | 'inventory' | 'night' | 'boss'
-  | 'recovery' | 'quest' | 'achievements' | 'skins' | 'share' | 'map'
+  | 'recovery' | 'quest' | 'achievements' | 'skins' | 'share' | 'map' | 'event'
   | 'parent-gate' | 'parent-home' | 'parent-lists' | 'parent-list-edit' | 'parent-progress' | 'parent-settings' | 'parent-guide';
 
 export interface Screen {

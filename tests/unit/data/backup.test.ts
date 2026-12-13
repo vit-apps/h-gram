@@ -81,6 +81,29 @@ describe('backup', () => {
     expect(res.xp).toBe(3);
   });
 
+  it('imports an older backup file (state without events) and fills the default', async () => {
+    const db = await freshDb();
+    const old: any = defaultSaveState(5);
+    old.xp = 11;
+    delete old.events;
+    const file = new Blob([JSON.stringify({ app: 'h-gram', v: 1, state: old, audio: {} })]);
+    const res = await importBackup(db, file);
+    expect(validateState(res)).toBe(true);
+    expect(res.xp).toBe(11);
+    expect(res.events).toEqual({ lastDailyDay: null, pending: [], done: {} });
+    expect(await loadState(db)).toEqual(res);
+  });
+
+  it('round-trips events through export and import, pruning an offer of an unknown kind', async () => {
+    const db = await freshDb();
+    const s: any = defaultSaveState(6);
+    const good = { kind: 'letter-chest', source: 'boss', day: '2026-12-13', seed: 3 };
+    s.events = { lastDailyDay: '2026-12-13', pending: [{ ...good, kind: 'word-search' }, good], done: { crossword: 1 } };
+    const blob = await exportBackup(db, s);
+    const res = await importBackup(db, blob);
+    expect(res.events).toEqual({ lastDailyDay: '2026-12-13', pending: [good], done: { crossword: 1 } });
+  });
+
   const rejects = async (content: string, code: string) => {
     const db = await freshDb();
     const keep = defaultSaveState(9);

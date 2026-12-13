@@ -4,6 +4,7 @@ import { affordable, invCount, mobsWaiting, recipeUnlocked } from './economy';
 import { mustRest } from './hearts';
 import { bossProgress, bossReady } from './progression';
 import { villagerList } from './quests';
+import { eventsVisible, liveOffers, type EventKind } from './events';
 
 /**
  * "What should I do next?" for the world screen. Pure; the UI turns it into one goal chip.
@@ -20,6 +21,7 @@ export type Goal =
   | { kind: 'rest' }
   | { kind: 'night'; mobs: number }
   | { kind: 'boss' }
+  | { kind: 'event'; event: EventKind }
   | { kind: 'craft'; recipe: CraftId }
   | { kind: 'boss-progress'; missing: number }
   | { kind: 'quest' }
@@ -36,14 +38,19 @@ function missingFor(state: SaveState, recipe: Recipe): Drop[] {
 }
 
 /**
- * Priority: rest → night → boss ready → a new affordable recipe → boss almost awake →
+ * Priority: rest → night → boss ready → a waiting special event → a new affordable recipe → boss almost awake →
  * villager quest → the closest new recipe (what's missing) → words until the boss → mine.
  * "New" recipe = the child owns none of its result yet. Recipes are taken in table order.
  */
-export function nextGoal(state: SaveState, content: ContentItem[], biomes: readonly BiomeDef[], recipes: readonly Recipe[]): Goal {
+export function nextGoal(
+  state: SaveState, content: ContentItem[], biomes: readonly BiomeDef[], recipes: readonly Recipe[], now: number = Date.now(),
+): Goal {
   if (mustRest(state)) return { kind: 'rest' };
   if (mobsWaiting(state)) return { kind: 'night', mobs: state.night.mobs.length };
   if (bossReady(state, content, biomes)) return { kind: 'boss' };
+  // a waiting event (daily gift or boss map) is the next most exciting thing; read-only check
+  const live = eventsVisible(state) ? liveOffers(state, now)[0] : undefined;
+  if (live) return { kind: 'event', event: live.kind };
 
   const fresh = recipes.filter((r) => recipeUnlocked(state, r) && invCount(state, r.id) === 0);
   const craftable = fresh.find((r) => affordable(state, r));

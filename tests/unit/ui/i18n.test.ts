@@ -51,3 +51,29 @@ describe('he-game strings', () => {
     expect(G.mobs(5)).toBe('5 יצורים');
   });
 });
+
+describe('event and hear-button strings (ADR-0041, ADR-0042)', () => {
+  it('has the hear labels, the clue tab and the three game names', () => {
+    expect(G.exercise.hear).toBe('שמעו');
+    expect(G.exercise.hearAgain).toBe('שמעו שוב');
+    expect(G.exercise.hearWord).toBe('שמעו את המילה');
+    expect(G.exercise.hearWordAgain).toBe('שמעו את המילה שוב');
+    expect(G.exercise.clueTab).toBe('רמז');
+    expect(G.events.names).toEqual({ crossword: 'מפת אוצר', 'secret-word': 'המנעול הסודי', 'letter-chest': 'הסוחר הנודד' });
+    expect(G.events.crossword.across).toBe('מאוזן');
+    expect(G.events.crossword.down).toBe('מאונך');
+    expect(G.events.crossword.reveal).toBe('לגלות את המילה');
+  });
+
+  it('pluralises the tries left', () => {
+    expect(G.events.secret.triesLeft(1)).toBe('נשאר ניסיון אחד');
+    expect(G.events.secret.triesLeft(4)).toBe('נשארו 4 ניסיונות');
+  });
+
+  it('never uses a singular gendered imperative for the child', () => {
+    const joined = strings(G.events).join(' ');
+    for (const bad of ['לחץ', 'כתוב ', 'בחר ', 'נסה ']) expect(joined).not.toContain(bad);
+    // a bare "גלו" can be read as "were exiled": never as a button label
+    expect(G.events.crossword.reveal).not.toBe('גלו');
+  });
+});

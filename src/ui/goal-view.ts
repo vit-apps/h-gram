@@ -1,10 +1,11 @@
 /** Turns the core "what next?" goal into the world's goal chip: text, icon, where a tap leads, what pulses. */
 import type { BossKind, ScreenId } from '../app/contracts';
 import type { Goal } from '../core/goals';
+import { EVENT_EMOJI } from './screens/event-kit';
 import { BOSS_FEMININE, BOSS_NAMES, G, itemName } from '../i18n/he-game';
 
 /** Which element of the world HUD gently pulses for this goal. */
-export type GoalTarget = 'mine' | 'craft' | 'night' | 'boss' | 'quest' | 'rest';
+export type GoalTarget = 'mine' | 'craft' | 'night' | 'boss' | 'quest' | 'rest' | 'event';
 
 export interface GoalView {
   kind: Goal['kind'];
@@ -31,6 +32,8 @@ export function describeGoal(goal: Goal, boss: BossKind): GoalView {
         kind: 'boss-progress', icon: '⛏', route: 'mining', target: 'mine',
         text: G.boss.wordsToWake(goal.missing, BOSS_NAMES[boss], BOSS_FEMININE.has(boss)),
       };
+    case 'event':
+      return { kind: 'event', icon: EVENT_EMOJI[goal.event], text: G.events.chip, route: 'event', target: 'event' };
     case 'quest':
       return { kind: 'quest', icon: '🧑‍🌾', text: G.goal.quest, route: 'quest', target: 'quest' };
     case 'collect': {

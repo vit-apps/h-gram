@@ -5,7 +5,7 @@
  * The world here is an empty (all-air) grid: the app regenerates the island
  * when it sees that no block is set.
  */
-import type { Settings, SaveState, WorldSave } from '../core/types';
+import type { EventKind, SaveState, Settings, WorldSave } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 
 export const WORLD_SIZE: [number, number, number] = [32, 16, 32];
@@ -14,6 +14,15 @@ export const BIOME_IDS = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'f
 export const SKIN_IDS = [
   'classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut',
 ] as const;
+
+export const EVENT_KINDS: readonly EventKind[] = ['crossword', 'secret-word', 'letter-chest'];
+export const EVENT_SOURCES = ['daily', 'boss'] as const;
+/** At most this many offers wait at once (matches core EVENTS.maxPending). */
+export const MAX_PENDING_EVENTS = 2;
+
+export function defaultEvents(): SaveState['events'] {
+  return { lastDailyDay: null, pending: [], done: {} };
+}
 
 export function emptyWorld(): WorldSave {
   const [x, y, z] = WORLD_SIZE;
@@ -45,5 +54,6 @@ export function defaultSaveState(now: number = Date.now()): SaveState {
     stats: { daily: [], streakDays: 0, lastPlayDay: null, blocksPlaced: 0, totalExercises: 0, totalCorrect: 0 },
     settings: defaultSettings(),
     parentLists: [],
+    events: defaultEvents(),
   };
 }

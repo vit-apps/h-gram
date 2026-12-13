@@ -481,27 +481,47 @@ export function runExerciseOverlay(
       setTimeout(() => hearts.animateGain(), 300);
     }
 
+    // The clue sign: a wooden card with a "רמז" tab, directly above the stage (ADR-0041).
     const hint = 'hint' in spec && spec.hint
-      ? h('div', { class: 'hint-card', testid: 'exercise-hint' }, h('span', { class: 'hint-ico', 'aria-hidden': 'true' }, '💡'), spec.hint)
+      ? h('div', { class: 'hint-card', testid: 'exercise-hint' },
+          h('span', { class: 'hint-tab', 'aria-hidden': 'true' }, G.exercise.clueTab),
+          h('span', { class: 'hint-text' }, spec.hint))
       : null;
 
+    // "שמעו" until the word has actually played once, then "שמעו שוב". The label describes what happened,
+    // not the exercise type, so autoplay types show "שמעו" for the 450 ms before the voice starts.
+    const hearLabel = (): string => (hearedOnce ? G.exercise.hearAgain : G.exercise.hear);
+    const hearAria = (): string => (hearedOnce ? G.exercise.hearWordAgain : G.exercise.hearWord);
+    const hearLabelEls = new Set<HTMLElement>();
+    const syncHearLabels = (): void => {
+      for (const el of hearLabelEls) {
+        el.textContent = hearLabel();
+        el.closest('button')?.setAttribute('aria-label', hearAria());
+        el.closest('button')?.setAttribute('data-heard', hearedOnce ? '1' : '0');
+      }
+    };
+    const hearLabelEl = h('span', { class: 'hear-label' }, hearLabel());
+    hearLabelEls.add(hearLabelEl);
     const hearBtn = h('button', {
       type: 'button',
       class: 'hear-btn',
       tabindex: '-1',
       testid: 'exercise-hear',
-      'aria-label': G.exercise.hearAgain,
+      'aria-label': hearAria(),
+      'data-heard': '0',
       onclick: () => { if (hearedOnce) replayed = true; void speak(); },
-    }, h('span', { class: 'hear-ico', 'aria-hidden': 'true' }, '🔊'), h('span', { class: 'hear-label' }, G.exercise.hearAgain));
+    }, h('span', { class: 'hear-ico', 'aria-hidden': 'true' }, '🔊'), hearLabelEl);
     const canSpeak = ctx.tts.available() && spec.speak !== false;
     hearBtn.hidden = !canSpeak;
 
     async function speak(): Promise<void> {
-      hearedOnce = true;
       hearBtn.classList.add('is-speaking');
       try {
         if (item) await ctx.tts.sayItem(item);
         else await ctx.tts.say(spec.answer);
+        // only now has the word really been heard: "שמעו" → "שמעו שוב"
+        hearedOnce = true;
+        syncHearLabels();
       } catch {
         /* a failing voice never blocks the exercise */
       }
@@ -568,8 +588,8 @@ export function runExerciseOverlay(
       topbar,
       foe ? h('div', { class: 'ex-foe' }, foe.el) : null,
       promptEl,
-      hint,
       hearBtn,
+      hint,
       stageHost,
       controlsHost,
       submitBar,
@@ -664,9 +684,7 @@ export function runExerciseOverlay(
           ? h('div', { class: 'wrote', testid: 'exercise-wrote' }, h('span', { class: 'feedback-label' }, `${G.exercise.youWrote}: `), h('span', { class: 'wrote-text' }, wrote))
           : null,
         h('div', { class: 'feedback-actions' },
-          canSpeak
-            ? stoneButton({ label: G.exercise.hearAgain, icon: '🔊', testid: 'feedback-hear', onClick: () => void speak() })
-            : null,
+          canSpeak ? feedbackHear() : null,
           stoneButton({ label: G.common.continue, variant: 'green', big: true, testid: 'exercise-continue', onClick: () => close() }),
         ),
       );
@@ -674,6 +692,14 @@ export function runExerciseOverlay(
       submitBar.hidden = true;
       // read the right spelling aloud once, so the ear learns it too
       if (canSpeak) { await sleep(500); void speak(); }
+    }
+
+    function feedbackHear(): HTMLButtonElement {
+      const btn = stoneButton({ label: hearLabel(), aria: hearAria(), icon: '🔊', testid: 'feedback-hear', onClick: () => void speak() });
+      btn.dataset.heard = hearedOnce ? '1' : '0';
+      const labelEl = btn.querySelector<HTMLElement>('.btn-label');
+      if (labelEl) hearLabelEls.add(labelEl);
+      return btn;
     }
 
     function close(): void {

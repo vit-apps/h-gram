@@ -1,4 +1,4 @@
-/** Pooled cube particles: block-break bursts and mob "poof" puffs. One instanced draw. */
+/** Pooled cube particles: block-break bursts, mob "poof" puffs and event-beacon sparks. One instanced draw. */
 import * as THREE from 'three';
 
 const MAX = 192;
@@ -9,6 +9,8 @@ export class Particles {
   private vx = new Float32Array(MAX); private vy = new Float32Array(MAX); private vz = new Float32Array(MAX);
   private life = new Float32Array(MAX); private max = new Float32Array(MAX); private size = new Float32Array(MAX);
   private grav = new Float32Array(MAX);
+  /** 0 = falling bit, 1 = smoke puff, 2 = rising spark (shrinks out). */
+  private mode = new Uint8Array(MAX);
   private next = 0;
   private alive = 0;
   private m = new THREE.Matrix4();
@@ -27,7 +29,7 @@ export class Particles {
 
   private r(): number { this.rnd = (this.rnd * 16807) % 2147483647; return this.rnd / 2147483647; }
 
-  private spawn(x: number, y: number, z: number, color: number, speed: number, up: number, life: number, size: number, grav: number): void {
+  private spawn(x: number, y: number, z: number, color: number, speed: number, up: number, life: number, size: number, grav: number, mode = grav < 0 ? 1 : 0): void {
     const i = this.next;
     this.next = (this.next + 1) % MAX;
     this.px[i] = x; this.py[i] = y; this.pz[i] = z;
@@ -39,6 +41,7 @@ export class Particles {
     this.max[i] = this.life[i]!;
     this.size[i] = size * (0.7 + this.r() * 0.6);
     this.grav[i] = grav;
+    this.mode[i] = mode;
     this.mesh.setColorAt(i, this.c.set(color));
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.alive = Math.max(this.alive, 1);
@@ -60,6 +63,11 @@ export class Particles {
     }
   }
 
+  /** Event beacon: one small glowing spark drifting up from a chest (call a few times a second). */
+  spark(x: number, y: number, z: number, color: number): void {
+    this.spawn(x + (this.r() - 0.5) * 0.7, y, z + (this.r() - 0.5) * 0.7, color, 0.25, 1.3, 1.6, 0.12, -0.4, 2);
+  }
+
   update(dt: number): void {
     if (this.alive === 0) return;
     let anyAlive = false, top = 0;
@@ -71,12 +79,13 @@ export class Particles {
       anyAlive = true; top = i + 1;
       this.life[i]! -= dt;
       this.vy[i]! -= this.grav[i]! * dt;
-      const drag = this.grav[i]! < 0 ? 0.92 : 0.985;
+      const mode = this.mode[i]!;
+      const drag = mode === 1 ? 0.92 : mode === 2 ? 0.97 : 0.985;
       this.vx[i]! *= drag; this.vz[i]! *= drag;
       this.px[i]! += this.vx[i]! * dt; this.py[i]! += this.vy[i]! * dt; this.pz[i]! += this.vz[i]! * dt;
       const k = Math.max(0, this.life[i]! / this.max[i]!);
-      const puff = this.grav[i]! < 0;
-      this.writeMatrix(i, this.size[i]! * (puff ? 0.6 + (1 - k) * 0.9 : Math.min(1, k * 3)) * (k > 0 ? 1 : 0));
+      const grow = mode === 1 ? 0.6 + (1 - k) * 0.9 : mode === 2 ? Math.min(1, k * 2) : Math.min(1, k * 3);
+      this.writeMatrix(i, this.size[i]! * grow * (k > 0 ? 1 : 0));
     }
     this.mesh.count = anyAlive ? top : 0;
     this.mesh.instanceMatrix.needsUpdate = true;

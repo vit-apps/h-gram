@@ -3,7 +3,7 @@ import type {
   SaveState, SkinId,
 } from './types';
 import { SENTENCE_LADDER } from './types';
-import { applyOutcomeForKind, exerciseTypeFor, LEARNED_LEVEL, newProgress } from './mastery';
+import { applyOutcomeForKind, exerciseTypeFor, FAST_TRACK_MS, LEARNED_LEVEL, newProgress } from './mastery';
 import { gainHeart } from './hearts';
 import { addXp, invCount, mobsWaiting, XP } from './economy';
 import { ALL_BIOME_IDS, previousDayKey, todayKey } from './state';
@@ -126,13 +126,53 @@ const SENTENCE_TYPES: ReadonlySet<ExerciseType> = new Set(SENTENCE_LADDER);
  */
 export function recordExercise(state: SaveState, outcome: ExerciseOutcome, now: number, opts: { context?: ExerciseContext } = {}): void {
   const { spec, correct } = outcome;
-  const id = spec.itemId;
-  const recovery = opts.context === 'recovery';
+  applyAnswer(state, {
+    id: spec.itemId,
+    kind: SENTENCE_TYPES.has(spec.type) ? 'sentence' : 'word',
+    correct,
+    timeMs: outcome.timeMs,
+    masteryTimeMs: outcome.timeMs,
+    statsOnly: opts.context === 'recovery',
+  }, now);
+}
 
-  if (!recovery) {
-    const kind = SENTENCE_TYPES.has(spec.type) ? 'sentence' : 'word';
+/** How a word counted in a special event (core/events.ts). */
+export type EventWordOutcome = 'correct' | 'practice' | 'miss';
+
+/**
+ * Records one word of a special event through the same helper as recordExercise:
+ * 'correct' = a correct answer, 'miss' = a wrong answer (mastery down, into pendingMisses; hearts untouched),
+ * 'practice' = like recovery (stats and streak only). Never fast-tracks. Event words are always words.
+ */
+export function recordEventWord(state: SaveState, itemId: string, outcome: EventWordOutcome, now: number, timeMs = 0): void {
+  applyAnswer(state, {
+    id: itemId,
+    kind: 'word',
+    correct: outcome !== 'miss',
+    timeMs,
+    masteryTimeMs: Math.max(timeMs, FAST_TRACK_MS),
+    statsOnly: outcome === 'practice',
+  }, now);
+}
+
+interface Answer {
+  id: string;
+  kind: ContentItem['kind'];
+  correct: boolean;
+  /** Counted toward today's minutes. */
+  timeMs: number;
+  /** Fed to the mastery ladder (fast-track check). */
+  masteryTimeMs: number;
+  /** Recovery / practice: stats and streak only. */
+  statsOnly: boolean;
+}
+
+/** The one place an answer changes the save: mastery, misses, XP, heart regen, stats, streak. */
+function applyAnswer(state: SaveState, a: Answer, now: number): void {
+  const { id, correct } = a;
+  if (!a.statsOnly) {
     const p: ItemProgress = state.progress[id] ?? newProgress(now);
-    state.progress[id] = applyOutcomeForKind(p, kind, correct, outcome.timeMs, now);
+    state.progress[id] = applyOutcomeForKind(p, a.kind, correct, a.masteryTimeMs, now);
     if (correct) {
       addXp(state, XP.correct);
       if ((state.stats.totalCorrect + 1) % HEARTS_REGEN.everyCorrect === 0) gainHeart(state);
@@ -154,7 +194,7 @@ export function recordExercise(state: SaveState, outcome: ExerciseOutcome, now: 
   }
   day.exercises += 1;
   if (correct) day.correct += 1;
-  day.minutes += Math.min(Math.max(0, outcome.timeMs), MAX_COUNTED_MS) / 60_000;
+  day.minutes += Math.min(Math.max(0, a.timeMs), MAX_COUNTED_MS) / 60_000;
 
   if (st.lastPlayDay !== today) {
     st.streakDays = st.lastPlayDay !== null && st.lastPlayDay === previousDayKey(today) ? st.streakDays + 1 : 1;

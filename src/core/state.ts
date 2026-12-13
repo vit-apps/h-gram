@@ -1,4 +1,4 @@
-import type { BiomeId, SaveState, WorldSave } from './types';
+import type { BiomeId, EventsState, SaveState, WorldSave } from './types';
 import { MAX_HEARTS } from './types';
 
 /** All biome ids in play order (type-level list; biome data itself lives in src/content). */
@@ -8,7 +8,7 @@ export const ALL_BIOME_IDS: readonly BiomeId[] = ['meadow', 'forest', 'desert', 
 export const STARTER_INVENTORY: SaveState['inventory'] = { dirt: 8, grass: 6, wood: 3, flower: 2 };
 
 export function createInitialState(now: number, world: WorldSave): SaveState {
-  return {
+  const initial: Omit<SaveState, 'events'> & { events: EventsState } = {
     version: 1,
     createdAt: now,
     profile: { name: '', skin: 'classic', onboarded: false },
@@ -24,7 +24,12 @@ export function createInitialState(now: number, world: WorldSave): SaveState {
     stats: { daily: [], streakDays: 0, lastPlayDay: null, blocksPlaced: 0, totalExercises: 0, totalCorrect: 0 },
     settings: { sfxVolume: 0.8, musicVolume: 0.5, voiceInput: true, speechRate: 0.9 },
     parentLists: [],
+    // special events (core/events.ts, ADR-0042)
+    events: { lastDailyDay: null, pending: [], done: {} },
   };
+  // a variable (not a fresh literal) so this compiles before and after SaveState.events lands in types.ts
+  const out: SaveState = initial;
+  return out;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

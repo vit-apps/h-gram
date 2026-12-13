@@ -3,7 +3,7 @@ import { bossExercises, bossProgress, bossReady, bossWon, BOSS, winBoss } from '
 import { mobsWaiting } from '../../core/economy';
 import { mustRest } from '../../core/hearts';
 import type { BiomeId, ContentItem, SkinId } from '../../core/types';
-import { bossPortraitSvg, skinPreviewSvg } from '../../art/ui';
+import { bossPortraitSvg, skinPreviewSvg, treasureMapSvg } from '../../art/ui';
 import { BIOME_NAMES, BOSS_NAMES, G, SKIN_NAMES } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
 import { showDialog } from '../components/dialog';
@@ -12,7 +12,7 @@ import { createFoe } from '../components/foe';
 import type { FoeView } from '../components/foe';
 import { screenHeader } from '../components/panel';
 import { h, markup, pulse, sleep } from '../dom';
-import { awardAchievements, beginRound, BOSS_BY_BIOME, playItem } from '../flow';
+import { awardAchievements, beginRound, BOSS_BY_BIOME, dropBossMap, playItem } from '../flow';
 import { defineScreen } from '../screen-kit';
 import { session } from '../session';
 import type { ScreenEnv } from '../screen-kit';
@@ -65,7 +65,8 @@ async function fight(env: ScreenEnv, foe: FoeView): Promise<void> {
   if (bossWon(correct)) {
     const beforeBiome = ctx.store.get().biomes.current;
     let res: { unlocked: BiomeId | null; skin: SkinId } = { unlocked: null, skin: 'classic' };
-    ctx.store.update((s) => { res = winBoss(s, biomes); });
+    let gotMap = false;
+    ctx.store.update((s) => { res = winBoss(s, biomes); gotMap = dropBossMap(ctx, s); });
     if (res.unlocked) ctx.world.expandForBiome(res.unlocked);
     ctx.world.setBoss(null);
     await defeatAnimation(env, foe);
@@ -79,6 +80,7 @@ async function fight(env: ScreenEnv, foe: FoeView): Promise<void> {
         h('div', { class: 'win-trophy', 'aria-hidden': 'true' }, '🏆'),
         markup(bossPortraitSvg(BOSS_BY_BIOME[beforeBiome]), 'boss-art boss-defeated'),
         res.unlocked ? h('div', { class: 'chip chip-good chip-reveal' }, `🗺 ${G.boss.winUnlocked(BIOME_NAMES[res.unlocked])}`) : null,
+        !gotMap ? null : h('div', { class: 'chip chip-gold chip-reveal boss-map', testid: 'boss-map' }, markup(treasureMapSvg(), 'boss-map-art'), G.events.mapFound),
         h('div', { class: 'feedback-label' }, G.boss.winSkin),
         markup(skinPreviewSvg(res.skin), 'skin-art skin-reveal'),
         h('div', { class: 'skin-name' }, SKIN_NAMES[res.skin]),

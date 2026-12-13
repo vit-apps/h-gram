@@ -14,7 +14,7 @@ import { dropRow } from '../components/drops';
 import { showDialog } from '../components/dialog';
 import { burstFrom, burstParticles, floatWord, PARTICLE_PALETTES } from '../components/feedback';
 import { h, prefersReducedMotion, pulse, sleep } from '../dom';
-import { awardAchievements, beginRound, currentBossKind, gainXp, playItem } from '../flow';
+import { awardAchievements, beginRound, currentBossKind, gainXp, offerDailyEventNow, playItem } from '../flow';
 import { blockForDrop, mergeDrops } from '../format';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
@@ -187,6 +187,8 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[])
     ],
   });
   if (!env.alive()) return;
+  // the first full round of the day opens the daily event: a gift after the summary, never in the middle of a round
+  offerDailyEventNow(ctx);
   void ctx.router.go(choice === 'again' ? 'mining' : 'world');
 }
 

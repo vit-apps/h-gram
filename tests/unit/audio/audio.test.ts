@@ -112,6 +112,7 @@ function envelopeValues(ctx: FakeCtx, skip: number): number[] {
 const ALL_SFX: SfxName[] = [
   'tap', 'correct', 'wrong', 'break', 'place', 'pickup', 'craft', 'heart-lose', 'heart-gain',
   'level-up', 'mob-defeat', 'night', 'day', 'boss', 'victory', 'unlock', 'robot', 'key',
+  'chest-open', 'tile-flip',
 ];
 
 beforeEach(() => {
@@ -188,6 +189,79 @@ describe('sfx recipes', () => {
     const before = ctx.oscs.length + ctx.sources.length;
     audio.sfx('correct');
     expect(ctx.oscs.length + ctx.sources.length).toBe(before);
+  });
+});
+
+/** Worst-case mix: every voice at its envelope peak, summed while overlapping. */
+function worstCasePeak(ctx: FakeCtx, skip: number): { peak: number; span: number } {
+  const voices = ctx.gains.slice(skip).map((g) => {
+    const ev = g.gain.events;
+    return { start: ev[0]!.time, end: ev[ev.length - 1]!.time, peak: Math.max(...ev.map((e) => e.value)) };
+  });
+  let peak = 0;
+  for (const v of voices) {
+    const sum = voices.filter((w) => w.start <= v.start && w.end > v.start).reduce((a, w) => a + w.peak, 0);
+    peak = Math.max(peak, sum);
+  }
+  const span = Math.max(...voices.map((v) => v.end)) - Math.min(...voices.map((v) => v.start));
+  return { peak, span };
+}
+
+describe('event sfx (tile-flip, chest-open)', () => {
+  it('chest-open is about 900 ms and never clips', () => {
+    const { audio, ctx } = unlocked();
+    ctx.setState('running');
+    const busCount = ctx.gains.length;
+    audio.sfx('chest-open');
+    const { peak, span } = worstCasePeak(ctx, busCount);
+    expect(span).toBeGreaterThan(0.8);
+    expect(span).toBeLessThan(1.0);
+    expect(peak).toBeLessThanOrEqual(0.9);
+    expect(peak).toBeLessThanOrEqual(0.6); // quiet enough for budget speakers
+  });
+
+  it('tile-flip is a short click that never clips', () => {
+    const { audio, ctx } = unlocked();
+    ctx.setState('running');
+    const busCount = ctx.gains.length;
+    audio.sfx('tile-flip');
+    const { peak, span } = worstCasePeak(ctx, busCount);
+    expect(span).toBeLessThan(0.15);
+    expect(peak).toBeLessThanOrEqual(0.5);
+  });
+
+  it('tile-flip rises with each consecutive flip and resets after a pause', () => {
+    const { audio, ctx } = unlocked();
+    ctx.setState('running');
+    const pitches: number[] = [];
+    const flip = () => {
+      const n = ctx.oscs.length;
+      audio.sfx('tile-flip');
+      const o = ctx.oscs[n]!; // first voice is the tonal body
+      pitches.push(o.frequency.events[0]!.value);
+    };
+    flip(); flip(); flip(); flip(); flip();
+    for (let i = 1; i < pitches.length; i++) expect(pitches[i]!).toBeGreaterThan(pitches[i - 1]!);
+    // the ladder is capped: a long word does not climb into shrill territory
+    for (let i = 0; i < 12; i++) flip();
+    expect(Math.max(...pitches)).toBeLessThan(2500);
+    ctx.currentTime += 2;
+    flip();
+    expect(pitches.at(-1)).toBe(pitches[0]);
+  });
+
+  it('respects the sfx volume (voices go through the sfx bus)', () => {
+    const { audio, ctx } = unlocked();
+    ctx.setState('running');
+    audio.setVolumes(0, 1);
+    const bus = ctx.gains.find((g) => g.gain.value === 0 && g.gain.events.some((e) => e.kind === 'target'))!;
+    expect(bus).toBeDefined();
+    const n = ctx.gains.length;
+    audio.sfx('chest-open');
+    audio.sfx('tile-flip');
+    const envelopes = ctx.gains.slice(n);
+    expect(envelopes.length).toBeGreaterThan(0);
+    for (const g of envelopes) expect(g.out).toContain(bus);
   });
 });
 

@@ -298,3 +298,155 @@ describe('hasSavedState', () => {
     await expect(hasSavedState(failingRequestDb(db))).rejects.toBeInstanceOf(SaveReadError);
   });
 });
+
+// ───────────────────────── special events (additive, version stays 1) ─────────────────────────
+
+const offer = (over: Record<string, unknown> = {}) => ({ kind: 'crossword', source: 'daily', day: '2026-12-13', seed: 12345, ...over });
+
+describe('events: validateState', () => {
+  it('the default state carries the empty events section', () => {
+    expect(defaultSaveState(NOW).events).toEqual({ lastDailyDay: null, pending: [], done: {} });
+  });
+
+  it('accepts valid events', () => {
+    const s: any = goodState();
+    s.events = {
+      lastDailyDay: '2026-12-13',
+      pending: [offer(), offer({ kind: 'letter-chest', source: 'boss', seed: 7 })],
+      done: { crossword: 3, 'secret-word': 1 },
+    };
+    expect(validateState(s)).toBe(true);
+  });
+
+  it.each<[string, (s: any) => void]>([
+    ['events missing', (s) => { delete s.events; }],
+    ['events not an object', (s) => { s.events = 5; }],
+    ['lastDailyDay a number', (s) => { s.events.lastDailyDay = 4; }],
+    ['pending not an array', (s) => { s.events.pending = {}; }],
+    ['more than 2 pending', (s) => { s.events.pending = [offer(), offer(), offer()]; }],
+    ['unknown kind', (s) => { s.events.pending = [offer({ kind: 'word-search' })]; }],
+    ['unknown source', (s) => { s.events.pending = [offer({ source: 'gift' })]; }],
+    ['bad seed (string)', (s) => { s.events.pending = [offer({ seed: '12' })]; }],
+    ['bad seed (NaN)', (s) => { s.events.pending = [offer({ seed: NaN })]; }],
+    ['bad day', (s) => { s.events.pending = [offer({ day: 5 })]; }],
+    ['done not an object', (s) => { s.events.done = []; }],
+    ['done negative', (s) => { s.events.done = { crossword: -1 }; }],
+    ['done with an unknown kind', (s) => { s.events.done = { 'word-search': 1 }; }],
+  ])('rejects: %s', (_n, mut) => {
+    const s: any = structuredClone(goodState());
+    mut(s);
+    expect(validateState(s)).toBe(false);
+  });
+});
+
+describe('events: migrate', () => {
+  it('fills a missing events section with the default', () => {
+    const s: any = structuredClone(goodState());
+    delete s.events;
+    const m = migrate(s);
+    expect(m.events).toEqual({ lastDailyDay: null, pending: [], done: {} });
+    expect(m.version).toBe(1);
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('repairs a non-object events section', () => {
+    for (const bad of [null, 'x', 7, [], true]) {
+      const s: any = structuredClone(goodState());
+      s.events = bad;
+      expect(migrate(s).events).toEqual({ lastDailyDay: null, pending: [], done: {} });
+    }
+  });
+
+  it('keeps valid events untouched', () => {
+    const s: any = structuredClone(goodState());
+    s.events = { lastDailyDay: '2026-12-12', pending: [offer({ source: 'boss' })], done: { 'letter-chest': 2 } };
+    expect(migrate(s).events).toEqual(s.events);
+  });
+
+  it('prunes offers with an unknown kind, source, seed or day instead of failing the save', () => {
+    const s: any = structuredClone(goodState());
+    const good = offer({ kind: 'secret-word', seed: 9 });
+    s.events = {
+      lastDailyDay: '2026-12-13',
+      pending: [
+        offer({ kind: 'word-search' }), offer({ seed: 'abc' }), offer({ seed: Infinity }), offer({ source: '?' }),
+        offer({ day: null }), null, 'x', good,
+      ],
+      done: {},
+    };
+    const m = migrate(s);
+    expect(m.events.pending).toEqual([good]);
+    expect(m.events.lastDailyDay).toBe('2026-12-13');
+    expect(m.profile.name).toBe('דנה'); // the rest of the save is intact
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('clamps pending to 2 offers (keeps the oldest)', () => {
+    const s: any = structuredClone(goodState());
+    const a = offer({ seed: 1 }), b = offer({ kind: 'letter-chest', seed: 2 }), c = offer({ kind: 'secret-word', seed: 3 });
+    s.events = { lastDailyDay: null, pending: [a, b, c], done: {} };
+    expect(migrate(s).events.pending).toEqual([a, b]);
+  });
+
+  it('rounds a fractional seed and drops a negative one', () => {
+    const s: any = structuredClone(goodState());
+    s.events = { lastDailyDay: null, pending: [offer({ seed: 5.7 }), offer({ seed: -3 })], done: {} };
+    const m = migrate(s);
+    expect(m.events.pending).toHaveLength(1);
+    expect(Number.isInteger(m.events.pending[0]!.seed)).toBe(true);
+  });
+
+  it('repairs done: drops unknown kinds and bad counts, keeps good ones', () => {
+    const s: any = structuredClone(goodState());
+    s.events = { lastDailyDay: 3, pending: 'no', done: { crossword: 2, 'word-search': 5, 'secret-word': -1, 'letter-chest': 'x' } };
+    const m = migrate(s);
+    expect(m.events.done).toEqual({ crossword: 2 });
+    expect(m.events.lastDailyDay).toBeNull();
+    expect(m.events.pending).toEqual([]);
+  });
+
+  it('does not alias the input', () => {
+    const s: any = structuredClone(goodState());
+    s.events = { lastDailyDay: null, pending: [offer()], done: { crossword: 1 } };
+    const m = migrate(s);
+    m.events.pending.push(offer() as any);
+    m.events.done.crossword = 9;
+    expect(s.events.pending).toHaveLength(1);
+    expect(s.events.done.crossword).toBe(1);
+  });
+});
+
+describe('events: save / load', () => {
+  it('a save with valid events round-trips', async () => {
+    const db = await freshDb();
+    const s: any = goodState();
+    s.events = { lastDailyDay: '2026-12-13', pending: [offer(), offer({ source: 'boss', seed: 4 })], done: { crossword: 2 } };
+    await saveState(db, s);
+    expect(await loadState(db)).toEqual(s);
+  });
+
+  it('an old save without events loads, validates, gets the default, and is not reported as corrupt', async () => {
+    const db = await freshDb();
+    const old: any = goodState();
+    delete old.events;
+    await rawPut(db, 'state', 'main', old);
+    const loaded = await loadState(db);
+    expect(validateState(loaded)).toBe(true);
+    expect(loaded!.events).toEqual({ lastDailyDay: null, pending: [], done: {} });
+    expect(loaded!.profile.name).toBe('דנה');
+    expect(loaded!.xp).toBe(42);
+    const keys = (await rawKeys(db, 'state')).map(String);
+    expect(keys.some((k) => k.startsWith('corrupt-'))).toBe(false);
+  });
+
+  it('a save with a bad offer loads with the offer pruned and the rest intact (a corrupt copy is kept)', async () => {
+    const db = await freshDb();
+    const s: any = goodState();
+    s.events = { lastDailyDay: null, pending: [offer({ kind: 'word-search' }), offer({ seed: 8 })], done: {} };
+    await rawPut(db, 'state', 'main', s);
+    const loaded = await loadState(db);
+    expect(loaded!.events.pending).toEqual([offer({ seed: 8 })]);
+    expect(loaded!.progress['w-shulchan']).toBeDefined();
+    expect((await rawKeys(db, 'state')).map(String).some((k) => k.startsWith('corrupt-'))).toBe(true);
+  });
+});

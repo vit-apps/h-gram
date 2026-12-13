@@ -1,6 +1,6 @@
 /**
  * DEV ONLY — manual test harness for the world view (world-dev.html).
- * Query: ?seed=N  ?night=1  ?biomes=all|N  ?mobs=N  ?boss=kind  ?villager=1  ?ui=0  ?art=dev
+ * Query: ?seed=N  ?night=1  ?biomes=all|N  ?mobs=N  ?boss=kind  ?villager=1  ?event=map|chest|trader  ?ui=0  ?art=dev
  * Uses the real ART (src/art) by default; ?art=dev uses the placeholder dev-art.
  */
 import type { BossKind, MobKind, WorldTap } from '../app/contracts';
@@ -8,6 +8,7 @@ import type { BlockId } from '../core/types';
 import type { ArtLibrary } from '../art/types';
 import { createDevArt } from './dev-art';
 import { generateIsland } from './gen';
+import type { EventMarkerKind } from './event-marker';
 import { createWorldView } from './view';
 
 const q = new URLSearchParams(location.search);
@@ -27,6 +28,9 @@ const mobList = () => Array.from({ length: mobN }, (_, i) => ({ id: `m${i}`, ite
 if (mobN) view.setMobs(mobList());
 if (q.get('boss')) view.setBoss(q.get('boss') as BossKind);
 if (q.get('villager') === '1') view.setVillager(true);
+// setEventMarker joins the WorldView contract in the events change; dev cast until then.
+const setEvent = (k: EventMarkerKind | null) => (view as unknown as { setEventMarker(k: EventMarkerKind | null): void }).setEventMarker(k);
+if (q.get('event')) setEvent(q.get('event') as EventMarkerKind);
 
 const log = document.getElementById('log')!;
 const taps: WorldTap[] = [];
@@ -54,6 +58,9 @@ if (q.get('ui') !== '0') {
   btn('יצורים', () => { mobN = (mobN + 2) % 8; view.setMobs(mobList()); });
   btn('בוס', () => view.setBoss('treant'));
   btn('כפרי', () => view.setVillager(true));
+  const EV: (EventMarkerKind | null)[] = ['map', 'chest', 'trader', null];
+  let ev = 0;
+  btn('אירוע', () => setEvent(EV[ev++ % EV.length]!));
   btn('סיבוב', () => void view.orbitClip(4000));
   btn('הרחבה', () => { if (expanded < 5) view.expandForBiome(BIOMES[expanded++]!); });
   btn('לפיד', () => { selected = 'torch'; });

@@ -114,6 +114,8 @@ A shield absorbs the first mistake of each round (the caller tracks `shieldUsedT
 
 A new player's first suggestion is "craft planks" from the starter wood. That leads to the first craft, then the crafting table and door, while the starter inventory is still in hand. If the boss's words are learned but hearts are below 3, the goal is "mine" (hearts come back by spelling).
 
+**Special events (ADR-0042).** A waiting event (a daily offer or a boss map) comes right after a ready boss: `{ kind: 'event', event }`. It is skipped while the night is on or at 0 hearts (those come first anyway). `nextGoal` takes an optional `now` (default `Date.now()`) to skip a daily offer from an earlier day; the check doesn't change the save.
+
 ## Streak
 
 The streak goes up by 1 on the first exercise of a local day if `lastPlayDay` was yesterday (`previousDayKey`, safe across DST). Otherwise it resets to 1. Time per exercise is capped at 3 minutes for `DailyStat.minutes`, so a phone left on the table doesn't count as play.
@@ -133,3 +135,76 @@ Crafting uses `hear-type` at level ≥ 4 and `hear-tiles` below that. `canCraft`
 
 ## Meadow trades (lead, 2026-12-13)
 `RARE_TRADE_BLOCKS` now starts with `torch`, `bed`, `door` (meadow blocks). Without them the villager's emerald trade was empty in the starting biome. A child who finishes the first parent-list quest would get an emerald with nothing to spend it on, which is demotivating at the exact moment we want to reward finishing a school list.
+
+## Special events (`core/events.ts`, `core/puzzles/*`) — ADR-0042
+
+Three word games built from words the child already knows: **מפת אוצר** (crossword), **המנעול הסודי** (secret word, Wordle-style) and **הסוחר הנודד** (letter chest, word wheel). They are spaced review that the child sees as a gift. Hearts are never at stake, every finish opens a chest, and the learning signal stays honest: a word solved without help counts as a correct answer, and a word that needed help comes back at night.
+
+### When (`EVENTS`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `rotation` | secret word → letter chest → crossword, by local day number (`dayNumber`) | A different game each day gives a reason to come back tomorrow. The secret word comes first because it is the most familiar format and the quickest. |
+| `roundGate` | `ROUND_SIZE` (5) of today's exercises | The event appears only after the first full mining round of the day, so mining (the scheduled learning) always comes first and the event feels like a reward. It uses `DailyStat.exercises`, which also counts recovery and boss answers. Recovery happens only at 0 hearts and the boss needs mining first, so in practice this means "one round played today". A separate counter would need a save change for no real gain. |
+| once per day | `lastDailyDay` | One gift a day. A daily offer expires at local midnight (`activeEvents` prunes it); `lastDailyDay` is set only when an offer is actually made, so a day with full pending can still get its event later. |
+| `minPool` | 12 known words | Below this, puzzles repeat the same handful of words. 12 known words take about 3–4 rounds, so a new player meets the first event on day 1 or day 2. If today's kind has too small a pool (crossword and secret word need words without variants), the next kind with enough words is used. |
+| `maxPending` | 2 | Enough for a boss map plus a daily offer; more would turn gifts into chores. A boss map makes room by dropping a waiting daily offer; `grantBossMap` returns null only when two boss maps already wait (very unlikely: six bosses in the whole game). |
+| hidden | night active or hearts = 0 (`eventsVisible`) | Mobs and rest have priority. Offers keep waiting; they never appear in the middle of a round. |
+| boss map | `grantBossMap` after every `winBoss`, crossword, never expires | Makes the biggest win in the game even bigger. |
+
+### Which words (`eventPool`)
+
+Known words only (`correct ≥ 1`) that are single words of 3–6 Hebrew letters (`/^[א-ת]+$/`: no space, geresh, gershayim, maqaf or hyphen), have a hint, come from an unlocked biome or an active parent list, are not in `night.mobs` and are not in `exclude` (the content's `NO_PUZZLE`, passed in by the UI so core never imports content). One item per spelling (two items with the text כלב never meet in one puzzle). Order: due words first, then lower level, then least recently seen, so events review the weakest words. Each builder jitters that order by `poolJitter` = 4 ranks, so different seeds give different puzzles while weak words still lead. Crossword and secret word also drop items with variants, because a grid cell or a tile row can check only one spelling; marking a valid variant wrong would teach a falsehood.
+
+**Departure (letter chest wider pool).** With known words only, a 4–6-letter seed that holds two other known words is rare: on the real meadow bank, 12 random known words gave a chest 0% of the time, 25 gave 2%. The chest therefore fills its targets with known words first and then with other eligible words (same filter, without `correct ≥ 1`); a wider-pool word may also be the seed when the chest still holds at least one known word. With this, a chest builds 86% of the time at 12 known words and 97% at 25 (measured over 100 seeds); otherwise `buildEventPuzzle` falls back to another game. A never-seen word that the child reveals counts as `practice`, not a miss (`chestOutcome`), so a word the child never learned can't become a mob.
+
+`buildEventPuzzle(offer, state, content, exclude, now?)` rebuilds the puzzle from `offer.seed`. If that kind can't be built, the others are tried in the order crossword → letter chest → secret word. Measured on the real meadow bank: the crossword and secret word build for 100% of seeds at 12 known words.
+
+### Crossword (`CROSSWORD`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `maxSize` | 7×7 | With cells of at least 40 px that is the most that fits 360 px. |
+| entries | 3–5 (`goodEntries` 4 stops the search) | 4–5 words is a 2–3 minute puzzle. Average on the meadow bank: 4.4–4.6 entries. |
+| `attempts` / `orderJitter` | 24 / 4 | Greedy placement over 24 jittered word orders; each word goes where it makes the most crossings in the smallest box. ≥ 90% of seeds give a grid from 12 words on every real bank tested. |
+| crossings | never on a final letter (ך ם ן ף ץ), never on the last letter of a word whose letter has a final form | Every cell then has exactly one correct form, checking stays exact and the child still has to write the final letter. |
+| layout | across reads right to left (start = rightmost cell), down top to bottom, no touching parallels, every entry crosses another | Standard Hebrew crossword rules. Numbers follow the RTL reading order (rows top to bottom, each row right to left). |
+
+`checkEntry` is exact (the item's text; final letters must be right). `entryDiff` marks the wrong letters for the red highlight.
+
+### Secret word (`MAX_GUESSES`, `SECRET_LENGTHS`)
+
+| Rule | Value | Reason |
+|---|---|---|
+| length | 4 letters, else 5 | The audience is 7–10 and the goal is spelling feedback, not deduction. |
+| tries | 6 | As in the classic game; with the clue visible from the start, most children solve in 2–4. |
+| scoring | Wordle rules (hits first, then each unmatched answer letter can make one tile yellow), letters by regular form | ם and מ are the same letter for colour, so a final form never makes a tile grey. |
+| solve | exact spelling only; `'final-form-only'` nudge uses no try | A guess that is right except for a final form (שלומ, ןמלה) gets "כמעט! בסוף המילה כותבים אות סופית". It teaches final letters without punishing. |
+| mastery | 1–3 guesses = correct, 4–6 = practice, unsolved = miss (`secretOutcome`) | A slow solve is real work but not proof of mastery. |
+| keyboard | `keyStates`: best state per regular letter | A final letter colours its base key too. |
+
+No dictionary check on guesses: the offline bank is small, and rejecting a real word the child knows would feel unfair.
+
+### Letter chest (`CHEST`)
+
+4–6 regular-form tiles (the seed's letters, shuffled so they don't spell it), 3–5 targets (the seed is the longest; others are distinct texts whose letters fit inside the seed's). The last letter of a build is finalized automatically, because tiles are shared between words. A target accepts its text and every variant that fits the tiles. A build that matches no target, or a target already found, returns -1 and is **never** recorded as a miss (`chestWordStatus` tells 'none' from 'already' for the toast): the child may have built a real word the bank doesn't hold.
+
+### Mastery (`recordEventWord` in `progression.ts`)
+
+`recordEventWord` and `recordExercise` share one internal helper (`applyAnswer`), so the effect is identical: `correct` = a correct answer (mastery up, +2 XP, heart regen, stats, streak); `miss` = a wrong answer (mastery down, box 0, into `pendingMisses`, hearts untouched); `practice` = like recovery (stats and streak only). Never a fast-track: the mastery step always sees at least `FAST_TRACK_MS`. Help or a reveal counts as a miss in every game.
+
+### Chest (`EVENT_REWARD`, `finishEvent`)
+
+| Reward | Value | Reason |
+|---|---|---|
+| every finish | 1 emerald + 1 apple | A chest at every finish keeps rewards frequent. About 1 emerald a day plus quests is about one skin (5 emeralds) a week for a daily player: a clear medium-term goal that doesn't flood the trade. |
+| per word solved without help | a common block of the current biome ×2 | Small, visible, proportional to effort. |
+| clean solve | +1 rare: iron ×2 with 1 biome unlocked, gold with 2, diamond with 3+ | Clean = crossword with ≤ 1 reveal (`crosswordCleanReveals`), secret word in ≤ 3 guesses, letter chest with every word found. The rare grows with the game so it stays exciting. |
+| boss map | +1 more rare, always | The boss gift is guaranteed, even after reveals. |
+| unsolved secret word | common ×3, no emerald or apple | Still a chest (never empty-handed), but the emerald is earned. |
+
+`finishEvent(state, offer, results, now, rng, kind?)` records every word, applies the merged drops, removes the offer and counts `done[kind]`. `kind` is the game actually played (it can differ from `offer.kind` after a fallback). A second call for the same offer pays nothing, so a double tap can't double the chest. Deterministic for a given rng.
+
+### Hear-type and hear-tiles clue (ADR-0041)
+
+`generateExercise` now passes the item's hint to `hear-tiles` and `hear-type` too. A meaning clue tells apart words that sound alike without giving away letters. Dictation and sentence types stay without one.

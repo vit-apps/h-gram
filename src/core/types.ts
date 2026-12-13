@@ -103,8 +103,8 @@ export type ExerciseSpec =
   | { type: 'pick-correct'; itemId: string; options: string[]; answer: string; hint?: string; speak: boolean }
   | { type: 'scramble'; itemId: string; tiles: string[]; answer: string; hint?: string; speak: boolean }
   | { type: 'sound-alike'; itemId: string; display: string[]; blank: number; options: string[]; answer: string; tag: SpellTag; hint?: string; speak: true }
-  | { type: 'hear-tiles'; itemId: string; tiles: string[]; answer: string; speak: true }
-  | { type: 'hear-type'; itemId: string; answer: string; speak: true }
+  | { type: 'hear-tiles'; itemId: string; tiles: string[]; answer: string; hint?: string; speak: true }
+  | { type: 'hear-type'; itemId: string; answer: string; hint?: string; speak: true }
   | { type: 'find-mob'; itemId: string; words: string[]; /** index of the misspelled word */ wrongIndex: number; answer: string; speak: boolean }
   | { type: 'missing-word'; itemId: string; words: string[]; blank: number; answer: string; speak: true }
   | { type: 'dictation'; itemId: string; answer: string; speak: true }
@@ -201,6 +201,25 @@ export type AchievementId =
   | 'words-50' | 'words-200' | 'words-500' | 'first-diamond' | 'perfect-round' | 'builder-100' | 'builder-1000'
   | 'quest-done' | 'dictation-master' | 'robot-fixer' | 'all-biomes';
 
+// ───────────────────────── Special events ─────────────────────────
+
+export type EventKind = 'crossword' | 'secret-word' | 'letter-chest';
+
+export interface EventOffer {
+  kind: EventKind;
+  source: 'daily' | 'boss';
+  /** 'YYYY-MM-DD' local day the offer was made. Daily offers expire when the day changes. */
+  day: string;
+  /** The puzzle is rebuilt from this seed. */
+  seed: number;
+}
+
+export interface EventsState {
+  lastDailyDay: string | null;
+  pending: EventOffer[];
+  done: Partial<Record<EventKind, number>>;
+}
+
 // ───────────────────────── Save state ─────────────────────────
 
 export interface ParentList {
@@ -256,6 +275,7 @@ export interface SaveState {
   stats: { daily: DailyStat[]; streakDays: number; lastPlayDay: string | null; blocksPlaced: number; totalExercises: number; totalCorrect: number };
   settings: Settings;
   parentLists: ParentList[];
+  events: EventsState;
 }
 
 export const MAX_HEARTS = 5;
@@ -289,7 +309,8 @@ export interface Stt {
 
 export type SfxName =
   | 'tap' | 'correct' | 'wrong' | 'break' | 'place' | 'pickup' | 'craft' | 'heart-lose' | 'heart-gain'
-  | 'level-up' | 'mob-defeat' | 'night' | 'day' | 'boss' | 'victory' | 'unlock' | 'robot' | 'key';
+  | 'level-up' | 'mob-defeat' | 'night' | 'day' | 'boss' | 'victory' | 'unlock' | 'robot' | 'key'
+  | 'chest-open' | 'tile-flip';
 
 export interface Audio {
   /** Must be called from a user gesture once (unlocks AudioContext). */

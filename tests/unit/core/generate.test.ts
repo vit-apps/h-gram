@@ -111,6 +111,21 @@ describe('generateExercise', () => {
     }
   });
 
+  it('hear-tiles and hear-type carry the hint when the item has one (meaning clue for sound-alikes)', () => {
+    const withHint = WORDS.find((w) => w.kind === 'word' && w.hint)!;
+    const without = WORDS.find((w) => w.kind === 'word' && !w.hint)!;
+    for (const t of ['hear-tiles', 'hear-type'] as const) {
+      const a = generateExercise(withHint, t, { rng: createRng(1), pool: SAMPLE, tts: true });
+      expect(a.type).toBe(t);
+      expect((a as { hint?: string }).hint).toBe(withHint.kind === 'word' ? withHint.hint : undefined);
+      const b = generateExercise(without, t, { rng: createRng(1), pool: SAMPLE, tts: true });
+      expect('hint' in b).toBe(false);
+    }
+    // sentence dictation stays without a clue
+    const d = generateExercise(SENTS[0]!, 'dictation', { rng: createRng(1), pool: SAMPLE, tts: true });
+    expect('hint' in d).toBe(false);
+  });
+
   it('hear-tiles adds decoys to the answer letters', () => {
     const item = WORDS[0]!;
     const spec = generateExercise(item, 'hear-tiles', { rng: createRng(4), pool: SAMPLE, tts: true });

@@ -106,3 +106,31 @@ describe('hebrew keyboard (SI-1452)', () => {
     kb.querySelectorAll('button').forEach((b) => expect((b as HTMLButtonElement).disabled).toBe(true));
   });
 });
+
+describe('keyboardSetKeyState (secret word)', () => {
+  const key = (kb: HTMLElement, ch: string) => kb.querySelector(`[data-testid="key-${ch}"]`)!;
+
+  it('colours a letter key green, yellow or grey and clears it with null', async () => {
+    const { keyboardSetKeyState } = await import('../../../src/ui/components/keyboard');
+    const { kb } = make();
+    keyboardSetKeyState(kb, 'ש', 'hit');
+    keyboardSetKeyState(kb, 'ל', 'near');
+    keyboardSetKeyState(kb, 'ר', 'miss');
+    expect(key(kb, 'ש').classList.contains('kb-hit')).toBe(true);
+    expect(key(kb, 'ל').classList.contains('kb-near')).toBe(true);
+    expect(key(kb, 'ר').classList.contains('kb-miss')).toBe(true);
+    keyboardSetKeyState(kb, 'ש', 'near');
+    expect(key(kb, 'ש').classList.contains('kb-hit')).toBe(false);
+    expect(key(kb, 'ש').classList.contains('kb-near')).toBe(true);
+    keyboardSetKeyState(kb, 'ש', null);
+    expect(key(kb, 'ש').className).not.toMatch(/kb-(hit|near|miss)/);
+  });
+
+  it('a final letter colours its base key too', async () => {
+    const { keyboardSetKeyState } = await import('../../../src/ui/components/keyboard');
+    const { kb } = make();
+    keyboardSetKeyState(kb, 'ם', 'hit');
+    expect(key(kb, 'ם').classList.contains('kb-hit')).toBe(true);
+    expect(key(kb, 'מ').classList.contains('kb-hit')).toBe(true);
+  });
+});

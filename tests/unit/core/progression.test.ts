@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOSS, bossExercises, bossProgress, bossReady, bossWon, checkAchievements, HEARTS_REGEN, isPerfectRound, recordExercise, winBoss,
+  BOSS, bossExercises, bossProgress, bossReady, bossWon, checkAchievements, HEARTS_REGEN, isPerfectRound, recordEventWord, recordExercise, winBoss,
 } from '../../../src/core/progression';
 import { completeQuest, questRounds, villagerList } from '../../../src/core/quests';
 import { newProgress } from '../../../src/core/mastery';
@@ -259,5 +259,57 @@ describe('quests', () => {
     expect(villagerList(s)).toBeNull();
     expect(completeQuest(s, 'l')).toBe(false);
     expect(checkAchievements(s, NOW)).toContain('quest-done');
+  });
+});
+
+describe('recordEventWord (special events) shares recordExercise\'s bookkeeping', () => {
+  /** A known word, seen before, so a fresh recordExercise can't fast-track either. */
+  function known(): SaveState {
+    const s = state();
+    s.progress['w-1'] = { ...newProgress(NOW - DAY), seen: 3, correct: 2, wrong: 1, level: 2, streak: 1, box: 1, due: NOW - 1, lastSeen: NOW - DAY };
+    s.stats.totalCorrect = HEARTS_REGEN.everyCorrect - 1;
+    s.hearts = 3;
+    return s;
+  }
+  const clone = (s: SaveState): SaveState => structuredClone(s);
+
+  it("'correct' = a correct answer: mastery up, +2 XP, heart regen, stats and streak", () => {
+    const a = known();
+    const b = clone(a);
+    recordExercise(a, out(hearType('w-1'), true, 0), NOW);
+    recordEventWord(b, 'w-1', 'correct', NOW);
+    expect(b).toEqual(a);
+    expect(b.progress['w-1']!.level).toBe(3);
+    expect(b.xp).toBe(2);
+    expect(b.hearts).toBe(4);
+  });
+
+  it("'miss' = a wrong answer: mastery down, into pendingMisses, hearts untouched", () => {
+    const a = known();
+    const b = clone(a);
+    recordExercise(a, out(hearType('w-1'), false, 0), NOW);
+    recordEventWord(b, 'w-1', 'miss', NOW);
+    expect(b).toEqual(a);
+    expect(b.night.pendingMisses).toEqual(['w-1']);
+    expect(b.progress['w-1']!.level).toBe(1);
+    expect(b.hearts).toBe(3);
+  });
+
+  it("'practice' = recovery: stats and streak only, level unchanged", () => {
+    const a = known();
+    const b = clone(a);
+    recordExercise(a, out(hearType('w-1'), true, 0), NOW, { context: 'recovery' });
+    recordEventWord(b, 'w-1', 'practice', NOW);
+    expect(b).toEqual(a);
+    expect(b.progress['w-1']).toEqual(known().progress['w-1']);
+    expect(b.stats.totalExercises).toBe(1);
+    expect(b.stats.lastPlayDay).toBe(todayKey(NOW));
+  });
+
+  it('never fast-tracks, even on a first-ever answer', () => {
+    const s = state();
+    recordEventWord(s, 'w-new', 'correct', NOW);
+    expect(s.progress['w-new']!.level).toBe(0);
+    expect(s.progress['w-new']!.streak).toBe(1);
   });
 });

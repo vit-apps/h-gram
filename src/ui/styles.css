@@ -277,9 +277,11 @@
   max-width: min(92vw, 420px); padding: 9px 16px; background: rgba(24, 18, 12, 0.94); color: var(--ink);
   border: 3px solid var(--edge); border-radius: 8px; font-weight: 700; font-size: 16px; text-align: center;
   box-shadow: inset 2px 2px 0 var(--panel-hi), 0 4px 0 rgba(0, 0, 0, 0.5);
-  animation: toast-in 0.25s both;
+  animation: toast-in 0.25s backwards;
 }
+/* `backwards` (not `both`): a finished entry animation must not pin opacity and hide the fade-out */
 .toast-out { opacity: 0; transform: translateY(10px); transition: 0.3s; }
+#overlay > .toast-host { pointer-events: none; }
 
 /* ───────── dialogs ───────── */
 
@@ -353,9 +355,21 @@
 .pip-now { background: var(--gold); }
 .chip-context { font-size: 14px; }
 .ex-prompt { text-align: center; font-weight: 800; font-size: clamp(20px, 5.8vw, 26px); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7); }
+/* the clue sign: a wooden card with a "רמז" tab, full width, directly above the stage (ADR-0041) */
 .hint-card {
-  align-self: center; display: flex; align-items: center; gap: 8px; padding: 6px 14px; max-width: 100%;
-  background: rgba(232, 185, 58, 0.18); border: 2px solid var(--gold); border-radius: 8px; font-size: 17px; font-weight: 700; text-align: center;
+  align-self: stretch; display: flex; align-items: stretch; flex: none; min-height: 52px;
+  background-color: #f3e2b0; background-image: linear-gradient(rgba(255, 255, 255, 0.28), rgba(120, 80, 20, 0.08));
+  color: #2b1d0e; border: 3px solid #3b2410; border-radius: 4px; overflow: hidden;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.5), inset -2px -2px 0 rgba(120, 80, 20, 0.28), 0 4px 0 var(--edge);
+}
+.hint-tab {
+  flex: none; display: grid; place-items: center; padding-inline: 10px; background-color: #7a4a1e;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.18)); color: #ffe9b0;
+  font-size: 15px; font-weight: 800; border-inline-end: 3px solid #3b2410; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.hint-text {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 6px 12px;
+  font-size: 22px; font-weight: 800; line-height: 1.25; text-align: center; overflow-wrap: anywhere;
 }
 .hear-btn {
   align-self: center; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 22px;
@@ -711,6 +725,11 @@ button.word-chip:active { transform: translateY(2px); }
 .boss-details { display: flex; flex-direction: column; align-items: center; gap: 12px; align-self: stretch; }
 .boss-flash { position: absolute; inset: 0; z-index: 25; pointer-events: none; background: radial-gradient(circle at 50% 35%, rgba(255, 240, 160, 0.95), rgba(255, 210, 74, 0.45) 55%, rgba(255, 210, 74, 0) 80%); animation: flash 1.2s both; }
 .float-perfect { font-size: clamp(44px, 15vw, 72px); inset-block-start: 22%; animation-duration: 1.6s; }
+/* event banners are longer sentences: smaller type on a dark plate, kept inside the screen and clear of the board */
+.float-event {
+  inset-block-start: 3%; inset-inline: 12px; font-size: clamp(24px, 8vw, 36px); line-height: 1.25; padding: 8px 12px; overflow-wrap: anywhere;
+  background: rgba(16, 12, 8, 0.82); border: 3px solid var(--edge); border-radius: 8px; animation-duration: 1.6s;
+}
 
 /* ───────── mining: cracking block, combo, perfect round, boss meter ───────── */
 
@@ -785,7 +804,9 @@ button.word-chip:active { transform: translateY(2px); }
   .cell { height: calc(var(--cell, 52px) * 1.4); }
   .robot { width: 72px; }
   .bubble { padding: 6px 12px; font-size: 15px; }
-  .hint-card { padding-block: 3px; font-size: 16px; }
+  .hint-card { min-height: 44px; }
+  .hint-text { font-size: 20px; padding-block: 3px; }
+  .hint-tab { font-size: 14px; padding-inline: 8px; }
 }
 /* narrow phones: hearts + question pips + context chip must fit one row */
 @media (max-width: 400px) {
@@ -799,3 +820,165 @@ button.word-chip:active { transform: translateY(2px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ───────── special events (ADR-0042): treasure map, secret lock, wandering trader ───────── */
+
+.screen-event { overflow: hidden; gap: 6px; padding-inline: 8px; --kb-h: 48px; }
+.screen-event .screen-header { gap: 8px; padding-block: 0; }
+.screen-event .screen-title { font-size: 20px; }
+.screen-event .screen-header .btn { min-height: 48px; }
+.ev-art { width: 40px; height: 40px; flex: none; }
+.ev-intro { flex: none; text-align: center; font-size: 15px; font-weight: 700; color: var(--ink-dim); }
+@media (max-height: 700px) { .ev-intro { display: none; } }
+.ev-host { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.ev-host .kb { --bleed: 8px; }
+.ev-sign { align-self: stretch; }
+.ev-sign .hint-tab { flex-direction: column; gap: 1px; text-align: center; line-height: 1.15; }
+.hint-tab-sub { font-size: 11px; font-weight: 700; color: #e6c98a; }
+.ev-sign .hint-text { font-size: 20px; }
+@media (max-height: 680px) { .ev-sign .hint-text { font-size: 18px; } }
+/* a toast must not sit on the keyboard while an event game is open */
+body:has(#ui[data-screen="event"]) .toast-host { inset-block-end: calc(env(safe-area-inset-bottom) + 300px); }
+/* the word wheel has no keyboard: its toasts sit at the bottom edge, under the actions, never on the build row */
+body:has(#ui[data-screen="event"] .ev-chest) .toast-host { inset-block-end: calc(env(safe-area-inset-bottom) + 12px); }
+/* on the reward chest (a level-up toast may show) the toast goes under the header AND the chest title, clear of the continue button at the bottom */
+body:has(#ui[data-screen="event"] .ev-reward) .toast-host { inset-block-end: auto; inset-block-start: calc(env(safe-area-inset-top) + 98px); }
+body:has(#ui[data-screen="event"] .ev-reward) .toast { padding: 5px 12px; font-size: 14px; border-width: 2px; }
+/* the world has a goal chip above the action row: toasts sit above it, never on it */
+body:has(#ui[data-screen="world"]) .toast-host { inset-block-end: calc(env(safe-area-inset-bottom) + 226px); }
+
+/* keyboard keys coloured by the secret word */
+.kb-key.kb-hit { background-color: var(--green); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.08)); box-shadow: inset 2px 2px 0 var(--green-hi), inset -2px -2px 0 var(--green-lo), 0 3px 0 var(--edge); }
+.kb-key.kb-near { background-color: var(--gold); background-image: linear-gradient(rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.06)); box-shadow: inset 2px 2px 0 var(--gold-hi), inset -2px -2px 0 var(--gold-lo), 0 3px 0 var(--edge); color: #2b1d00; text-shadow: none; }
+.kb-key.kb-miss { background-color: #3a3a3e; background-image: none; box-shadow: inset 2px 2px 0 #4a4a50, inset -2px -2px 0 #26262a, 0 3px 0 var(--edge); color: #8d8d95; }
+
+/* crossword */
+.cw-scroll {
+  /* a fade (class cw-fade, set by the screen) marks content continuing below the fold; it is never drawn over the board */
+  /* the room above and beside the board keeps the focus ring and cell shadows from being clipped by the scroller */
+  padding-block: 6px 22px; padding-inline: 4px;
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.cw-scroll.cw-fade { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+.cw-board-wrap { flex: none; display: flex; justify-content: center; padding: 0 4px; }
+.cw-board {
+  /* width- and height-aware: on a 360x640 phone the whole board fits above the clue sign; never below 38px */
+  --cw-cell: max(38px, min(52px,
+    calc((min(100vw, 480px) - 24px - (var(--cols) - 1) * 2px) / var(--cols)),
+    calc((100dvh - var(--cw-off, 400px) - (var(--rows) - 1) * 2px) / var(--rows))));
+  /* physical columns, col 0 leftmost: an across word starts at its rightmost cell (the core's geometry) */
+  display: grid; direction: ltr; gap: 2px;
+  grid-template-columns: repeat(var(--cols), var(--cw-cell)); grid-template-rows: repeat(var(--rows), var(--cw-cell));
+}
+/* tall phones: leave room so the board AND every clue fit without scrolling */
+@media (min-height: 800px) { .cw-board { --cw-off: 611px; } }
+.cw-cell {
+  position: relative; width: var(--cw-cell); height: var(--cw-cell); padding: 0; display: grid; place-items: center;
+  background-color: #f3e2b0; color: #2b1d0e; border: 3px solid #3b2410; border-radius: 3px;
+  font-family: var(--font-clear); font-weight: 800; font-size: calc(var(--cw-cell) * 0.58); line-height: 1;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.5), inset -2px -2px 0 rgba(120, 80, 20, 0.25), 0 2px 0 var(--edge);
+}
+.cw-cell.cw-in-entry { background-color: #ffeaa6; }
+.cw-cell.cw-cursor { background-color: var(--gold-hi); border-color: var(--edge); box-shadow: 0 0 0 3px var(--gold), 0 2px 0 var(--edge); }
+.cw-cell.cw-locked { background-color: #8fd36b; color: #12320a; }
+.cw-cell.cw-revealed { background-color: #e3b873; color: #4a2a08; }
+.cw-cell.cw-wrong { background-color: #ff8a76; color: #4a0e04; }
+.cw-num { position: absolute; inset-block-start: 1px; inset-inline-start: 3px; font-size: 11px; font-weight: 800; line-height: 1; color: #5a3a1c; direction: ltr; }
+.cw-letter { display: block; }
+.cw-lists { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+/* the praise tab never fades in from transparent: a mid-animation frame must stay dark-on-light readable */
+@keyframes tab-pop { from { transform: scale(0.85); } to { transform: none; } }
+.ev-sign.is-praising .hint-tab { background-color: #2f6b14; background-image: none; color: #fff; font-size: 17px; opacity: 1; animation: tab-pop 0.2s both; }
+.cw-praise { display: block; white-space: nowrap; }
+.cw-clues-title { font-size: 15px; font-weight: 800; color: var(--gold-hi); margin-block-end: 4px; }
+.cw-clue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cw-clue {
+  width: 100%; min-height: 44px; padding: 4px 8px; text-align: start; font-size: 15px; font-weight: 700; line-height: 1.25;
+  background: rgba(0, 0, 0, 0.45); color: var(--ink); border: 2px solid var(--edge); border-radius: 4px;
+}
+.cw-clue.is-selected { border-color: var(--gold); background: rgba(232, 185, 58, 0.25); }
+.cw-clue.is-done { border-color: var(--good); background: rgba(60, 120, 40, 0.4); }
+.cw-clue[data-done="revealed"] { border-color: #e3b873; background: rgba(140, 90, 40, 0.4); }
+.cw-cheer { align-items: center; justify-content: center; padding: 6px 10px; min-height: 52px; text-align: center; font-family: var(--font-clear); font-weight: 800; font-size: clamp(24px, 7vw, 30px); line-height: 1.2; color: #2b1d0e; background: #ffe58a; animation: pop-in 0.2s both; }
+.cw-note { align-items: center; justify-content: center; padding: 6px 10px; text-align: center; font-size: 17px; font-weight: 800; line-height: 1.25; }
+.cw-dock { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.cw-reveal { align-self: center; }
+
+/* secret word */
+.ev-secret .sw-tries { flex: none; min-height: 30px; text-align: center; font-size: 15px; font-weight: 800; color: var(--gold-hi); line-height: 1.2; }
+.sw-board { --tile: clamp(34px, calc((100dvh - 440px) / 6), 54px); flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.sw-row { display: flex; direction: rtl; gap: 4px; }
+.sw-tile {
+  width: var(--tile); height: var(--tile); display: grid; place-items: center;
+  background: rgba(0, 0, 0, 0.5); border: 3px solid #5b4a33; border-radius: 4px; color: #fff;
+  font-family: var(--font-clear); font-weight: 800; font-size: calc(var(--tile) * 0.62); line-height: 1;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.08), inset -2px -2px 0 rgba(0, 0, 0, 0.3);
+}
+.sw-tile.is-filled { border-color: var(--gold); animation: pop-in 0.12s both; }
+.sw-tile.is-flipping { animation: tile-flip 0.24s ease-in-out both; }
+.sw-tile.is-hit { background-color: var(--green); border-color: var(--green-lo); }
+.sw-tile.is-near { background-color: var(--gold); border-color: var(--gold-lo); color: #2b1d00; }
+.sw-tile.is-miss { background-color: #3a3a3e; border-color: #26262a; color: #b4b4bb; }
+@keyframes tile-flip { 0% { transform: rotateX(0); } 50% { transform: rotateX(90deg); } 100% { transform: rotateX(0); } }
+.sw-glyph { display: block; }
+.sw-dock { flex: none; }
+.sw-reveal { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; background: var(--panel); border: 3px solid var(--edge); border-radius: 6px; }
+.sw-answer { font-family: var(--font-clear); font-weight: 800; font-size: 52px; line-height: 1.1; color: var(--gold-hi); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+
+/* word wheel (wandering trader) */
+.lc-slots { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.lc-slot { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; background: rgba(0, 0, 0, 0.45); border: 2px solid var(--edge); border-radius: 4px; }
+.lc-boxes { display: flex; gap: 3px; direction: rtl; flex: none; }
+.lc-box {
+  width: 28px; height: 34px; display: grid; place-items: center; background: rgba(0, 0, 0, 0.55); border: 2px solid #6b5230; border-radius: 3px;
+  font-family: var(--font-clear); font-weight: 800; font-size: 22px; line-height: 1; color: #fff;
+}
+.lc-slot.is-found { border-color: var(--good); }
+.lc-slot.is-found .lc-box { background: var(--green); border-color: var(--green-lo); }
+.lc-slot.is-revealed { border-color: #e3b873; }
+.lc-slot.is-revealed .lc-box { background: #8a5a2b; border-color: #5a3a1c; }
+.lc-box-glyph { display: block; }
+.lc-clue { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 700; line-height: 1.25; color: #f3e2b0; }
+.lc-left { flex: none; min-height: 30px; display: grid; place-items: center; text-align: center; font-size: 15px; font-weight: 800; color: var(--gold-hi); }
+/* the praise replaces the status line: one celebration at a time, nothing floats over the game */
+.is-cheer { font-family: var(--font-pixel); font-size: clamp(22px, 7vw, 28px); line-height: 1.2; color: var(--gold-hi); text-shadow: 0 3px 0 var(--edge); }
+.lc-build {
+  flex: none; min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 4px; direction: rtl;
+  background: rgba(0, 0, 0, 0.55); border: 3px solid var(--edge); border-radius: 6px;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), inset -2px -2px 0 rgba(255, 255, 255, 0.08);
+}
+.lc-build.is-empty::after { content: ""; width: 40%; height: 4px; background: var(--gold); animation: blink 1s steps(2) infinite; }
+.lc-built-letter { font-family: var(--font-clear); font-weight: 800; font-size: 44px; line-height: 1; color: var(--gold-hi); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); animation: pop-in 0.12s both; }
+.lc-chest {
+  flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 8px; direction: rtl;
+  background-color: #6b4423; background-image: linear-gradient(rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.18));
+  border: 4px solid var(--edge); border-radius: 6px; box-shadow: inset 3px 3px 0 #a9743b, inset -3px -3px 0 #4a2d14, 0 4px 0 var(--edge);
+}
+.lc-tile {
+  width: 52px; height: 60px; display: grid; place-items: center; padding: 0;
+  background-color: var(--stone); background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12));
+  border: 3px solid var(--edge); border-radius: 4px; box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 4px 0 var(--edge);
+  color: #fff; font-family: var(--font-clear); font-weight: 800; font-size: 38px; line-height: 1; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+}
+.lc-tile:active:not(:disabled) { transform: translateY(3px); }
+.lc-tile.is-used { opacity: 0.25; box-shadow: none; transform: none; }
+.lc-tile-glyph { display: block; }
+.lc-actions { flex: none; display: flex; gap: 8px; justify-content: center; align-items: stretch; }
+.lc-actions .btn { flex: 1 1 0; min-width: 0; }
+.lc-fly {
+  position: absolute; z-index: 30; padding: 4px 14px; font-family: var(--font-clear); font-weight: 800; font-size: 30px; line-height: 1.2;
+  background: var(--gold); color: #2b1d00; border: 3px solid var(--edge); border-radius: 6px; pointer-events: none; white-space: nowrap;
+}
+
+/* treasure chest reward */
+.chest-screen { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.chest-title { font-size: 26px; font-weight: 400; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+.chest-art { height: min(32dvh, 230px); aspect-ratio: 1; display: grid; place-items: center; }
+.chest-ico { display: block; width: 100%; height: 100%; }
+.chest-art.is-open { filter: drop-shadow(0 0 22px rgba(255, 226, 122, 0.9)); animation: pop-in 0.35s both; }
+.chest-body { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.chest-opened { font-size: 24px; color: var(--gold-hi); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+@keyframes wiggle { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-6deg); } 40% { transform: rotate(6deg); } 60% { transform: rotate(-4deg); } 80% { transform: rotate(4deg); } }
+.wiggle { animation: wiggle 0.9s both; }
+.boss-map { display: inline-flex; align-items: center; gap: 8px; }
+.boss-map-art { width: 36px; height: 36px; }
+.banner-event { background: rgba(120, 80, 20, 0.94); border-color: var(--gold-hi); }

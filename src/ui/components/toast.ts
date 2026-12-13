@@ -19,6 +19,11 @@ function present(root: HTMLElement, text: string, ms: number): void {
     host = h('div', { class: 'toast-host', 'aria-live': 'polite' });
     root.appendChild(host);
   }
+  // the same message never stacks: it replaces the copy that is still showing
+  for (const old of Array.from(host.children)) {
+    // a toast that is already fading out is dropped at once so it never shows through the new one
+    if (old.textContent === text || old.classList.contains('toast-out')) old.remove();
+  }
   const toast = h('div', { class: 'toast', testid: 'toast', role: 'status' }, text);
   host.appendChild(toast);
   while (host.children.length > MAX_VISIBLE) host.firstElementChild?.remove();

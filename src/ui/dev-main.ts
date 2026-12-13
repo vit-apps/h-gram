@@ -2,22 +2,28 @@
  * DEV ONLY: throwaway page that mounts the exercise overlay and game screens
  * with a fake context. Open ui-dev.html?type=hear-type (any ExerciseType),
  * or ?screen=world|inventory|crafting|map|skins|achievements|night|boss|quest|recovery|splash|onboarding.
- * Extra flags: &tools=1 &novoice=1 &hearts=2 &noshield=1 &auto=right|wrong&delay=700 (answer automatically) &rich=1 &night=1
+ * Special events: ?screen=event&event=crossword|secret-word|letter-chest (real word bank, every meadow word known), or ?screen=world&event=... for the chip.
+ * Extra flags: &tools=1 &novoice=1 &hearts=2 &noshield=1 &context=mining|mob|boss|crafting &auto=right|wrong&delay=700 (answer automatically) &rich=1 &night=1
  */
 import './styles.css';
 import type { AppCtx, Router, Screen, ScreenId, WorldView } from '../app/contracts';
 import { createStore } from '../app/store';
 import { createRng } from '../core/rng';
 import { createInitialState } from '../core/state';
-import type { ContentItem, ExerciseSpec, ExerciseType, SfxName, WorldSave } from '../core/types';
+import type { ContentItem, ExerciseContext, ExerciseSpec, ExerciseType, SfxName, WorldSave } from '../core/types';
 import { generateExercise } from '../core/exercises/generate';
 import type { Recipe } from '../core/types';
 import { BIOMES } from '../content/biomes';
 import { itemName } from '../i18n/he-game';
+import { createContentRegistry } from '../content/registry';
+import { eventsOf } from '../core/events';
+import type { EventKind } from '../core/events';
+import { newProgress } from '../core/mastery';
 import { showToast } from './components/toast';
 import { achievementsScreen } from './screens/achievements';
 import { bossScreen } from './screens/boss';
 import { craftingScreen } from './screens/crafting';
+import { eventScreen } from './screens/event';
 import { runExerciseOverlay } from './screens/exercise';
 import { inventoryScreen } from './screens/inventory';
 import { mapScreen } from './screens/map';
@@ -110,7 +116,7 @@ let current: ScreenId = 'world';
 const screens: Partial<Record<ScreenId, () => Screen>> = {
   splash: splashScreen, onboarding: onboardingScreen, world: worldScreen, mining: miningScreen, crafting: craftingScreen,
   inventory: inventoryScreen, night: nightScreen, boss: bossScreen, recovery: recoveryScreen, quest: questScreen,
-  achievements: achievementsScreen, skins: skinsScreen, share: shareScreen, map: mapScreen,
+  achievements: achievementsScreen, skins: skinsScreen, share: shareScreen, map: mapScreen, event: eventScreen,
 };
 const router: Router = {
   async go(id, params = {}) {
@@ -171,7 +177,7 @@ async function loopExercise(type: ExerciseType): Promise<void> {
   let n = 0;
   for (;;) {
     const spec = specFor(type, n++);
-    const run = ctx.runExercise(spec, { context: 'mining', progress: { index: n % 5, total: 5 }, heartsAtStake: !q.has('norisk') });
+    const run = ctx.runExercise(spec, { context: (q.get('context') as ExerciseContext | null) ?? 'mining', progress: { index: n % 5, total: 5 }, heartsAtStake: !q.has('norisk') });
     const auto = q.get('auto');
     if (auto === 'wrong' || auto === 'right') {
       const { answerCurrent } = await import('../app/exercise-bridge');
@@ -195,6 +201,19 @@ if (q.has('tools')) {
     b.onclick = () => { location.search = `?type=${t}&tools=1`; };
     tools.appendChild(b);
   }
+}
+
+// special events: the real word bank, every meadow word already answered once, and one waiting offer
+const eventKind = q.get('event') as EventKind | null;
+if (eventKind) {
+  const real = createContentRegistry();
+  ctx.content = real;
+  ctx.store.update((st) => {
+    for (const it of real.all()) if (it.kind === 'word' && it.biome === 'meadow') st.progress[it.id] = { ...newProgress(NOW), correct: 2, seen: 2 };
+    const today = new Date(NOW);
+    const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    eventsOf(st).pending.push({ kind: eventKind, source: q.get('source') === 'boss' ? 'boss' : 'daily', day, seed: Number(q.get('seed') ?? 21) });
+  });
 }
 
 const type = q.get('type') as ExerciseType | null;

@@ -3,6 +3,7 @@ import { PARENT_SCREENS } from './parents/index';
 import { achievementsScreen } from './achievements';
 import { bossScreen } from './boss';
 import { craftingScreen } from './crafting';
+import { eventScreen } from './event';
 import { inventoryScreen } from './inventory';
 import { mapScreen } from './map';
 import { miningScreen } from './mining';
@@ -30,11 +31,12 @@ export const GAME_SCREENS: Partial<Record<ScreenId, ScreenFactory>> = {
   skins: skinsScreen,
   share: shareScreen,
   map: mapScreen,
+  event: eventScreen,
 };
 
 export const ALL_SCREEN_IDS: readonly ScreenId[] = [
   'splash', 'onboarding', 'world', 'mining', 'crafting', 'inventory', 'night', 'boss', 'recovery', 'quest',
-  'achievements', 'skins', 'share', 'map',
+  'achievements', 'skins', 'share', 'map', 'event',
   'parent-gate', 'parent-home', 'parent-lists', 'parent-list-edit', 'parent-progress', 'parent-settings', 'parent-guide',
 ];
 

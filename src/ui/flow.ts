@@ -9,7 +9,7 @@
 import type { AppCtx, BossKind, MobView } from '../app/contracts';
 import type {
   AchievementId, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec, ExerciseType,
-  ItemProgress,
+  ItemProgress, SaveState,
 } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 import { addXp } from '../core/economy';
@@ -19,6 +19,8 @@ import { gainHeart, loseHeart, mustRest } from '../core/hearts';
 import { checkAchievements, recordExercise } from '../core/progression';
 import type { AchievementHints } from '../core/progression';
 import { heartsAtStake } from '../core/hearts';
+import { NO_PUZZLE } from '../content/puzzle-exclusions';
+import { dailyEventReady, grantBossMap, offerDailyEvent } from '../core/events';
 import { pruneNight, shouldStartNight, startNight } from '../core/scheduler';
 import { ACHIEVEMENTS, G } from '../i18n/he-game';
 import { itemIdOfMob, mobIdFor, mobKindFor, xpInfo } from './format';
@@ -282,4 +284,26 @@ export const BOSS_BY_BIOME: Record<BiomeId, BossKind> = {
 
 export function currentBossKind(ctx: AppCtx): BossKind {
   return BOSS_BY_BIOME[ctx.store.get().biomes.current];
+}
+
+// ───────────── special events (ADR-0042) ─────────────
+
+/**
+ * After the summary of a mining round: if today's daily event is ready (first full round of the day,
+ * no night, hearts left), offer it and say so. Returns true if an event was just offered.
+ */
+export function offerDailyEventNow(ctx: AppCtx): boolean {
+  if (!dailyEventReady(ctx.store.get(), ctx.content.all(), ctx.now(), NO_PUZZLE)) return false;
+  let offered = false;
+  ctx.store.update((s) => { offered = offerDailyEvent(s, ctx.content.all(), ctx.now(), ctx.rng, NO_PUZZLE) !== null; });
+  if (!offered) return false;
+  ctx.audio.sfx('unlock');
+  ctx.toast(G.events.appeared);
+  return true;
+}
+
+/** Right after `winBoss`, inside the same store update: the boss drops a treasure map that never expires. */
+/** Grants the boss treasure map; false when none was granted (two maps already waiting). */
+export function dropBossMap(ctx: AppCtx, state: SaveState): boolean {
+  return grantBossMap(state, ctx.now(), ctx.rng) != null;
 }

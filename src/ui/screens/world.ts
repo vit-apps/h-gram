@@ -1,6 +1,7 @@
 /** World HUD: hearts, XP, mode buttons, hotbar, night banner. Taps on the island go through WorldView.onTap. */
 import type { AppCtx, ScreenId, WorldTap, WorldView } from '../../app/contracts';
 import { breakBlock, placeBlock } from '../../core/economy';
+import { liveOffers } from '../../core/events';
 import { mustRest } from '../../core/hearts';
 import { nextGoal } from '../../core/goals';
 import { bossReady } from '../../core/progression';
@@ -20,6 +21,7 @@ import { invCount } from '../../core/economy';
 import { defineScreen } from '../screen-kit';
 import { session } from '../session';
 import { fightMob } from './night';
+import { EVENT_EMOJI, MARKER_OF, eventName } from './event-kit';
 
 /** onTap can only be registered, not removed: register once per world and dispatch to the active screen. */
 const dispatchers = new WeakMap<WorldView, { handler: ((t: WorldTap) => void) | null }>();
@@ -102,15 +104,33 @@ export const worldScreen = defineScreen({
     let goalSigPrev = '';
     const placeHint = (): boolean => Date.now() < session.placeHintUntil;
     let bossIsReady = false;
+    let markerSig = '';
+
+    /** The event that waits for the child, or null while a night or a rest comes first (events never interrupt them). */
+    function waitingEvent(s: SaveState): { offer: ReturnType<typeof liveOffers>[number]; index: number } | null {
+      if (mustRest(s) || (s.night.active && s.night.mobs.length > 0)) return null;
+      const offers = liveOffers(s, ctx.now());
+      const offer = offers[0];
+      return offer ? { offer, index: 0 } : null;
+    }
+
+    function syncEventMarker(s: SaveState): void {
+      const ev = waitingEvent(s);
+      const sig = ev ? ev.offer.kind : '';
+      if (sig === markerSig) return;
+      markerSig = sig;
+      ctx.world.setEventMarker(ev ? MARKER_OF[ev.offer.kind] : null);
+    }
 
     function refresh(s: SaveState): void {
       hud.update(s);
+      syncEventMarker(s);
       session.hotbar = syncHotbar(session.hotbar, s.inventory as Record<string, number>);
       if (!session.selected || !session.hotbar.includes(session.selected)) session.selected = session.hotbar[0] ?? null;
       hotbar.update(session.hotbar, (id) => invCount(s, id), session.selected);
 
       const goal = describeGoal(
-        nextGoal(s, ctx.content.all(), ctx.content.biomes(), ctx.content.recipes()),
+        nextGoal(s, ctx.content.all(), ctx.content.biomes(), ctx.content.recipes(), ctx.now()),
         currentBossKind(ctx),
       );
       const pulses = (t: GoalTarget) => (goal.target === t ? ' banner-pulse' : '');
@@ -130,11 +150,18 @@ export const worldScreen = defineScreen({
       if (bossIsReady) {
         rows.push(chip('banner-boss', 'boss-banner', '🐉', G.hud.chipBoss, G.hud.bossAppears, 'boss', 'boss'));
       }
+      const waiting = waitingEvent(s);
+      if (waiting) {
+        const { offer, index } = waiting;
+        rows.push(chip('banner-event banner-pulse', 'event-banner', EVENT_EMOJI[offer.kind], eventName(offer.kind), G.events.chip, 'event', 'event'));
+        rows[rows.length - 1]!.dataset.event = offer.kind;
+        rows[rows.length - 1]!.onclick = () => { void ctx.router.go('event', { source: offer.source, index: String(index) }); };
+      }
       if (villagerList(s)) {
         rows.push(chip('banner-villager', 'quest-banner', '🧑‍🌾', G.hud.chipVillager, G.hud.villagerHere, 'quest', 'quest'));
       }
       // rebuild only when something changed, so a tap is never swallowed by a re-render
-      const sig = rows.map((r) => r.dataset.testid ?? r.getAttribute('data-testid')).join('|') + `:${s.night.mobs.length}:${goal.target}`;
+      const sig = rows.map((r) => r.dataset.testid ?? r.getAttribute('data-testid')).join('|') + `:${s.night.mobs.length}:${goal.target}:${waiting?.offer.kind ?? ''}`;
       if (sig !== bannerSig) {
         bannerSig = sig;
         banners.replaceChildren(...rows);
@@ -162,6 +189,8 @@ export const worldScreen = defineScreen({
       ctx.world.setVillager(villagerList(s) !== null);
       bossIsReady = bossReady(s, ctx.content.all(), ctx.content.biomes());
       ctx.world.setBoss(bossIsReady ? currentBossKind(ctx) : null);
+      markerSig = '?';
+      syncEventMarker(s);
     }
 
     // ── taps on the island ──
@@ -206,6 +235,11 @@ export const worldScreen = defineScreen({
         case 'boss':
           void ctx.router.go('boss');
           return;
+        case 'event': {
+          const ev = waitingEvent(ctx.store.get());
+          if (ev) void ctx.router.go('event', { source: ev.offer.source, index: String(ev.index) });
+          return;
+        }
         case 'ground':
           ctx.world.walkAvatarTo(t.x, t.z);
           return;
@@ -231,5 +265,6 @@ export const worldScreen = defineScreen({
       env.onCleanup(() => clearTimeout(t));
     }
     env.onCleanup(unsub);
+    env.onCleanup(() => { markerSig = '?'; ctx.world.setEventMarker(null); });
   },
 });

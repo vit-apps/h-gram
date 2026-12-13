@@ -24,6 +24,8 @@ export interface AudioOptions {
 type MusicTrack = Parameters<Audio['music']>[0];
 
 export const DEFAULT_SFX_VOLUME = 0.8;
+/** Flips closer together than this belong to one reveal and climb in pitch. */
+const FLIP_CHAIN_SECONDS = 0.8;
 export const DEFAULT_MUSIC_VOLUME = 0.6;
 
 function detectCtor(): (new () => AudioContext) | null {
@@ -55,6 +57,8 @@ export function createAudio(opts: AudioOptions = {}): Audio {
   let broken = false;
   let unlocked = false;
   let sfxVol = DEFAULT_SFX_VOLUME;
+  let flipStep = 0;
+  let lastFlipAt = -Infinity;
   let musicVol = DEFAULT_MUSIC_VOLUME;
   let wanted: MusicTrack = 'none';
   let current: { name: MusicTrack; seq: Sequencer } | null = null;
@@ -134,7 +138,15 @@ export function createAudio(opts: AudioOptions = {}): Audio {
       try {
         const recipe = SFX_RECIPES[name];
         if (!recipe || !ctx || !graph || !synth || !running()) return;
-        recipe(synth, graph.sfxBus, ctx.currentTime + 0.005);
+        const now = ctx.currentTime;
+        let variant = 0;
+        if (name === ('tile-flip' as SfxName)) {
+          // consecutive flips climb a ladder; a pause resets it (tiles flip one by one)
+          variant = now - lastFlipAt < FLIP_CHAIN_SECONDS ? flipStep + 1 : 0;
+          flipStep = variant;
+          lastFlipAt = now;
+        }
+        recipe(synth, graph.sfxBus, now + 0.005, variant);
       } catch {
         /* ignore */
       }
