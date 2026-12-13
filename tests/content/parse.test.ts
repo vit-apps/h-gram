@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseParentText } from '../../src/content/parse';
 import { toFullSpelling } from '../../src/content/full-spelling';
 import type { ContentItem } from '../../src/core/types';
-import { stripNikud } from '../../src/core/hebrew';
+import { matchesItem, stripNikud } from '../../src/core/hebrew';
 
 const texts = (items: ContentItem[]) => items.map((i) => i.text);
 
@@ -273,3 +273,116 @@ describe('toFullSpelling (rules alone, no bank)', () => {
   });
 });
 
+
+describe('parseParentText: sentence variants (R2)', () => {
+  it('a parent "הכול טוב" accepts "הכל טוב" (with and without nikud)', () => {
+    for (const src of ['הַכֹּל טוֹב', 'הכול טוב']) {
+      const s = parseParentText(src, 'l1').items[0]!;
+      expect(s.kind).toBe('sentence');
+      expect(s.text).toBe('הכול טוב');
+      expect(matchesItem('הכל טוב', s), src).toBe(true);
+    }
+  });
+
+  it('a parent sentence with אמא accepts אימא', () => {
+    const s = parseParentText('אִמָּא הָלְכָה לַגַּן', 'l1').items[0]!;
+    expect(s.text).toBe('אמא הלכה לגן');
+    expect(matchesItem('אימא הלכה לגן', s)).toBe(true);
+  });
+
+  it('a plain typed word gets the word variants too', () => {
+    expect(parseParentText('הכל', 'l1').items[0]!.variants).toEqual(['הכול']);
+  });
+});
+
+const LONG = 'הילדים הלכו לטיול ארוך ביער הגדול וראו שם ציפורים צבעוניות ופרחים יפים ושמחו מאוד כל היום כולו';
+
+describe('parseParentText: long sentences (R4)', () => {
+  it('the probe line is 94 characters', () => {
+    expect(LONG.length).toBe(94);
+  });
+
+  it('splits a 94-character line at conjunction boundaries into sentences of ≤ 8 words and ≤ 60 characters', () => {
+    const { items, rejected } = parseParentText(LONG, 'l1');
+    expect(rejected).toEqual([]);
+    expect(items.length).toBeGreaterThan(1);
+    for (const i of items) {
+      expect(i.kind).toBe('sentence');
+      expect(i.text.split(' ').length).toBeLessThanOrEqual(8);
+      expect(i.text.length).toBeLessThanOrEqual(60);
+    }
+    expect(items.map((i) => i.text).join(' ')).toBe(LONG);
+  });
+
+  it('splits at commas first', () => {
+    const line = 'בבוקר קמנו מוקדם ואכלנו ארוחת בוקר טעימה, אחר כך הלכנו לגן החיות הגדול שבעיר';
+    const { items } = parseParentText(line, 'l1');
+    expect(items.map((i) => i.text)).toEqual([
+      'בבוקר קמנו מוקדם ואכלנו ארוחת בוקר טעימה', 'אחר כך הלכנו לגן החיות הגדול שבעיר',
+    ]);
+  });
+
+  it('keeps a vocalized speak per split piece', () => {
+    const { items } = parseParentText('הַיְּלָדִים שִׂחֲקוּ בַּחָצֵר הַגְּדוֹלָה שֶׁל בֵּית הַסֵּפֶר, וְאַחַר כָּךְ הֵם אָכְלוּ אֲרוּחַת צָהֳרַיִם טְעִימָה', 'l1');
+    expect(items.length).toBe(2);
+    for (const i of items) expect(i.speak!.split(' ')).toHaveLength(i.text.split(' ').length);
+    expect(items[1]!.speak!.startsWith('וְאַחַר')).toBe(true);
+  });
+
+  it('rejects a long line with no place to split, with a Hebrew note', () => {
+    const line = 'הילדים הגדולים מהשכונה השכנה שיחקו בחצר הגדולה והירוקה של בית הספר הישן';
+    const solid = 'הילדים הגדולים מהשכונה השכנה שיחקו בחצר הגדולה הירוקה של בית הספר הישן';
+    const { items, rejected } = parseParentText(solid, 'l1');
+    expect(items).toEqual([]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatch(/ארוך/);
+    expect(rejected[0]).not.toMatch(/[A-Za-z]/);
+    expect(parseParentText(line, 'l1').rejected).toEqual([]);
+  });
+
+  it('leaves a short sentence alone', () => {
+    expect(parseParentText('אני אוהב לשחק בכדור עם חברים', 'l1').items).toHaveLength(1);
+  });
+});
+
+describe('parseParentText: geresh and gershayim (R5)', () => {
+  it('skips words and sentences with gershayim and reports them', () => {
+    const { items, rejected } = parseParentText('צה״ל\nכלב\nנסענו לבית החולים של צה"ל', 'l1');
+    expect(texts(items)).toEqual(['כלב']);
+    expect(rejected).toHaveLength(2);
+    for (const r of rejected) expect(r).toMatch(/ראשי תיבות/);
+  });
+
+  it('skips an abbreviation geresh (וכו׳, כיתה ד׳, פרופ׳)', () => {
+    const { items, rejected } = parseParentText("וכו'\nכיתה ד׳\nפרופ׳\nג׳\nשולחן", 'l1');
+    expect(texts(items)).toEqual(['שולחן']);
+    expect(rejected).toHaveLength(4);
+  });
+
+  it('keeps a geresh that stands for a sound (ג׳ ז׳ צ׳ ץ׳)', () => {
+    const { items, rejected } = parseParentText('ג׳ירפה\nז׳קט\nצ׳יפס\nסנדוויץ׳\nאכלתי צ׳יפס טעים', 'l1');
+    expect(texts(items)).toEqual(['ג׳ירפה', 'ז׳קט', 'צ׳יפס', 'סנדוויץ׳', 'אכלתי צ׳יפס טעים']);
+    expect(rejected).toEqual([]);
+  });
+});
+
+describe('vav exceptions (R6)', () => {
+  it('דָּוִד is written דוד (Academy exception), also with a prefix', () => {
+    expect(toFullSpelling('דָּוִד')).toEqual({ text: 'דוד', review: false });
+    expect(toFullSpelling('לְדָוִד').text).toBe('לדוד');
+    expect(one('דָּוִד')).toBe('דוד');
+    expect(flagged('דָּוִד')).toEqual([]);
+  });
+
+  it('דּוֹד (uncle) stays דוד; other consonantal vavs still double', () => {
+    expect(toFullSpelling('דּוֹד').text).toBe('דוד');
+    expect(toFullSpelling('תִּקְוָה').text).toBe('תקווה');
+    expect(toFullSpelling('הַוֶּרֶד').text).toBe('הוורד');
+  });
+
+  it('חַוָּה is flagged (the name חוה vs. the farm חווה)', () => {
+    const r = toFullSpelling('חַוָּה');
+    expect(r.text).toBe('חווה');
+    expect(r.review).toBe(true);
+  });
+});

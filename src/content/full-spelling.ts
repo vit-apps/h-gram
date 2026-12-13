@@ -62,7 +62,15 @@ const EXCEPTIONS = new Map([
   ['ירושליים', 'ירושלים'],
   ['מצריים', 'מצרים'],
   ['אפריים', 'אפרים'],
+  // Consonantal vav is not doubled in the name דָּוִד (the Academy lists it as an exception).
+  ['דווד', 'דוד'],
 ]);
+
+/**
+ * Doubled-vav results that are also spelled with one vav as a name (חַוָּה the farm → חווה,
+ * the name → חוה; לֵוִי → לוי). The points can't tell which is meant: flag for review.
+ */
+const SINGLE_VAV_NAMES = new Set(['חווה', 'לווי']);
 
 /** Names traditionally written defectively; a holam in them gets no vav. */
 const DEFECTIVE_NAMES = new Set(['משה', 'יעקב', 'שלמה', 'נח', 'אהרן']);
@@ -104,6 +112,7 @@ export function toFullSpelling(word: string, known: (w: string) => boolean = () 
     ? { text: pick, review: false }
     : { text: primary, review: r.uncertain };
   if (r.variants.length && out.text === primary) out.variants = r.variants.map(applyExceptions);
+  if (pick === undefined && inLexicon(out.text, SINGLE_VAV_NAMES)) out.review = true;
   return out;
 }
 

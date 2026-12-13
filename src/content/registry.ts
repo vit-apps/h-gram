@@ -4,6 +4,7 @@ import { SENTENCES } from './bank-sentences';
 import { WORDS } from './bank-words';
 import { BIOMES } from './biomes';
 import { RECIPES } from './recipes';
+import { withWordVariants } from './sentence-variants';
 
 /**
  * Built-in bank + items of the active parent lists.
@@ -24,7 +25,8 @@ export function createContentRegistry(): ContentRegistry {
     recipes: () => RECIPES,
     biomes: () => BIOMES,
     refreshParentItems(state: SaveState) {
-      parent = state.parentLists.filter((l) => l.active).flatMap((l) => l.items);
+      // Items saved before sentence variants existed get them here (idempotent).
+      parent = state.parentLists.filter((l) => l.active).flatMap((l) => l.items).map(withWordVariants);
       parentById = new Map(parent.map((i) => [i.id, i]));
       allItems = [...builtin, ...parent];
     },
