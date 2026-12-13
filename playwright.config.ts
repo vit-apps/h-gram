@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
 // offline specs (the service worker is registered only outside the dev channel).
 export default defineConfig({
   testDir: 'tests/e2e',
+  // keep test-results/screens/ (the screenshot review set) out of Playwright's per-run cleanup
+  outputDir: 'test-results/.artifacts',
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

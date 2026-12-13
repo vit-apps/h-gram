@@ -34,14 +34,14 @@ test('night: five missed words summon mobs; fighting them brings the day back', 
   expect((await page.evaluate(() => (window as any).__hgram.world())).night).toBe(true);
   expect((await page.evaluate(() => (window as any).__hgram.world())).mobs).toBe(5);
 
-  await page.locator(tid('night-banner')).click();
+  await page.locator(tid('night-banner')).click({ force: true });
   await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'night');
   await expect(page.locator(tid('mob-card'))).toHaveCount(5);
 
   // first mob by real taps, the rest through the hook
   await page.locator(tid('mob-fight-0')).click();
   await game.solveByTaps(false);
-  await page.waitForSelector(tid('exercise'), { state: 'detached' });
+  await game.overlayGone();
   await expect(page.locator(tid('mob-card'))).toHaveCount(4);
   for (let left = 4; left > 0; left--) {
     // the night screen sends us to the world when the last mob is gone

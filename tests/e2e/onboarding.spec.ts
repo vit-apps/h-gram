@@ -21,7 +21,7 @@ test('onboarding: 3 steps by real taps ends in the world', async ({ game, page }
 
   // step 3: one tutorial exercise, answered by taps
   await game.solveByTaps(false);
-  await page.waitForSelector(tid('exercise'), { state: 'detached' });
+  await game.overlayGone();
   await page.locator(tid('onboarding-finish')).click();
   await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'world');
 

@@ -26,7 +26,7 @@ test('hearts: 0 hearts forces rest, blocks mobs and boss, and recovery heals', a
   await game.waitExercise();
   await expect(page.locator(tid('no-hearts-chip'))).toBeVisible();
   await game.solveByTaps(false);
-  await page.waitForSelector(tid('exercise'), { state: 'detached' });
+  await game.overlayGone();
   await expect(page.locator(tid('recovery-done'))).toBeVisible();
   expect((await game.state()).hearts).toBeGreaterThanOrEqual(1);
   await page.locator(tid('recovery-done')).click();

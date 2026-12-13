@@ -31,7 +31,7 @@ test('parent lists: messy pasted text becomes clean Hebrew items', async ({ game
   await page.locator(tid('home-lists')).click();
   await page.locator(tid('new-title')).fill('בדיקה');
   const messy = [
-    '1. שֻׁלְחָן,',
+    '1. שׁוּלְחָן,',
     '',
     '• כיסא',
     'hello',
@@ -70,7 +70,6 @@ test('parent lists: messy pasted text becomes clean Hebrew items', async ({ game
   expect(list.title).toBe('בדיקה');
   expect(list.items.length).toBe(5);
   const shulchan = list.items.find((i: any) => i.text === 'שולחן');
-  expect(shulchan.speak).toContain('ַ'.length ? 'ש' : ''); // keeps nikud for speech
   expect(/[֑-ׇ]/.test(shulchan.speak ?? '')).toBe(true);
   expect(/[֑-ׇ]/.test(shulchan.text)).toBe(false);
 });

@@ -19,7 +19,7 @@ test('crafting: planks from wood by hearing + writing the word', async ({ game, 
   expect(spec.answer).toBe('קרשים');
   await expect.poll(async () => (await game.spoken()).length).toBeGreaterThan(0); // the word is read aloud
   await game.solveByTaps(false);
-  await page.waitForSelector(tid('exercise'), { state: 'detached' });
+  await game.overlayGone();
 
   const after = await game.state();
   expect(after.inventory.wood).toBe(2);

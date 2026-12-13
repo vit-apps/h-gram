@@ -36,7 +36,7 @@ test('mining: two rounds solved with real taps on tiles, options and the keyboar
       const spec = await game.solveByTaps(false);
       types.add(spec.type);
       await expect(page.locator(tid('exercise'))).toHaveClass(/is-correct/);
-      await page.waitForSelector(tid('exercise'), { state: 'detached' });
+      await game.overlayGone();
     }
     await expect(page.locator(tid('mining-summary'))).toBeVisible();
     await expect(page.locator(tid('mining-score'))).toContainText('5');

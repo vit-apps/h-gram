@@ -157,11 +157,22 @@ export class Game {
     return this.page.evaluate(() => (window as any).__hgram.currentExercise());
   }
 
-  /** Wait for an exercise overlay and return its spec. */
+  private overlay: import('@playwright/test').ElementHandle | null = null;
+
+  /** Wait for a (new, not fading out) exercise overlay and return its spec. */
   async waitExercise(timeout = 15_000): Promise<any> {
-    await this.page.waitForSelector(tid('exercise'), { timeout });
+    const sel = `${tid('exercise')}:not(.ex-out)`;
+    this.overlay = await this.page.waitForSelector(sel, { timeout });
     await this.page.waitForFunction(() => (window as any).__hgram.currentExercise() !== null, null, { timeout });
     return this.currentExercise();
+  }
+
+  /** Wait until the overlay returned by the last waitExercise() has left the DOM (the next one may already be up). */
+  async overlayGone(timeout = 10_000): Promise<void> {
+    const h = this.overlay;
+    if (!h) return;
+    await this.page.waitForFunction((el) => !el.isConnected, h, { timeout });
+    this.overlay = null;
   }
 
   /** Answer the visible exercise through the hook (same code path as a real submit). */
@@ -174,7 +185,7 @@ export class Game {
     if (!correct) {
       await this.page.locator(tid('exercise-continue')).click();
     }
-    await this.page.waitForSelector(tid('exercise'), { state: 'detached', timeout: 10_000 });
+    await this.overlayGone();
   }
 
   /** Answer + dismiss. Returns the spec that was answered. */

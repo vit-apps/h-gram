@@ -111,6 +111,20 @@ export async function boot(): Promise<AppCtx> {
     store.update((s) => { s.world = world.save(); });
     void store.flush();
   };
+  // Every world edit is folded into the debounced save, so a block placed and
+  // then a plain reload/kill never loses it (Review Focus #4).
+  let worldSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleWorldSave = () => {
+    if (worldSaveTimer) clearTimeout(worldSaveTimer);
+    worldSaveTimer = setTimeout(() => {
+      worldSaveTimer = null;
+      store.update((s) => { s.world = world.save(); });
+    }, 150);
+  };
+  const origSetBlock = world.setBlock.bind(world);
+  world.setBlock = (x, y, z, id) => { origSetBlock(x, y, z, id); scheduleWorldSave(); };
+  const origExpand = world.expandForBiome.bind(world);
+  world.expandForBiome = (biome) => { origExpand(biome); scheduleWorldSave(); };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushAll();
   });
@@ -135,7 +149,8 @@ export async function boot(): Promise<AppCtx> {
   if (channel !== 'dev') registerSw(channel);
 
   document.getElementById('boot')?.remove();
-  const first: ScreenId = store.get().profile.onboarded ? 'world' : 'onboarding';
+  // Returning players get the splash (logo + "play" tap, which also unlocks audio).
+  const first: ScreenId = store.get().profile.onboarded ? 'splash' : 'onboarding';
   await router.go(first);
   return ctx;
 }

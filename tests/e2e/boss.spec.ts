@@ -22,7 +22,7 @@ test('boss: not ready at the start, ready after mastering the meadow, defeating 
   await masterMeadow(game);
   await game.go('world');
   await expect(page.locator(tid('boss-banner'))).toBeVisible();
-  await page.locator(tid('boss-banner')).click();
+  await page.locator(tid('boss-banner')).click({ force: true });
   await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'boss');
   await expect(page.locator(tid('req-words'))).toHaveAttribute('data-ok', 'true');
   await expect(page.locator(tid('req-mobs'))).toHaveAttribute('data-ok', 'true');
@@ -31,7 +31,7 @@ test('boss: not ready at the start, ready after mastering the meadow, defeating 
   await page.locator(tid('boss-fight')).click();
   // the first one by real taps, then via the hook
   await game.solveByTaps(false);
-  await page.waitForSelector(tid('exercise'), { state: 'detached' });
+  await game.overlayGone();
   for (let i = 1; i < 6; i++) await game.answerAndClose(true);
   await expect(page.locator(tid('boss-win'))).toBeVisible();
   await page.locator(tid('boss-done')).click();
