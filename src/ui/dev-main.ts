@@ -104,6 +104,10 @@ const worldStub = new Proxy({}, {
   get: (_t, key) => {
     if (key === 'canvas') return () => document.createElement('canvas');
     if (key === 'defeatMob' || key === 'orbitClip') return () => new Promise((r) => setTimeout(r, 400));
+    if (key === 'walkTo') return () => new Promise((r) => setTimeout(() => r('arrived'), 300));
+    if (key === 'avatarPos') return () => ({ x: 1.5, y: 1, z: 1.5 });
+    if (key === 'oreCandidates') return () => [];
+    if (key === 'getBlock' || key === 'project') return () => null;
     return noop;
   },
 }) as unknown as WorldView;

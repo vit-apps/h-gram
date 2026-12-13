@@ -1,5 +1,6 @@
 import type { BiomeId, EventsState, SaveState, WorldSave } from './types';
 import { MAX_HEARTS } from './types';
+import type { ExploreState } from './explore';
 
 /** All biome ids in play order (type-level list; biome data itself lives in src/content). */
 export const ALL_BIOME_IDS: readonly BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
@@ -8,7 +9,7 @@ export const ALL_BIOME_IDS: readonly BiomeId[] = ['meadow', 'forest', 'desert', 
 export const STARTER_INVENTORY: SaveState['inventory'] = { dirt: 8, grass: 6, wood: 3, flower: 2 };
 
 export function createInitialState(now: number, world: WorldSave): SaveState {
-  const initial: Omit<SaveState, 'events'> & { events: EventsState } = {
+  const initial: Omit<SaveState, 'events' | 'explore'> & { events: EventsState; explore: ExploreState } = {
     version: 1,
     createdAt: now,
     profile: { name: '', skin: 'classic', onboarded: false },
@@ -26,8 +27,13 @@ export function createInitialState(now: number, world: WorldSave): SaveState {
     parentLists: [],
     // special events (core/events.ts, ADR-0042)
     events: { lastDailyDay: null, pending: [], done: {} },
+    // walking, drops, ore spots, tutorial (core/explore.ts, ADR-0043); same as defaultExploreState()
+    explore: {
+      drops: [], ores: [], nextId: 1, oreDay: null, oreSpawnsToday: 0, miningRoundsDone: 0,
+      tutorial: { walk: false, ring: false, skipped: false },
+    },
   };
-  // a variable (not a fresh literal) so this compiles before and after SaveState.events lands in types.ts
+  // a variable (not a fresh literal) so this compiles before and after SaveState.explore lands in types.ts
   const out: SaveState = initial;
   return out;
 }

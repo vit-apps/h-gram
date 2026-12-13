@@ -5,7 +5,7 @@
  * The world here is an empty (all-air) grid: the app regenerates the island
  * when it sees that no block is set.
  */
-import type { EventKind, SaveState, Settings, WorldSave } from '../core/types';
+import type { EventKind, ExploreState, SaveState, Settings, WorldSave } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 
 export const WORLD_SIZE: [number, number, number] = [32, 16, 32];
@@ -22,6 +22,26 @@ export const MAX_PENDING_EVENTS = 2;
 
 export function defaultEvents(): SaveState['events'] {
   return { lastDailyDay: null, pending: [], done: {} };
+}
+
+/** The four ore blocks an ore spot can be (matches core OreSpot['block']). */
+export const ORE_BLOCKS = ['coal-ore', 'iron-ore', 'gold-ore', 'diamond-ore'] as const;
+/** At most this many ground drops are persisted (matches core PICKUP.maxGroundDrops). */
+export const MAX_GROUND_DROPS = 24;
+/** At most this many ore spots exist at once (matches the largest core ORE.capByUnlocked). */
+export const MAX_ORES = 3;
+
+/** Walking, drops and ore spots. An old save gets this, so it sees the tutorial once. */
+export function defaultExplore(): ExploreState {
+  return {
+    drops: [],
+    ores: [],
+    nextId: 1,
+    oreDay: null,
+    oreSpawnsToday: 0,
+    miningRoundsDone: 0,
+    tutorial: { walk: false, ring: false, skipped: false },
+  };
 }
 
 export function emptyWorld(): WorldSave {
@@ -55,5 +75,6 @@ export function defaultSaveState(now: number = Date.now()): SaveState {
     settings: defaultSettings(),
     parentLists: [],
     events: defaultEvents(),
+    explore: defaultExplore(),
   };
 }

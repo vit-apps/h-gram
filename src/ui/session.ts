@@ -12,4 +12,6 @@ export const session = {
   bossFight: null as { hits: number; max: number } | null,
   /** After a craft: the world shows the "place it" hint until this time (or until a block is placed). */
   placeHintUntil: 0,
+  /** When the last night fight closed (null: none yet). Creatures wait NIGHT_APPROACH.cooldownMs after it. */
+  lastFightEndAt: null as number | null,
 };

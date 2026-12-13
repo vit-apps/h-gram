@@ -1,6 +1,8 @@
 /** Mining round: about 5 exercises, each correct answer drops material (plan: Game rules). */
 import { applyDrops, perfectRoundBonus, rollDrop, XP } from '../../core/economy';
 import type { Drop } from '../../core/economy';
+import { countMiningRound, exploreOf, finishOreRound, ORE, oreRoundLoot } from '../../core/explore';
+import type { OreSpot } from '../../core/explore';
 import { mustRest } from '../../core/hearts';
 import { isPerfectRound } from '../../core/progression';
 import { planRound } from '../../core/round-plan';
@@ -14,7 +16,7 @@ import { dropRow } from '../components/drops';
 import { showDialog } from '../components/dialog';
 import { burstFrom, burstParticles, floatWord, PARTICLE_PALETTES } from '../components/feedback';
 import { h, prefersReducedMotion, pulse, sleep } from '../dom';
-import { awardAchievements, beginRound, currentBossKind, gainXp, offerDailyEventNow, playItem } from '../flow';
+import { awardAchievements, beginRound, currentBossKind, gainXp, offerDailyEventNow, playItem, spawnOreNow, syncExploreWorld } from '../flow';
 import { blockForDrop, mergeDrops } from '../format';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
@@ -48,16 +50,27 @@ async function runRound(env: ScreenEnv): Promise<void> {
     void ctx.router.go('recovery');
     return;
   }
+  // a glowing ore (ADR-0043): the same round, but 3 words and the loot lies on the island afterwards
+  const oreId = env.params.ore !== undefined ? Number(env.params.ore) : null;
+  const ore: OreSpot | null = oreId === null ? null : exploreOf(ctx.store.get()).ores.find((o) => o.id === oreId) ?? null;
+  if (oreId !== null && !ore) {
+    void ctx.router.go('world');
+    return;
+  }
   beginRound();
   const state = ctx.store.get();
   const content = ctx.content.all();
   // varied exercise types for the round (no run of 4-5 identical exercises)
-  const plan = planRound(state, content, buildRound(state, content, ctx.rng, ctx.now()), ctx.rng)
+  const ids = buildRound(state, content, ctx.rng, ctx.now(), ore ? { size: ORE.roundSize } : {});
+  const plan = planRound(state, content, ids, ctx.rng)
     .map((step) => ({ item: ctx.content.get(step.itemId), type: step.type }))
     .filter((p): p is { item: ContentItem; type: ExerciseType } => !!p.item);
 
   const stage = h('div', { class: 'mining-stage' });
   const tracker = h('div', { class: 'mining-tracker' });
+  const title = ore ? h('div', { class: 'ore-title pixel', testid: 'ore-title' }, G.ore.roundTitle) : null;
+  /** The tracker always shows the ore title (if any) above the pips and the combo chip. */
+  const track = (...rest: (HTMLElement | null)[]): void => { tracker.replaceChildren(...[title, ...rest].filter((n): n is HTMLElement => !!n)); };
   el.append(tracker, stage);
 
   if (plan.length === 0) {
@@ -72,7 +85,7 @@ async function runRound(env: ScreenEnv): Promise<void> {
   let streak = 0;
   for (let i = 0; i < total; i += 1) {
     if (!env.alive()) return;
-    tracker.replaceChildren(pips(total, results, i));
+    track(pips(total, results, i));
     const { item, type } = plan[i]!;
     const r = await playItem(ctx, el, item, { context: 'mining', type, progress: { index: i, total } });
     if (!env.alive()) return;
@@ -80,8 +93,18 @@ async function runRound(env: ScreenEnv): Promise<void> {
     streak = r.outcome.correct ? streak + 1 : 0;
     const pipsEl = pips(total, results, i + 1);
     const combo = streak >= COMBO_FROM ? comboChip(streak) : null;
-    tracker.replaceChildren(pipsEl, ...(combo ? [combo] : []));
-    if (r.outcome.correct) {
+    track(pipsEl, combo);
+    if (r.outcome.correct && ore) {
+      // the glowing rock cracks; the loot comes all at once at the end and lies on the island
+      const block = crackingBlock(ctx, ore.block);
+      stage.replaceChildren(block.el);
+      await block.play(stage);
+      if (!env.alive()) return;
+      ctx.audio.sfx('pickup');
+      stage.replaceChildren();
+      if (combo) pulse(combo, 'combo-pop', 600);
+      awardAchievements(ctx);
+    } else if (r.outcome.correct) {
       const drops = rollDrop(item, r.progressBefore, ctx.store.get(), ctx.rng);
       ctx.store.update((s) => applyDrops(s, drops));
       allDrops.push(...drops);
@@ -107,7 +130,8 @@ async function runRound(env: ScreenEnv): Promise<void> {
       return;
     }
   }
-  await finishRound(env, results, allDrops);
+  if (ore) await finishOreRoundScreen(env, ore, results);
+  else await finishRound(env, results, allDrops);
 }
 
 /** Boss progress on the one scale used everywhere: learned words / words needed. */
@@ -189,7 +213,47 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[])
   if (!env.alive()) return;
   // the first full round of the day opens the daily event: a gift after the summary, never in the middle of a round
   offerDailyEventNow(ctx);
+  // a completed round may make a glowing rock appear on the island (ADR-0043); it is told after the summary
+  ctx.store.update((s) => { countMiningRound(s); });
+  spawnOreNow(ctx, 'round');
   void ctx.router.go(choice === 'again' ? 'mining' : 'world');
+}
+
+/** End of a glowing-ore round: the loot spills as ground drops at the ore; with 0 right the ore waits. */
+async function finishOreRoundScreen(env: ScreenEnv, ore: OreSpot, results: boolean[]): Promise<void> {
+  const { ctx, el } = env;
+  const correct = results.filter(Boolean).length;
+  const loot = oreRoundLoot(ore, correct, ctx.store.get(), ctx.rng);
+  ctx.store.update((s) => { finishOreRound(s, ore.id, correct, loot, (x, y, z) => ctx.world.getBlock(x, y, z)); });
+  if (correct >= 1) {
+    // the rock is mined out: the block leaves the island, a puff of dust, the loot pops where it stood
+    ctx.world.setBlock(ore.x, ore.y, ore.z, null);
+    ctx.world.burst(ore.x, ore.y, ore.z, ore.block);
+  }
+  syncExploreWorld(ctx);
+  const perfect = isPerfectRound(results) && results.length >= ORE.roundSize;
+  awardAchievements(ctx);
+  if (perfect) ctx.audio.sfx('victory');
+  if (!env.alive()) return;
+  const merged = mergeDrops(loot);
+  const body = h('div', { class: 'summary' },
+    h('div', { class: 'summary-score', testid: 'mining-score' }, G.mining.correctCount(correct, results.length)),
+    merged.length > 0 ? h('div', null, h('div', { class: 'feedback-label' }, G.mining.drops), dropRow(merged)) : null,
+    h('p', { testid: 'ore-result' }, correct >= 1 ? G.ore.lootOnGround : G.ore.stillHere),
+    h('div', { class: 'chip' }, G.mining.xp(correct * XP.correct)),
+  );
+  const choice = await showDialog(el, {
+    title: perfect ? G.mining.perfectTitle : G.mining.summaryTitle,
+    body,
+    cls: perfect ? 'dialog-gold' : undefined,
+    testid: 'mining-summary',
+    buttons: [
+      ...(correct === 0 ? [{ id: 'again', label: G.mining.again, variant: 'green' as const, testid: 'mining-again' }] : []),
+      { id: 'done', label: G.common.toWorld, variant: 'stone' as const, testid: 'mining-done' },
+    ],
+  });
+  if (!env.alive()) return;
+  void ctx.router.go(choice === 'again' ? 'mining' : 'world', choice === 'again' ? { ore: String(ore.id) } : undefined);
 }
 
 export const miningScreen = defineScreen({

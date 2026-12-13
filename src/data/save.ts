@@ -13,11 +13,12 @@
  *    never overwrite `main` after either rejection.
  */
 import type {
-  BiomeId, DailyStat, EventKind, EventOffer, ItemProgress, ParentList, SaveState, Settings, SkinId, WorldSave,
+  BiomeId, DailyStat, EventKind, EventOffer, ExploreState, GroundDrop, InventoryId, ItemProgress, OreSpot, ParentList, SaveState, Settings, SkinId, WorldSave,
 } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 import {
-  BIOME_IDS, EVENT_KINDS, EVENT_SOURCES, MAX_PENDING_EVENTS, SKIN_IDS, defaultEvents, defaultSaveState, defaultSettings, emptyWorld,
+  BIOME_IDS, EVENT_KINDS, EVENT_SOURCES, MAX_GROUND_DROPS, MAX_ORES, MAX_PENDING_EVENTS, ORE_BLOCKS, SKIN_IDS,
+  defaultEvents, defaultExplore, defaultSaveState, defaultSettings, emptyWorld,
 } from './defaults';
 import { SaveCorruptError, SaveReadError } from './errors';
 import { MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
@@ -40,6 +41,11 @@ const isBiome = (v: unknown): v is BiomeId => (BIOME_IDS as readonly unknown[]).
 const isSkin = (v: unknown): v is SkinId => (SKIN_IDS as readonly unknown[]).includes(v);
 const isEventKind = (v: unknown): v is EventKind => (EVENT_KINDS as readonly unknown[]).includes(v);
 const isEventSource = (v: unknown): v is EventOffer['source'] => (EVENT_SOURCES as readonly unknown[]).includes(v);
+const isOreBlock = (v: unknown): v is OreSpot['block'] => (ORE_BLOCKS as readonly unknown[]).includes(v);
+/** Cell coordinates: the largest world dimension is 512 (see isWorld). */
+const isCoord = (v: unknown): v is number => isInt(v, 0, 511);
+const isCount = (v: unknown): v is number => isInt(v, 1, Number.MAX_SAFE_INTEGER);
+const isId = (v: unknown): v is number => isInt(v, 0, Number.MAX_SAFE_INTEGER);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /** Decoded byte length of a padded base64 string, or -1 if it is not valid base64. */
@@ -113,6 +119,31 @@ function isEvents(v: unknown): v is SaveState['events'] {
     && isObj(v.done) && Object.entries(v.done).every(([k, n]) => isEventKind(k) && isInt(n, 0, Number.MAX_SAFE_INTEGER));
 }
 
+function isDrop(v: unknown): v is GroundDrop {
+  return isObj(v) && isId(v.id) && isStr(v.item) && v.item !== '' && isCount(v.count)
+    && isCoord(v.x) && isCoord(v.y) && isCoord(v.z);
+}
+
+function isOre(v: unknown): v is OreSpot {
+  return isObj(v) && isId(v.id) && isOreBlock(v.block) && isStr(v.day) && isCoord(v.x) && isCoord(v.y) && isCoord(v.z);
+}
+
+const idsUnique = (xs: readonly { id: number }[]) => new Set(xs.map((x) => x.id)).size === xs.length;
+
+function isExplore(v: unknown): v is ExploreState {
+  if (!isObj(v)) return false;
+  if (!Array.isArray(v.drops) || v.drops.length > MAX_GROUND_DROPS || !v.drops.every(isDrop)) return false;
+  if (!Array.isArray(v.ores) || v.ores.length > MAX_ORES || !v.ores.every(isOre)) return false;
+  if (!idsUnique(v.drops) || !idsUnique(v.ores)) return false;
+  if (!isInt(v.nextId, 1, Number.MAX_SAFE_INTEGER)) return false;
+  // a fresh id must never collide with an existing one
+  if ([...v.drops, ...v.ores].some((x) => x.id >= (v.nextId as number))) return false;
+  if (!(v.oreDay === null || isStr(v.oreDay))) return false;
+  if (!isInt(v.oreSpawnsToday, 0, Number.MAX_SAFE_INTEGER) || !isInt(v.miningRoundsDone, 0, Number.MAX_SAFE_INTEGER)) return false;
+  const t = v.tutorial;
+  return isObj(t) && isBool(t.walk) && isBool(t.ring) && isBool(t.skipped);
+}
+
 /** Strict shape check of a SaveState. */
 export function validateState(x: unknown): x is SaveState {
   if (!isObj(x)) return false;
@@ -144,6 +175,7 @@ export function validateState(x: unknown): x is SaveState {
 
   if (!isSettings(x.settings)) return false;
   if (!isEvents(x.events)) return false;
+  if (!isExplore(x.explore)) return false;
   return Array.isArray(x.parentLists) && x.parentLists.every(isParentList);
 }
 
@@ -151,7 +183,7 @@ export function validateState(x: unknown): x is SaveState {
 
 const KNOWN_KEYS = [
   'createdAt', 'profile', 'hearts', 'xp', 'inventory', 'world', 'progress', 'biomes', 'night',
-  'achievements', 'skins', 'stats', 'settings', 'parentLists', 'events',
+  'achievements', 'skins', 'stats', 'settings', 'parentLists', 'events', 'explore',
 ];
 
 function fixProgress(v: unknown): ItemProgress | null {
@@ -223,6 +255,51 @@ function fixEvents(v: unknown): SaveState['events'] {
 }
 
 /**
+ * Repair the explore section field by field; a bad entry is dropped, never fatal.
+ * Drops beyond the cap (the newest are kept) are returned in `overflow` so the
+ * caller can add them to the inventory: nothing the child earned is lost.
+ */
+function fixExplore(v: unknown): { explore: ExploreState; overflow: GroundDrop[] } {
+  const out = defaultExplore();
+  if (!isObj(v)) return { explore: out, overflow: [] };
+
+  const seen = new Set<number>();
+  const drops: GroundDrop[] = [];
+  if (Array.isArray(v.drops)) {
+    for (const d of v.drops) {
+      if (!isDrop(d) || seen.has(d.id)) continue;
+      seen.add(d.id);
+      drops.push({ id: d.id, item: d.item as InventoryId, count: d.count, x: d.x, y: d.y, z: d.z });
+    }
+  }
+  const overflow = drops.splice(0, Math.max(0, drops.length - MAX_GROUND_DROPS));
+  out.drops = drops;
+
+  if (Array.isArray(v.ores)) {
+    for (const o of v.ores) {
+      if (out.ores.length >= MAX_ORES) break;
+      if (!isOre(o) || seen.has(o.id)) continue;
+      seen.add(o.id);
+      out.ores.push({ id: o.id, block: o.block, x: o.x, y: o.y, z: o.z, day: o.day });
+    }
+  }
+
+  // ids of overflowed drops are gone, but the counter must still stay above everything ever seen
+  const maxId = Math.max(0, ...seen, ...overflow.map((d) => d.id));
+  out.nextId = Math.max(isInt(v.nextId, 1, Number.MAX_SAFE_INTEGER) ? v.nextId : 1, maxId + 1);
+  out.oreDay = isStr(v.oreDay) ? v.oreDay : null;
+  out.oreSpawnsToday = isInt(v.oreSpawnsToday, 0, Number.MAX_SAFE_INTEGER) ? v.oreSpawnsToday : 0;
+  out.miningRoundsDone = isInt(v.miningRoundsDone, 0, Number.MAX_SAFE_INTEGER) ? v.miningRoundsDone : 0;
+  const t = isObj(v.tutorial) ? v.tutorial : {};
+  out.tutorial = {
+    walk: isBool(t.walk) ? t.walk : false,
+    ring: isBool(t.ring) ? t.ring : false,
+    skipped: isBool(t.skipped) ? t.skipped : false,
+  };
+  return { explore: out, overflow };
+}
+
+/**
  * Turn any stored record into a valid SaveState, filling gaps with defaults.
  * Throws SaveCorruptError only if `raw` is not recognisably a save.
  */
@@ -255,6 +332,10 @@ export function migrate(raw: unknown): SaveState {
   const st = isObj(raw.stats) ? raw.stats : {};
   const skins = Array.isArray(raw.skins) ? raw.skins.filter(isSkin) : [];
 
+  const inventory = fixNumRecord(raw.inventory) as SaveState['inventory'];
+  const { explore, overflow } = fixExplore(raw.explore);
+  for (const d of overflow) inventory[d.item] = (inventory[d.item] ?? 0) + d.count;
+
   const state: SaveState = {
     version: 1,
     createdAt: isNum(raw.createdAt) ? raw.createdAt : def.createdAt,
@@ -265,7 +346,7 @@ export function migrate(raw: unknown): SaveState {
     },
     hearts: isNum(raw.hearts) ? clamp(Math.round(raw.hearts), 0, MAX_HEARTS) : MAX_HEARTS,
     xp: isNonNeg(raw.xp) ? raw.xp : 0,
-    inventory: fixNumRecord(raw.inventory) as SaveState['inventory'],
+    inventory,
     world: isWorld(raw.world) ? raw.world : emptyWorld(),
     progress,
     biomes: {
@@ -294,6 +375,7 @@ export function migrate(raw: unknown): SaveState {
       ? raw.parentLists.map(fixList).filter((l): l is ParentList => l !== null)
       : [],
     events: fixEvents(raw.events),
+    explore,
   };
 
   if (!validateState(state)) throw new SaveCorruptError('save could not be repaired');
@@ -336,10 +418,14 @@ export async function loadState(db: IDBDatabase): Promise<SaveState | null> {
   if (record === undefined) return null;
   if (validateState(record)) return record;
 
-  // Additive upgrade: a healthy save from before special events only lacks `events`.
-  // Fill the default without raising a corruption alarm (no safety copy needed).
-  if (isObj(record) && record.events === undefined) {
-    const upgraded = { ...record, events: defaultEvents() };
+  // Additive upgrade: a healthy save from before special events / walking only lacks `events`
+  // and/or `explore`. Fill the defaults without raising a corruption alarm (no safety copy needed).
+  if (isObj(record) && (record.events === undefined || record.explore === undefined)) {
+    const upgraded = {
+      ...record,
+      ...(record.events === undefined ? { events: defaultEvents() } : {}),
+      ...(record.explore === undefined ? { explore: defaultExplore() } : {}),
+    };
     if (validateState(upgraded)) return upgraded;
   }
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { freshDb, rawGet, rawKeys, rawPut } from './helpers';
 import { loadState, saveState, migrate, validateState, hasSavedState } from '../../../src/data/save';
-import { defaultSaveState } from '../../../src/data/defaults';
+import { defaultSaveState, defaultExplore } from '../../../src/data/defaults';
 import { SaveCorruptError, SaveReadError } from '../../../src/data/errors';
 import type { SaveState } from '../../../src/core/types';
 
@@ -446,6 +446,293 @@ describe('events: save / load', () => {
     await rawPut(db, 'state', 'main', s);
     const loaded = await loadState(db);
     expect(loaded!.events.pending).toEqual([offer({ seed: 8 })]);
+    expect(loaded!.progress['w-shulchan']).toBeDefined();
+    expect((await rawKeys(db, 'state')).map(String).some((k) => k.startsWith('corrupt-'))).toBe(true);
+  });
+});
+
+// ───────────────────────── explore: drops, ore spots, tutorial (additive, version stays 1) ─────────────────────────
+
+const EMPTY_EXPLORE = {
+  drops: [], ores: [], nextId: 1, oreDay: null, oreSpawnsToday: 0, miningRoundsDone: 0,
+  tutorial: { walk: false, ring: false, skipped: false },
+};
+const drop = (over: Record<string, unknown> = {}) => ({ id: 1, item: 'dirt', count: 1, x: 5, y: 3, z: 7, ...over });
+const ore = (over: Record<string, unknown> = {}) => ({ id: 2, block: 'iron-ore', x: 8, y: 3, z: 9, day: '2026-12-13', ...over });
+const richExplore = () => ({
+  drops: [drop(), drop({ id: 3, item: 'stone', count: 2, x: 6 })],
+  ores: [ore()],
+  nextId: 4, oreDay: '2026-12-13', oreSpawnsToday: 1, miningRoundsDone: 5,
+  tutorial: { walk: true, ring: false, skipped: false },
+});
+
+describe('explore: validateState', () => {
+  it('the default state carries the empty explore section', () => {
+    expect(defaultSaveState(NOW).explore).toEqual(EMPTY_EXPLORE);
+    expect(defaultExplore()).toEqual(EMPTY_EXPLORE);
+  });
+
+  it('defaultExplore returns a fresh object every time', () => {
+    const a = defaultExplore();
+    a.drops.push(drop() as any);
+    a.tutorial.walk = true;
+    expect(defaultExplore()).toEqual(EMPTY_EXPLORE);
+  });
+
+  it('accepts valid explore data', () => {
+    const s: any = goodState();
+    s.explore = richExplore();
+    expect(validateState(s)).toBe(true);
+  });
+
+  it('accepts all four ore blocks and up to 24 drops', () => {
+    const s: any = goodState();
+    s.explore = {
+      ...richExplore(),
+      drops: Array.from({ length: 24 }, (_, i) => drop({ id: i + 1 })),
+      ores: ['coal-ore', 'iron-ore', 'gold-ore'].map((block, i) => ore({ id: 30 + i, block })),
+      nextId: 40,
+    };
+    expect(validateState(s)).toBe(true);
+    s.explore.ores = [ore({ id: 30, block: 'diamond-ore' })];
+    expect(validateState(s)).toBe(true);
+  });
+
+  it.each<[string, (e: any) => void]>([
+    ['explore not an object', (e) => { e.__root = 5; }],
+    ['drops not an array', (e) => { e.drops = {}; }],
+    ['drop with a fractional x', (e) => { e.drops[0].x = 1.5; }],
+    ['drop with count 0', (e) => { e.drops[0].count = 0; }],
+    ['drop with a fractional count', (e) => { e.drops[0].count = 1.5; }],
+    ['drop with a numeric item', (e) => { e.drops[0].item = 3; }],
+    ['drop with an empty item', (e) => { e.drops[0].item = ''; }],
+    ['drop with a NaN id', (e) => { e.drops[0].id = NaN; }],
+    ['drop with a missing z', (e) => { delete e.drops[0].z; }],
+    ['duplicate drop ids', (e) => { e.drops[1].id = e.drops[0].id; }],
+    ['more than 24 drops', (e) => { e.drops = Array.from({ length: 25 }, (_, i) => drop({ id: i + 1 })); e.nextId = 99; }],
+    ['unknown ore block', (e) => { e.ores[0].block = 'emerald-ore'; }],
+    ['non-ore block', (e) => { e.ores[0].block = 'dirt'; }],
+    ['ore without a day', (e) => { delete e.ores[0].day; }],
+    ['ore with a fractional y', (e) => { e.ores[0].y = 2.2; }],
+    ['more than 3 ores', (e) => { e.ores = [2, 5, 6, 7].map((id) => ore({ id })); e.nextId = 20; }],
+    ['nextId 0', (e) => { e.nextId = 0; }],
+    ['nextId not above the largest id', (e) => { e.nextId = 3; }],
+    ['nextId a string', (e) => { e.nextId = '4'; }],
+    ['oreDay a number', (e) => { e.oreDay = 20261213; }],
+    ['oreSpawnsToday negative', (e) => { e.oreSpawnsToday = -1; }],
+    ['miningRoundsDone fractional', (e) => { e.miningRoundsDone = 1.5; }],
+    ['tutorial missing', (e) => { delete e.tutorial; }],
+    ['tutorial.walk not a boolean', (e) => { e.tutorial.walk = 'yes'; }],
+    ['tutorial.skipped missing', (e) => { delete e.tutorial.skipped; }],
+  ])('rejects: %s', (n, mut) => {
+    const s: any = structuredClone(goodState());
+    s.explore = richExplore();
+    if (n === 'explore not an object') s.explore = 5;
+    else mut(s.explore);
+    expect(validateState(s)).toBe(false);
+  });
+
+  it('rejects a save with no explore section', () => {
+    const s: any = structuredClone(goodState());
+    delete s.explore;
+    expect(validateState(s)).toBe(false);
+  });
+});
+
+describe('explore: migrate', () => {
+  it('a pre-explore save migrates with the explore default and validates', () => {
+    const s: any = structuredClone(goodState());
+    delete s.explore;
+    const m = migrate(s);
+    expect(m.explore).toEqual(EMPTY_EXPLORE);
+    expect(m.explore.tutorial).toEqual({ walk: false, ring: false, skipped: false });
+    expect(m.version).toBe(1);
+    expect(m.profile.name).toBe('דנה');
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('an old save with events but no explore keeps its events', () => {
+    const s: any = structuredClone(goodState());
+    delete s.explore;
+    s.events = { lastDailyDay: '2026-12-12', pending: [offer({ source: 'boss' })], done: { 'letter-chest': 2 } };
+    const m = migrate(s);
+    expect(m.events).toEqual(s.events);
+    expect(m.explore).toEqual(EMPTY_EXPLORE);
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('keeps valid explore data untouched', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = richExplore();
+    expect(migrate(s).explore).toEqual(s.explore);
+  });
+
+  it('repairs a non-object explore section without wiping the save', () => {
+    for (const bad of [null, 'x', 7, [], true]) {
+      const s: any = structuredClone(goodState());
+      s.explore = bad;
+      const m = migrate(s);
+      expect(m.explore).toEqual(EMPTY_EXPLORE);
+      expect(m.xp).toBe(42);
+    }
+  });
+
+  it('a corrupt drops entry is dropped while the rest is kept', () => {
+    const s: any = structuredClone(goodState());
+    const good = drop({ id: 3, item: 'stone', count: 2 });
+    s.explore = {
+      ...richExplore(),
+      drops: [
+        drop({ id: 1, x: 1.5 }), drop({ id: 4, count: 0 }), drop({ id: 5, item: 9 }), drop({ id: 6, z: 'a' }),
+        null, 'x', 7, good,
+      ],
+      nextId: 7,
+    };
+    const m = migrate(s);
+    expect(m.explore.drops).toEqual([good]);
+    expect(m.explore.ores).toEqual([ore()]);
+    expect(m.explore.miningRoundsDone).toBe(5);
+    expect(m.profile.name).toBe('דנה');
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('drops entries with a duplicate id (keeps the first)', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = { ...richExplore(), drops: [drop({ id: 1, item: 'dirt' }), drop({ id: 1, item: 'stone' })] };
+    const m = migrate(s);
+    expect(m.explore.drops).toHaveLength(1);
+    expect(m.explore.drops[0]!.item).toBe('dirt');
+  });
+
+  it('an unknown ore block is removed', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = { ...richExplore(), ores: [ore({ id: 2, block: 'emerald-ore' }), ore({ id: 5, block: 'gold-ore' }), ore({ id: 6, block: 'dirt' })], nextId: 9 };
+    const m = migrate(s);
+    expect(m.explore.ores).toEqual([ore({ id: 5, block: 'gold-ore' })]);
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('removes ores with a bad position or day', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = { ...richExplore(), ores: [ore({ id: 2, x: 'a' }), ore({ id: 5, day: 3 }), ore({ id: 6, y: 1.5 }), ore({ id: 7 })], nextId: 9 };
+    expect(migrate(s).explore.ores).toEqual([ore({ id: 7 })]);
+  });
+
+  it('keeps at most 3 ores', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = { ...richExplore(), ores: [2, 5, 6, 7, 8].map((id) => ore({ id })), nextId: 20 };
+    expect(migrate(s).explore.ores.map((o) => o.id)).toEqual([2, 5, 6]);
+  });
+
+  it('raises nextId above every used id (no id reuse after a repair)', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = { ...richExplore(), nextId: 1 };
+    const m = migrate(s);
+    expect(m.explore.nextId).toBeGreaterThan(3);
+    expect(validateState(m)).toBe(true);
+    s.explore = { ...richExplore(), nextId: 'x' };
+    expect(migrate(s).explore.nextId).toBeGreaterThan(3);
+  });
+
+  it('merges drops beyond the 24-drop cap into the inventory instead of losing them', () => {
+    const s: any = structuredClone(goodState());
+    s.inventory = { dirt: 1 };
+    s.explore = {
+      ...richExplore(),
+      drops: Array.from({ length: 27 }, (_, i) => drop({ id: i + 1, item: 'dirt', count: 2 })),
+      ores: [],
+      nextId: 40,
+    };
+    const m = migrate(s);
+    expect(m.explore.drops).toHaveLength(24);
+    expect(m.explore.drops.map((d) => d.id)).toEqual(Array.from({ length: 24 }, (_, i) => i + 4)); // newest kept
+    expect(m.inventory.dirt).toBe(1 + 3 * 2);
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('repairs the scalar fields one by one', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = {
+      drops: [drop()], ores: [ore()], nextId: 9,
+      oreDay: 5, oreSpawnsToday: -2, miningRoundsDone: 'x',
+      tutorial: { walk: true, ring: 'no' },
+    };
+    const m = migrate(s);
+    expect(m.explore.drops).toEqual([drop()]);
+    expect(m.explore.ores).toEqual([ore()]);
+    expect(m.explore.nextId).toBe(9);
+    expect(m.explore.oreDay).toBeNull();
+    expect(m.explore.oreSpawnsToday).toBe(0);
+    expect(m.explore.miningRoundsDone).toBe(0);
+    expect(m.explore.tutorial).toEqual({ walk: true, ring: false, skipped: false });
+    expect(validateState(m)).toBe(true);
+  });
+
+  it('does not alias the input', () => {
+    const s: any = structuredClone(goodState());
+    s.explore = richExplore();
+    const m = migrate(s);
+    m.explore.drops.push(drop({ id: 99 }) as any);
+    m.explore.tutorial.walk = false;
+    expect(s.explore.drops).toHaveLength(2);
+    expect(s.explore.tutorial.walk).toBe(true);
+  });
+});
+
+describe('explore: save / load', () => {
+  it('the round-trip saveState/loadState keeps drops and ores', async () => {
+    const db = await freshDb();
+    const s: any = goodState();
+    s.explore = richExplore();
+    await saveState(db, s);
+    expect(await loadState(db)).toEqual(s);
+  });
+
+  it('an old save without explore loads, validates, gets the default, and is not reported as corrupt', async () => {
+    const db = await freshDb();
+    const old: any = goodState();
+    delete old.explore;
+    await rawPut(db, 'state', 'main', old);
+    const loaded = await loadState(db);
+    expect(validateState(loaded)).toBe(true);
+    expect(loaded!.explore).toEqual(EMPTY_EXPLORE);
+    expect(loaded!.profile.name).toBe('דנה');
+    expect((await rawKeys(db, 'state')).map(String).some((k) => k.startsWith('corrupt-'))).toBe(false);
+  });
+
+  it('an old save with events but no explore keeps its events and raises no corruption alarm', async () => {
+    const db = await freshDb();
+    const old: any = goodState();
+    delete old.explore;
+    old.events = { lastDailyDay: '2026-12-12', pending: [offer()], done: { crossword: 1 } };
+    await rawPut(db, 'state', 'main', old);
+    const loaded = await loadState(db);
+    expect(loaded!.events).toEqual(old.events);
+    expect(loaded!.explore).toEqual(EMPTY_EXPLORE);
+    expect((await rawKeys(db, 'state')).map(String).some((k) => k.startsWith('corrupt-'))).toBe(false);
+  });
+
+  it('a very old save without events and explore gets both defaults, no alarm', async () => {
+    const db = await freshDb();
+    const old: any = goodState();
+    delete old.explore;
+    delete old.events;
+    await rawPut(db, 'state', 'main', old);
+    const loaded = await loadState(db);
+    expect(validateState(loaded)).toBe(true);
+    expect(loaded!.events).toEqual({ lastDailyDay: null, pending: [], done: {} });
+    expect(loaded!.explore).toEqual(EMPTY_EXPLORE);
+    expect((await rawKeys(db, 'state')).map(String).some((k) => k.startsWith('corrupt-'))).toBe(false);
+  });
+
+  it('a save with a bad drop loads with the drop pruned, the rest intact, and a corrupt copy kept', async () => {
+    const db = await freshDb();
+    const s: any = goodState();
+    s.explore = { ...richExplore(), drops: [drop({ x: 0.5 }), drop({ id: 3, item: 'stone' })] };
+    await rawPut(db, 'state', 'main', s);
+    const loaded = await loadState(db);
+    expect(loaded!.explore.drops).toEqual([drop({ id: 3, item: 'stone' })]);
+    expect(loaded!.explore.ores).toEqual([ore()]);
     expect(loaded!.progress['w-shulchan']).toBeDefined();
     expect((await rawKeys(db, 'state')).map(String).some((k) => k.startsWith('corrupt-'))).toBe(true);
   });

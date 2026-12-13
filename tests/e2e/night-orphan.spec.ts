@@ -31,7 +31,8 @@ test('night orphan: deactivating the list of the only mob ends the night cleanly
   // the world isn't stuck: no night banner, the goal chip no longer says "fight the mobs"
   await game.go('world');
   await expect(page.locator(tid('night-banner'))).toHaveCount(0);
-  await expect(page.locator(tid('goal-chip'))).not.toHaveAttribute('data-goal', 'night');
+  // (the first-steps hint may hide the chip on a fresh save, so assert on the night goal not existing)
+  await expect(page.locator('[data-testid="goal-chip"][data-goal="night"]')).toHaveCount(0);
 
   // and it survives a reload
   await game.reopen();

@@ -3,7 +3,7 @@
  * See design/plans/2026-12-13-h-gram-build-plan.md §Interfaces.
  */
 import type {
-  Audio, BlockId, Channel, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec,
+  Audio, BlockId, GroundDrop, OreSpot, Channel, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec,
   Recipe, BiomeDef, Rng, SaveState, SkinId, Stt, Tts,
 } from '../core/types';
 
@@ -14,13 +14,20 @@ export type MobKind = 'slime' | 'skeleton' | 'spider' | 'zombie' | 'ghost' | 'go
 export type BossKind = 'sand-worm' | 'treant' | 'yeti' | 'stone-giant' | 'cave-dragon' | 'fire-king';
 
 export type WorldTap =
-  | { kind: 'place'; x: number; y: number; z: number }       // empty cell adjacent to tapped face
-  | { kind: 'break'; x: number; y: number; z: number; block: BlockId }  // long-press on a block
+  | { kind: 'block'; x: number; y: number; z: number; block: BlockId; place: { x: number; y: number; z: number } | null; inReach: boolean }
+  | { kind: 'drop'; dropId: number }
   | { kind: 'mob'; mobId: string }
   | { kind: 'villager' }
   | { kind: 'boss' }
   | { kind: 'event' }
   | { kind: 'ground'; x: number; z: number };
+
+export type WalkTarget =
+  | { x: number; z: number }
+  | { mobId: string }
+  | { actor: 'villager' | 'boss' | 'event' }
+  | { dropId: number };
+export type WalkResult = 'arrived' | 'nearest' | 'cancelled';
 
 export interface WorldView {
   /** Creates the canvas inside container and starts rendering. */
@@ -41,6 +48,20 @@ export interface WorldView {
   setBoss(kind: BossKind | null): void;
   setAvatarSkin(skin: SkinId): void;
   walkAvatarTo(x: number, z: number): void;
+  setReach(r: { radius: number; up: number; down: number }): void;
+  showReach(on: boolean): void;
+  walkTo(target: WalkTarget, stopWithin?: number): Promise<WalkResult>;
+  avatarPos(): { x: number; y: number; z: number };
+  onAvatarMove(cb: (p: { x: number; y: number; z: number }) => void): void;
+  project(x: number, y: number, z: number): { x: number; y: number } | null;
+  highlight(cell: { x: number; y: number; z: number } | null): void;
+  setDrops(drops: GroundDrop[]): void;
+  collectFx(dropId: number): void;
+  setOres(ores: OreSpot[]): void;
+  oreCandidates(): { x: number; y: number; z: number }[];
+  setMobApproach(opts: { speed: number; contactDist: number } | null): void;
+  onMobContact(cb: (mobId: string) => void): void;
+  setCameraFollow(on: boolean): void;
   /** Set/clear the special event marker on the island (null = hide). */
   setEventMarker(kind: 'map' | 'chest' | 'trader' | null): void;
   /** Particle burst at a block (break effect). */
@@ -53,7 +74,10 @@ export interface WorldView {
   setPaused(paused: boolean): void;
   dispose(): void;
   /** Test/debug only: counts and state without pixel inspection. */
-  debug(): { blocks: number; mobs: number; night: boolean; fps: number; avatar: { x: number; z: number } };
+  debug(): {
+    blocks: number; mobs: number; night: boolean; fps: number; avatar: { x: number; y: number; z: number };
+    walking: boolean; drops: number; ores: number; approaching: boolean; event?: unknown;
+  };
 }
 
 // ───────────── Content registry (src/content/) ─────────────

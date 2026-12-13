@@ -6,7 +6,7 @@
 import type { CraftId, InventoryId, MaterialId } from '../core/types';
 import type { BlockArt } from './types';
 import { BLOCK_ART } from './blocks';
-import { Grid, mix, newRaster, outline, patternToRaster, rasterToSvg, shade, type Raster } from './kit';
+import { Grid, blit, mix, newRaster, outline, patternToRaster, rasterToRects, rasterToSvg, shade, svgWrap, type Raster } from './kit';
 
 type Pal = Record<string, string>;
 
@@ -276,4 +276,123 @@ export function iconSvg(id: InventoryId | CraftId): string {
     cache.set(id, s);
   }
   return s;
+}
+
+/** The 16×16 hand-drawn sprite of a non-block item (undefined for blocks). Used by drop art. */
+export function itemRaster(id: string): Raster | undefined {
+  return (ITEMS as Record<string, (() => Raster) | undefined>)[id]?.();
+}
+
+// ───────────── explore UI: ring buttons, tap hint, disabled state ─────────────
+
+function cachedSvg(key: string, make: () => string): string {
+  let s = cache.get(key);
+  if (!s) {
+    s = make();
+    cache.set(key, s);
+  }
+  return s;
+}
+
+/** A 4-point star, 1px arms (3×3) or 2px arms (5×5). */
+function star(r: Raster, cx: number, cy: number, big: boolean, core = '#ffffff', tip = '#ffe98a'): void {
+  const put = (x: number, y: number, c: string): void => {
+    if (x >= 0 && y >= 0 && x < r.w && y < r.h) r.px[y * r.w + x] = c;
+  };
+  put(cx, cy, core);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) put(cx + dx, cy + dy, big ? core : tip);
+  if (big) for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) put(cx + dx, cy + dy, tip);
+}
+
+/**
+ * The ⛏ ring button icon: the pickaxe sprite on a 22×22 canvas. With `sparkling`
+ * (an ore spot) two gold stars twinkle around it.
+ */
+export function ringPickaxeSvg(sparkling: boolean): string {
+  return cachedSvg(`ring-pick:${sparkling}`, () => {
+    const r = newRaster(22, 22);
+    blit(r, outline(pickaxe()), 2, 3);
+    if (sparkling) {
+      star(r, 17, 4, true);
+      star(r, 4, 18, false);
+    }
+    return rasterToSvg(r);
+  });
+}
+
+/**
+ * Frame for the 🧱 ring button: a chunky stone slot, 22×22, with a 16×16 empty
+ * middle where the selected block's icon sits (compose it on top).
+ */
+export function blockSlotFrameSvg(): string {
+  return cachedSvg('block-slot', () => {
+    const r = newRaster(22, 22);
+    const dark = '#2a2118';
+    const lit = '#b7b3ac';
+    const mid = '#8e8c88';
+    const shadow = '#5f5d5a';
+    for (let y = 0; y < 22; y++) {
+      for (let x = 0; x < 22; x++) {
+        const edge = Math.min(x, y, 21 - x, 21 - y);
+        if (edge > 2) continue;
+        const corner = (x < 2 || x > 19) && (y < 2 || y > 19);
+        if (corner && edge === 0) continue;
+        let c: string;
+        if (edge === 0) c = dark;
+        else if (edge === 1) c = x + y < 21 ? lit : shadow;
+        else c = x + y < 21 ? mid : shadow;
+        r.px[y * 22 + x] = c;
+      }
+    }
+    return rasterToSvg(r);
+  });
+}
+
+const FINGER_ART = [
+  '.....r.rr.r.....',
+  '...r........r...',
+  '................',
+  '......ss........',
+  '.....sSSs.......',
+  '.....sSSs.......',
+  '.....sSSs.......',
+  '.....sSSsss.....',
+  '.....sSSssssss..',
+  '..ss.sssssssdss.',
+  '.ssssssssssssds.',
+  '.sSsssssssssssd.',
+  '.sssssssssssssd.',
+  '..ssssssssssssd.',
+  '..sssssssssssdd.',
+  '...ssssssssssd..',
+  '....dsssssssdd..',
+  '.....dddddddd...',
+];
+
+/** A pointing hand with tap ripples, 18×20 with outline: the tutorial's "press here" cue. */
+export function tapFingerSvg(): string {
+  return cachedSvg('tap-finger', () => {
+    const g = new Grid(16, FINGER_ART.length);
+    g.stamp(0, 0, FINGER_ART);
+    const r = patternToRaster(g.pattern({ s: '#f0c08a', S: '#ffe0b8', d: '#c98f5a', r: '#ffffff' }));
+    return rasterToSvg(outline(r));
+  });
+}
+
+/** Translucent "not available" cover for a 22×22 button: dark dither plus a pale diagonal slash. */
+export function disabledOverlaySvg(): string {
+  return cachedSvg('disabled-overlay', () => {
+    const shade_ = newRaster(22, 22);
+    const slash = newRaster(22, 22);
+    for (let y = 0; y < 22; y++) {
+      for (let x = 0; x < 22; x++) {
+        if ((x + y) % 2 === 0) shade_.px[y * 22 + x] = '#2a2118';
+        if (Math.abs(x - y) <= 1 && x > 2 && x < 19) slash.px[y * 22 + x] = '#e8e2d4';
+      }
+    }
+    const body =
+      rasterToRects(shade_).replace('<path fill=', '<path fill-opacity="0.5" fill=') +
+      rasterToRects(slash).replace('<path fill=', '<path fill-opacity="0.85" fill=');
+    return svgWrap(22, 22, body);
+  });
 }

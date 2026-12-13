@@ -5,6 +5,7 @@
  */
 import type { AppCtx, Router, ScreenId, Screen } from '../../../app/contracts';
 import type { ContentItem, ItemProgress, SaveState } from '../../../core/types';
+import { defaultExploreState } from '../../../core/explore';
 import { PARENT_SCREENS } from './index';
 
 const q = new URLSearchParams(location.search);
@@ -58,6 +59,7 @@ function makeState(): SaveState {
     stats: { daily, streakDays: empty ? 0 : 5, lastPlayDay: null, blocksPlaced: 40, totalExercises: empty ? 0 : 173, totalCorrect: empty ? 0 : 131 },
     settings: { sfxVolume: 0.8, musicVolume: 0.4, voiceInput: true, speechRate: 0.9 },
     events: { lastDailyDay: null, pending: [], done: {} },
+    explore: defaultExploreState(),
     parentLists: empty ? [] : [
       { id: 'lweek3', title: 'מילים לשבוע 3', createdAt: NOW - 2 * dayMs, active: true, questDone: false,
         items: [pItem(1, 'מחברת'), pItem(2, 'עיפרון', { audioId: 'rec-p-lweek3-2' }), pItem(3, 'להתראות'), pItem(4, 'הילדה קוראת ספר חדש', { kind: 'sentence', focus: ['ספר'] } as Partial<ContentItem>), pItem(5, 'שולחן')] },

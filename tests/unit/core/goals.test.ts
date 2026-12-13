@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { nextGoal, GOAL } from '../../../src/core/goals';
 import { newProgress } from '../../../src/core/mastery';
 import { todayKey } from '../../../src/core/state';
+import { exploreOf } from '../../../src/core/explore';
 import type { ContentItem, SaveState } from '../../../src/core/types';
 import { BIOMES, NOW, RECIPES, state, word } from './fixtures';
 
@@ -72,5 +73,22 @@ describe('nextGoal (what the world screen suggests next)', () => {
     s.biomes.bossesBeaten = ['meadow'];
     for (const r of RECIPES) (s.inventory as Record<string, number>)[r.id] = 1;
     expect(goal(s)).toEqual({ kind: 'mine' });
+  });
+
+  it('a waiting ore spot comes after an event and before a new recipe; rest and night still come first', () => {
+    const s = state();
+    s.world.avatar = { x: 0, z: 0 };
+    const ex = exploreOf(s);
+    ex.ores.push({ id: 4, block: 'coal-ore', x: 9, y: 3, z: 9, day: todayKey(NOW) }, { id: 5, block: 'iron-ore', x: 2, y: 3, z: 1, day: todayKey(NOW) });
+    // the starter wood makes 'craft planks' available, yet the ore wins and the nearest ore is named
+    expect(goal(s)).toEqual({ kind: 'ore', oreId: 5 });
+    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    expect(goal(s).kind).toBe('night');
+    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.hearts = 0;
+    expect(goal(s).kind).toBe('rest');
+    s.hearts = 5;
+    s.events.pending.push({ kind: 'crossword', source: 'boss', day: todayKey(NOW), seed: 1 });
+    expect(nextGoal(s, meadow, BIOMES, RECIPES, NOW)).toEqual({ kind: 'event', event: 'crossword' });
   });
 });

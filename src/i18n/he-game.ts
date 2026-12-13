@@ -87,7 +87,7 @@ export const G = {
     chipVillager: 'תושב הכפר',
     chipRest: 'לנוח',
     heartRegen: 'קיבלתם לב בחזרה!',
-    placeHint: 'הקישו על האי כדי להניח',
+    placeHint: 'לחצו על בלוק ליד הדמות כדי לבנות',
     noMobsToFight: 'אין יצורים כרגע',
   },
 
@@ -101,6 +101,31 @@ export const G = {
     collect: (n: number, material: string, recipe: string) =>
       n === 1 ? `צריך עוד ${material} ל${recipe}` : `חסרים ${n} ${material} ל${recipe}`,
     mine: 'בואו לכרות עוד מילים!',
+  },
+
+  /** First-steps hint chip on the island (ADR-0043). */
+  tutorial: {
+    walk: 'לחצו על האי כדי ללכת',
+    ring: 'לחצו על בלוק ליד הדמות',
+    skipAria: 'דילוג על ההסבר',
+  },
+
+  /** The two-button ring that opens next to a block near the figure (ADR-0043). */
+  ring: {
+    break: 'לשבור',
+    place: 'לבנות',
+    noBlock: 'בחרו בלוק מהסרגל למטה',
+    noRoom: 'אין כאן מקום',
+    closeAria: 'סגירה',
+  },
+
+  /** The glowing rock: a 3-word round with rare loot (ADR-0043). */
+  ore: {
+    appeared: 'סלע נוצץ הופיע באי!',
+    goal: 'לכו לסלע הנוצץ!',
+    roundTitle: 'כורים את הסלע הנוצץ',
+    lootOnGround: 'האוצר נפל על האי. לכו לאסוף!',
+    stillHere: 'הסלע הנוצץ מחכה לכם. אפשר לנסות שוב',
   },
 
   mobs: (n: number): string => (n === 1 ? 'יצור אחד' : n === 2 ? 'שני יצורים' : `${n} יצורים`),
@@ -231,6 +256,7 @@ export const G = {
     resting: 'צריך לנוח לפני קרב',
     xp: '3 נקודות ניסיון',
     nightFalls: 'ירד לילה על האי!',
+    mobNear: 'יצור מתקרב!',
     left: (n: number) => `נשארו ${n}`,
   },
 

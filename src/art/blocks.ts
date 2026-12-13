@@ -216,30 +216,88 @@ const brick = tex(28, BRICK_PAL, (g, r) => {
 // ───────────────────────── ores ─────────────────────────
 
 const CLUSTERS: Array<[number, number, string[]]> = [
-  [2, 2, ['oo.', 'ooo', '.o.']],
-  [10, 1, ['.oo', 'ooo', 'oo.']],
-  [5, 7, ['ooo', 'ooo']],
-  [11, 8, ['oo', 'oo', '.o']],
-  [2, 11, ['o.', 'oo', 'oo']],
-  [8, 12, ['oo.', '.oo']],
+  [1, 1, ['ooo', 'ooo', '.o.']],
+  [9, 0, ['.ooo', 'oooo', 'ooo.']],
+  [4, 6, ['oooo', 'oooo', '.oo.']],
+  [11, 7, ['ooo', 'ooo', '.oo']],
+  [1, 10, ['ooo.', 'oooo', '.ooo']],
+  [8, 12, ['ooo', '.oo']],
 ];
 
-function ore(seed: number, main: string, hi: string, lo: string): Pattern {
-  const pal: Pal = { ...STONE_PAL, o: main, h: hi, l: lo };
-  return tex(seed, pal, (g, r) => {
-    stoneGrid(g, r);
-    for (const [cx, cy, art] of CLUSTERS) {
-      art.forEach((line, j) => {
-        [...line].forEach((ch, i) => {
-          if (ch !== 'o') return;
-          const upLeft = art[j - 1]?.[i] === 'o' || line[i - 1] === 'o';
-          const downRight = art[j + 1]?.[i] === 'o' || line[i + 1] === 'o';
-          g.px(cx + i, cy + j, !upLeft ? 'h' : !downRight ? 'l' : 'o');
-        });
+/** Ore host rock: deeper than plain stone so the big bright clusters pop (also at night) and read as "something here". */
+const ORE_ROCK: Pal = { a: '#6e6c69', b: '#615f5c', c: '#797773', d: '#4c4a45' };
+
+/** Hand-placed glint pixels, each sits on a cluster pixel (see CLUSTERS). */
+const GLINTS: Array<[number, number]> = [[2, 2], [10, 1], [12, 1], [5, 7], [6, 8], [12, 8], [2, 11], [9, 12]];
+
+export interface OreColors {
+  main: string;
+  hi: string;
+  lo: string;
+  /** Glint colour: bright, ore-tinted, never the glow-stone yellow-white. */
+  spark: string;
+}
+
+function stampClusters(g: Grid): void {
+  for (const [cx, cy, art] of CLUSTERS) {
+    art.forEach((line, j) => {
+      [...line].forEach((ch, i) => {
+        if (ch !== 'o') return;
+        const upLeft = art[j - 1]?.[i] === 'o' || line[i - 1] === 'o';
+        const downRight = art[j + 1]?.[i] === 'o' || line[i + 1] === 'o';
+        g.px(cx + i, cy + j, !upLeft ? 'h' : !downRight ? 'l' : 'o');
       });
-    }
+    });
+  }
+  for (const [x, y] of GLINTS) g.px(x, y, 'w');
+}
+
+function orePal(c: OreColors): Pal {
+  return { ...ORE_ROCK, o: c.main, h: c.hi, l: c.lo, w: c.spark };
+}
+
+function ore(seed: number, c: OreColors): Pattern {
+  return tex(seed, orePal(c), (g, r) => {
+    stoneGrid(g, r);
+    stampClusters(g);
   });
 }
+
+/**
+ * The glowing part of an ore, alone on a transparent tile: the cluster and glint
+ * pixels exactly as they sit in the ore texture. Use it as an additive/emissive
+ * decal (night glow, pulse) so only the ore shines and the rock stays dark.
+ */
+function oreMask(c: OreColors): Pattern {
+  return tex(0, orePal(c), (g) => stampClusters(g));
+}
+
+const ORE_COLORS = {
+  'coal-ore': { main: '#2b2b2e', hi: '#5a5a60', lo: '#18181a', spark: '#c9c9f2' },
+  'iron-ore': { main: '#d9a97c', hi: '#f1cfa8', lo: '#a8774f', spark: '#fff1e0' },
+  'gold-ore': { main: '#f6d24a', hi: '#fff0a0', lo: '#c99a1a', spark: '#ffffff' },
+  'diamond-ore': { main: '#4fdcd6', hi: '#c8fffb', lo: '#259ab8', spark: '#ffffff' },
+} satisfies Record<string, OreColors>;
+
+export type OreBlockId = keyof typeof ORE_COLORS;
+
+export const ORE_BLOCKS: OreBlockId[] = ['coal-ore', 'iron-ore', 'gold-ore', 'diamond-ore'];
+
+/** Emissive mask per ore block (see oreMask): 16×16, transparent except the glowing pixels. */
+export const ORE_GLOW: Record<OreBlockId, Pattern> = {
+  'coal-ore': oreMask(ORE_COLORS['coal-ore']),
+  'iron-ore': oreMask(ORE_COLORS['iron-ore']),
+  'gold-ore': oreMask(ORE_COLORS['gold-ore']),
+  'diamond-ore': oreMask(ORE_COLORS['diamond-ore']),
+};
+
+/** Halo tint per ore (CSS colour) for sparkle particles and the pulsing decal. */
+export const ORE_TINT: Record<OreBlockId, string> = {
+  'coal-ore': '#b9b9ff',
+  'iron-ore': '#ffd7b0',
+  'gold-ore': '#ffe066',
+  'diamond-ore': '#7ffcf4',
+};
 
 // ───────────────────────── metal / gem blocks ─────────────────────────
 
@@ -507,10 +565,10 @@ export const BLOCK_ART: Record<BlockId, BlockArt> = {
   ice: same(ice),
   glass: same(glass, { transparent: true }),
   brick: same(brick),
-  'coal-ore': same(ore(31, '#2b2b2e', '#5a5a60', '#18181a')),
-  'iron-ore': same(ore(32, '#d9a97c', '#f1cfa8', '#a8774f')),
-  'gold-ore': same(ore(33, '#f6d24a', '#fff0a0', '#c99a1a')),
-  'diamond-ore': same(ore(34, '#4fdcd6', '#c8fffb', '#259ab8')),
+  'coal-ore': same(ore(31, ORE_COLORS['coal-ore'])),
+  'iron-ore': same(ore(32, ORE_COLORS['iron-ore'])),
+  'gold-ore': same(ore(33, ORE_COLORS['gold-ore'])),
+  'diamond-ore': same(ore(34, ORE_COLORS['diamond-ore'])),
   'iron-block': same(treasure(35, '#d6d8dd', '#f0f1f4', '#a9acb4', '#7e818b', '#ffffff', false)),
   'gold-block': same(treasure(36, '#f6cf45', '#ffe98a', '#d19c1e', '#a8741a', '#fffbd0', false)),
   'diamond-block': same(treasure(37, '#52d8d4', '#9ff5f0', '#2aa3bc', '#1c7a96', '#ffffff', true)),

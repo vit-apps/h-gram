@@ -110,7 +110,7 @@ A shield absorbs the first mistake of each round (the caller tracks `shieldUsedT
 
 ## What to do next (`core/goals.ts`, `GOAL`) — Wave 4
 
-`nextGoal(state, content, biomes, recipes)` returns one suggestion for the world screen, so the world always proposes a goal. Priority: rest → night (mob count) → boss ready → a **new** affordable recipe (the child owns none of its result) → boss almost awake (`bossCloseWords` = 5 learned words missing) → villager quest → the closest new recipe with its missing materials (`collectMaxMissing` = 6) → words still needed for the boss → mine.
+`nextGoal(state, content, biomes, recipes)` returns one suggestion for the world screen, so the world always proposes a goal. Priority: rest → night (mob count) → boss ready → a waiting event → an ore spot ('סלע נוצץ', ADR-0043) → a **new** affordable recipe (the child owns none of its result) → boss almost awake (`bossCloseWords` = 5 learned words missing) → villager quest → the closest new recipe with its missing materials (`collectMaxMissing` = 6) → words still needed for the boss → mine.
 
 A new player's first suggestion is "craft planks" from the starter wood. That leads to the first craft, then the crafting table and door, while the starter inventory is still in hand. If the boss's words are learned but hearts are below 3, the goal is "mine" (hearts come back by spelling).
 
@@ -208,3 +208,68 @@ No dictionary check on guesses: the offline bank is small, and rejecting a real 
 ### Hear-type and hear-tiles clue (ADR-0041)
 
 `generateExercise` now passes the item's hint to `hear-tiles` and `hear-type` too. A meaning clue tells apart words that sound alike without giving away letters. Dictation and sentence types stay without one.
+
+## Walking, drops and ore spots (`core/explore.ts`) — ADR-0043
+
+A tap does one predictable thing by distance: far away walks, a block near the figure opens the two-button ring (⛏ / 🧱), a creature, villager, boss or chest walks there and starts the encounter. Walking pays off three ways: blocks you break fall on the ground and you walk over them to collect; a glowing ore spot (child-facing name **'סלע נוצץ'**) starts a 3-word mini-round with rarer loot; at night one creature drifts toward the figure. All numbers below live in `core/explore.ts`; screens pass them to the world through `setReach` / `setMobApproach`.
+
+Coordinates: a *cell* is integer `{x, y, z}`. A *position* is in world block units, like the avatar's feet (cell centre = `x + 0.5`, `z + 0.5`; `y` = feet height). `inReach` and `maybeSpawnOre` floor a position to its cell, so an integer cell works there too; `collectDrops` needs the real feet position.
+
+### Reach (`REACH`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `radius` | 2.25 (horizontal, cell centre to cell centre) | "About 2 blocks". In: (1,0), (1,1), (2,0), (2,1). Out: (2,2), which is 2.83 away. Euclidean instead of a square means no diagonal surprises, and the drawn circle is exactly the rule. |
+| `up` / `down` | 2 / 2, window `dy ∈ [−(down + 1), up]` from the feet | The block under the feet is `dy = −1`, so `down + 1` lets the child dig 2 blocks into a pit next to them and build 2 blocks up, as high as the figure can see over. |
+
+### Ground drops (`breakToDrop`, `collectDrops`, `PICKUP`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| per break | 1 drop of the broken block, in the emptied cell | The classic "break, collect, build" loop. Drops only return what was already on the island, so no value comes from nothing and nothing new can be farmed without spelling. |
+| `radius` | 0.7 horizontal from the drop's cell centre | The user asked for about 0.6; 0.7 still collects a drop at a step edge, where the figure's path bends. Walking through the drop's cell always collects it (the path goes through cell centres). |
+| `maxDy` | 1.5 | Collects a drop one step up or down, never one on a roof two blocks overhead. |
+| `maxGroundDrops` | 24 | Bounded render cost (one instanced mesh, 30 fps on a budget phone). Past the cap the **oldest** drop goes straight into the inventory, so nothing is ever lost. |
+| expiry | never | Uncollected drops stay put and survive a reload, as the user asked. A child who left a pile should find it again. |
+| refused | y = 0 (bottom layer) and an ore-spot cell | y = 0 keeps the island from being dug through (existing hint). An ore-spot cell returns null so the caller starts the ore round instead. A placed ore *block* that isn't a spot breaks like any block. |
+
+⛏-button rounds and mob defeats still pay straight into the inventory, so the quick 30–60 s loop stays frictionless. `breakBlock` (straight to the inventory) is kept but deprecated.
+
+### Ore spots, 'סלע נוצץ' (`maybeSpawnOre`, `ORE`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `capByUnlocked` | 1, 2, 2, 3, 3, 3 (by unlocked biomes) | A new island isn't cluttered; the number of targets grows with the world. |
+| `firstOreAfterRound` | guaranteed after the first ever completed ⛏ round | A new player meets the feature on day one, right after learning what ⛏ does. |
+| `spawnChanceAfterRound` | 0.6 | Often enough that walking is worth it (about 3 of every 5 rounds), but not every round, so the glow stays special. |
+| `dailyGuaranteed` | 1 | On world mount, one ore is guaranteed while none has appeared yet that local day: the island greets a returning child with something to go to. Not before the first completed ⛏ round ever, so a brand-new player meets ⛏ first and old saves (0 rounds counted) start the same way. |
+| `maxSpawnsPerDay` | 4 | Rare materials stay earned; with 3-word rounds that's at most 12 extra words a day from ores. Resets on a new local day. |
+| `minDistFromAvatar` / `minDistBetween` | 3 / 3 | Walking is always needed (an ore is never already in reach), and ores spread over the island. |
+| placement | on top of a natural surface block (`candidate.y + 1`), never replacing a build | The child's builds are never touched. |
+| `roundSize` | 3 | Short enough to be a side quest, long enough to be real practice. Uses `buildRound` (due items first) with context `'mining'`: hearts at stake, mastery, XP and stats as in mining; no new context. |
+
+Only a **completed** ⛏ round (all 5) counts (`countMiningRound` → `explore.miningRoundsDone`). Ore rounds and quit rounds don't, so an ore can never spawn another ore.
+
+**Kind by current biome** (`weights`): meadow coal 3, iron 1; forest coal 2, iron 2, gold 0.5; desert coal 1, iron 2, gold 1; mountains iron 2, gold 2, diamond 0.5; caves iron 1, gold 2, diamond 1; fire iron 1, gold 2, diamond 1.5. Reason: iron, gold and diamond arrive in later biomes, so moving on stays exciting. Meadow never gives gold or diamond. Coal ends after the desert, because by then torches are long made.
+
+**Loot** (`oreRoundLoot`), per correct answer: coal ore 2 coal, iron ore 1 iron, gold ore 1 gold, diamond ore a diamond at 0.5 (else 1 gold). A perfect 3/3 adds +1 of the ore's material, and the pickaxe adds +1 per stack. Reason: clearly better than ⛏ at the same tier (a tier-3 ⛏ answer gives iron 40% of the time; an iron ore answer always does), so the most exciting thing on the island is reached by spelling, but bounded by the cap, 4 a day and the 3-word gate.
+
+**Finishing** (`finishOreRound`): with ≥ 1 correct the spot is removed and the loot **spills as ground drops**: the ore cell first, then the free side cells next to it (in bounds, air, standing on a block). Each stack splits into up to 3 pieces, so a pile pops one by one with the rising pickup sound. With 0 correct the ore stays ('הסלע הנוצץ מחכה לכם. אפשר לנסות שוב'), with no punishment (ADR-0008). At 0 hearts the ore ⛏ routes to recovery like the ⛏ button.
+
+**`pruneExplore`** (world mount, after edits): ores whose voxel is no longer that ore block are forgotten; a drop inside a solid block is lifted to the first air cell above; a drop with no air above, or out of bounds, goes into the inventory.
+
+**Goal chip**: `{ kind: 'ore', oreId }` (the ore nearest the saved avatar cell) sits after 'event' and before 'craft' in `nextGoal`. Rest and night come first anyway.
+
+**Tutorial**: two persisted steps, `tutorialStep` = 'walk' until `markWalked` (first walk of ≥ 1 cell), then 'ring' until `markRingUsed`, then null; `skipTutorial` ends it. The steps are independent, so a child who opens the ring first still gets the walk hint. Old saves get the default and see it once, because their controls changed.
+
+### Night approach (`NIGHT_APPROACH`, `approachReady`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `movers` | 1 (the nearest mob) | Gentle tension, never a swarm. |
+| `speed` | 0.35 blocks/s | About a tenth of the figure's walk (3.5 cells/s): it feels alive, and the child always has time to finish building, walk away or tap it first. Across half the island that's 15–20 s. |
+| `contactDist` | 1.3 | Same as the walk-to-encounter stop distance, so touching and tapping start the fight at the same spot. |
+| `graceMs` | 8000 after world mount or night start | The child first sees the night and the creatures before anything moves. |
+| `cooldownMs` | 15000 after a fight closes | Time to breathe and collect drops between fights; no chain of surprise fights. |
+
+Creatures never hurt outside the spelling fight (ADR-0008, ADR-0012). The approach pauses while an overlay is open.

@@ -1,57 +1,53 @@
 import { test, expect, tid } from './fixtures';
+import { G } from '../../src/i18n/he-game';
+import { CENTER, dbg, explore, invCount, openFlat, select, tapCell, waitIdle } from './world-helpers';
 
-/** Tap a spot on the island (CSS px, 412x915 Pixel 7): a tap places, a long press breaks. */
-async function tapIsland(page: import('@playwright/test').Page, x: number, y: number): Promise<void> {
-  await page.touchscreen.tap(x, y);
-}
+/** Building with the one-tap controls (ADR-0043): tap a block near the figure, then pick the pickaxe or the block. */
 
-async function longPress(page: import('@playwright/test').Page, x: number, y: number): Promise<void> {
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.waitForTimeout(700);
-  await page.mouse.up();
-}
+const NEAR = { x: CENTER + 1, z: CENTER };
 
-async function count(game: any, id: string): Promise<number> {
-  return (await game.state()).inventory[id] ?? 0;
-}
+test('building: tap a nearby block, the block button places the selected block; the pickaxe breaks it and walking over it collects it', async ({ game, page }) => {
+  await openFlat(game, { inventory: { grass: 4 } });
+  await select(page, 'grass');
+  const world0 = await dbg(page);
+  const grass0 = await invCount(game, 'grass');
 
-test('building: tap places the selected block, long-press breaks it', async ({ game, page }) => {
-  await game.open();
-  await page.waitForTimeout(800); // let the island render
-  const world0 = await page.evaluate(() => (window as any).__hgram.world());
-  // select grass (hotbar slot with data-block)
-  const grassSlot = page.locator('[data-testid^="hotbar-slot-"][data-block="grass"]');
-  await grassSlot.click();
-  const grass0 = await count(game, 'grass');
-
-  // try a few spots over the island until a placement happens
-  const spots: [number, number][] = [[205, 430], [160, 470], [250, 470], [205, 500], [120, 420]];
-  let placedAt: [number, number] | null = null;
-  for (const [x, y] of spots) {
-    await tapIsland(page, x, y);
-    await page.waitForTimeout(250);
-    if ((await count(game, 'grass')) < grass0) { placedAt = [x, y]; break; }
-  }
-  expect(placedAt, 'a tap on the island should place a block').not.toBeNull();
-  expect(await count(game, 'grass')).toBe(grass0 - 1);
-  const world1 = await page.evaluate(() => (window as any).__hgram.world());
-  expect(world1.blocks).toBe(world0.blocks + 1);
+  // build: tap near the figure, press the block button
+  await tapCell(page, NEAR.x, 1, NEAR.z);
+  await page.locator(tid('ring-place')).click();
+  expect(await invCount(game, 'grass')).toBe(grass0 - 1);
+  expect((await dbg(page)).blocks).toBe(world0.blocks + 1);
   expect((await game.state()).stats.blocksPlaced).toBe(1);
 
-  // long press the same spot: the new block (top) breaks and returns to the bag
-  await longPress(page, placedAt![0], placedAt![1]);
-  await page.waitForTimeout(300);
-  expect(await count(game, 'grass')).toBe(grass0);
-  const world2 = await page.evaluate(() => (window as any).__hgram.world());
-  expect(world2.blocks).toBe(world0.blocks);
+  // break the block just placed: it drops on the island instead of jumping into the bag
+  await tapCell(page, NEAR.x, 2, NEAR.z);
+  await page.locator(tid('ring-break')).click();
+  expect((await dbg(page)).blocks).toBe(world0.blocks);
+  expect(await invCount(game, 'grass')).toBe(grass0 - 1);
+  expect((await explore(page)).drops).toHaveLength(1);
+
+  // walk over it (a drop is a tap target) to get it back
+  const d = (await explore(page)).drops[0];
+  await tapCell(page, d.x, d.y - 1, d.z);
+  await expect.poll(() => invCount(game, 'grass'), { timeout: 8000 }).toBe(grass0);
+  await waitIdle(page);
+  expect((await explore(page)).drops).toHaveLength(0);
 });
 
-test('building: an empty slot says you are out of blocks', async ({ game, page }) => {
-  await game.open();
-  await game.setState((st) => { st.inventory = { dirt: 0 }; });
-  await page.waitForTimeout(500);
-  await page.touchscreen.tap(205, 430);
-  await expect(page.locator('.toast, [data-testid="toast"]').first()).toBeVisible({ timeout: 3000 }).catch(() => undefined);
+test('building: with an empty bag the block button is off and says why', async ({ game, page }) => {
+  await openFlat(game, { bag: {} });
+  await tapCell(page, NEAR.x, 1, NEAR.z);
+  await expect(page.locator(tid('action-ring'))).toBeVisible();
+  await expect(page.locator(tid('ring-place'))).toBeDisabled();
+  await expect(page.locator(tid('ring-hint'))).toBeVisible();
+  await page.locator(tid('ring-close')).click();
   expect((await game.state()).stats.blocksPlaced).toBe(0);
+});
+
+test('building: the hint text on the island after a craft says what to press (Hebrew, no old long-press wording)', async ({ game, page }) => {
+  await game.open();
+  expect(G.hud.placeHint).toContain('לחצו');
+  expect(G.hud.placeHint).not.toContain('הקישו');
+  expect(G.hud.placeHint).not.toMatch(/לחיצה ארוכה|החזיקו/);
+  await expect(page.locator(tid('hotbar'))).toBeVisible();
 });

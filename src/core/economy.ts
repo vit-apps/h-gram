@@ -209,7 +209,11 @@ export function placeBlock(state: SaveState, block: BlockId): boolean {
   return true;
 }
 
-/** Break: returns the block to the inventory. The island's bottom layer (y = 0) can't be broken. */
+/**
+ * Break: returns the block to the inventory. The island's bottom layer (y = 0) can't be broken.
+ * @deprecated Since ADR-0043 the world screen uses `breakToDrop` (core/explore.ts): the block falls on the ground
+ * and is collected by walking over it. Kept for back-compat (old callers and tests).
+ */
 export function breakBlock(state: SaveState, block: BlockId, y: number): boolean {
   if (y <= 0) return false;
   addInv(state, block, 1);

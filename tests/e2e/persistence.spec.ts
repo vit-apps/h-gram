@@ -1,4 +1,5 @@
 import { test, expect, tid } from './fixtures';
+import { CENTER, openFlat, select, tapCell } from './world-helpers';
 
 /** Review Focus #4: killed mid-round -> reopen resumes at the world with hearts and inventory intact. */
 test('persistence: reload in the middle of a round keeps progress', async ({ game, page }) => {
@@ -41,21 +42,18 @@ test('persistence: a debounced save lands in IndexedDB within a second, without 
   expect(JSON.stringify(raw)).toContain('"emerald":4');
 });
 
+/** One block placed with the one-tap controls (ADR-0043): tap a block next to the figure, press the block button. */
 async function placeOneBlock(game: any, page: any): Promise<number> {
-  await page.waitForTimeout(600);
+  await openFlat(game);
   const before = await page.evaluate(() => (window as any).__hgram.world().blocks);
-  await page.locator('[data-testid^="hotbar-slot-"][data-block="dirt"]').click();
-  for (const [x, y] of [[205, 430], [160, 470], [250, 470], [205, 500]] as [number, number][]) {
-    await page.touchscreen.tap(x, y);
-    await page.waitForTimeout(200);
-    if ((await game.state()).stats.blocksPlaced > 0) break;
-  }
+  await select(page, 'dirt');
+  await tapCell(page, CENTER + 1, 1, CENTER);
+  await page.locator(tid('ring-place')).click();
   expect((await game.state()).stats.blocksPlaced).toBeGreaterThan(0);
   return before;
 }
 
 test('persistence: world edits survive the app going to the background and a reload', async ({ game, page }) => {
-  await game.open();
   const before = await placeOneBlock(game, page);
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
@@ -73,7 +71,6 @@ test('persistence: world edits survive the app going to the background and a rel
 // write does not complete on a plain reload / tab kill. The inventory (dirt -1) IS saved, so the
 // child would come back with fewer blocks AND no block placed.
 test('persistence: world edits are saved by the debounced save (no background event needed)', async ({ game, page }) => {
-  await game.open();
   const before = await placeOneBlock(game, page);
   await page.waitForTimeout(1500);
   await page.reload();

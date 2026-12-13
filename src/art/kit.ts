@@ -216,3 +216,39 @@ export function outline(r: Raster, color = '#2a2118'): Raster {
   }
   return out;
 }
+
+// ───────────── raster <-> pattern ─────────────
+
+const PATTERN_KEYS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+/** Quantise a colour buffer into a `Pattern` (palette keys are assigned in order of first use). */
+export function rasterToPattern(r: Raster): Pattern {
+  const palette: Record<string, string> = {};
+  const keyOf = new Map<string, string>();
+  const rows: string[] = [];
+  for (let y = 0; y < r.h; y++) {
+    let row = '';
+    for (let x = 0; x < r.w; x++) {
+      const c = r.px[y * r.w + x] ?? '';
+      if (!c) {
+        row += '.';
+        continue;
+      }
+      let k = keyOf.get(c);
+      if (!k) {
+        k = PATTERN_KEYS[Math.min(keyOf.size, PATTERN_KEYS.length - 1)]!;
+        keyOf.set(c, k);
+        palette[k] = c;
+      }
+      row += k;
+    }
+    rows.push(row);
+  }
+  return { palette, rows };
+}
+
+/** Perceived brightness 0..255 of a `#rrggbb` colour. */
+export function luminance(c: string): number {
+  const [r, g, b] = hex(c);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}

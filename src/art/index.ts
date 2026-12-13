@@ -15,3 +15,6 @@ export const ART: ArtLibrary = {
 };
 
 export * from './ui';
+export * from './explore';
+export { ORE_GLOW, ORE_TINT, ORE_BLOCKS, type OreBlockId } from './blocks';
+export { ringPickaxeSvg, blockSlotFrameSvg, tapFingerSvg, disabledOverlaySvg } from './icons';

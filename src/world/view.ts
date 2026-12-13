@@ -5,19 +5,24 @@
  */
 import * as THREE from 'three';
 import type { ArtLibrary } from '../art/types';
-import type { BossKind, MobView, WorldTap, WorldView } from '../app/contracts';
+import type { BossKind, MobView, WorldView } from '../app/contracts';
 import type { BiomeId, BlockId, SaveState, SkinId } from '../core/types';
 import { Avatar } from './avatar';
 import { OrbitControls } from './controls';
 import { raycastVoxels } from './dda';
+import { DropsView, type DropLike } from './drops';
 import { EventMarker, type EventMarkerKind, type MarkerEnv } from './event-marker';
 import { expandWorld, generateIsland } from './gen';
 import { VoxelGrid } from './grid';
 import { Actors } from './mobs';
+import { MAX_ORES, OresView, oreCandidateCells, type OreLike } from './ores';
 import { Particles } from './particles';
+import { findPath, type PathGrid, type PathTarget } from './path';
+import { DEFAULT_REACH, ReachRing, inReachCell, placeCellFor, type Reach } from './reach';
 import { Sky } from './sky';
 import { Terrain } from './terrain';
 import { buildBlockAtlas, tileUV, type BlockAtlas } from './textures';
+import type { WalkResult, WalkTarget, WorldDebug, WorldTapNext, WorldViewNext } from './world-api';
 
 const BIOME_ORDER: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
 const EXPAND_SEED = 0x51ed;
@@ -33,17 +38,42 @@ const HUD_TOP = 96, HUD_BOTTOM = 156;
 const MIN_BLOCK_PX = 15;
 /** Default camera yaw (controls.ts): the event chest prefers the rim the child sees first. */
 const FRONT_YAW = Math.PI / 4;
+const UP = new THREE.Vector3(0, 1, 0);
 /** Event beacon: seconds between sparks, and spark colour per event kind. */
 const SPARK_EVERY = 0.2;
 const SPARK_COLOR: Record<EventMarkerKind, number> = { map: 0xffd54a, chest: 0x7fe8ff, trader: 0x6dff8a };
 /** A tap within this many blocks behind a block hit still opens the chest (half-hidden by grass/leaves). */
 const MARKER_TAP_SLACK = 1.5;
+/** A drop's hit box wins over the block behind it within this slack (blocks). */
+const DROP_TAP_SLACK = 1;
+/** Heights (fraction of a mob's height) tried by mobScreen, best first. */
+const MOB_PROBE = [0.5, 0.3, 0.75, 0.1, 0.95];
+/** ADR-0043: a walk taking longer than this resolves as 'nearest'. */
+const WALK_TIMEOUT_S = 6;
+/** onAvatarMove rate while walking. */
+const MOVE_EVERY_S = 0.1;
+/** Night approach: contact is re-reported at most this often while touching (the caller owns the cooldown). */
+const CONTACT_REPEAT_S = 1;
+/** Camera follow (ADR-0043): deadzone, lerp rate, pause after a manual drag. */
+const FOLLOW_DEADZONE = 2.5, FOLLOW_RATE = 1.5, FOLLOW_PAUSE_MS = 1500;
 
+/**
+ * Returns the island view. It implements the ADR-0043 WorldView shape (see
+ * world-api.ts); the cast bridges to the current contract until the lead lands
+ * the contract change, after which it is a no-op.
+ */
 export function createWorldView(art: ArtLibrary): WorldView {
+  return new IslandView(art) as unknown as WorldView;
+}
+
+/** Same view, typed with the ADR-0043 shape (dev harness, tests). */
+export function createIslandView(art: ArtLibrary): WorldViewNext {
   return new IslandView(art);
 }
 
-class IslandView implements WorldView {
+interface Walk { resolve: (r: WalkResult) => void; status: 'arrived' | 'nearest'; elapsed: number }
+
+class IslandView implements WorldViewNext {
   private atlas: BlockAtlas;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(50, 1, 0.5, 1200);
@@ -61,8 +91,30 @@ class IslandView implements WorldView {
   private outline: THREE.Group;
   private outlineMat: THREE.LineBasicMaterial;
   private shadeMat: THREE.MeshBasicMaterial;
-  private pressTarget: { x: number; y: number; z: number } | null = null;
-  private tapCbs: ((t: WorldTap) => void)[] = [];
+  private tapCbs: ((t: WorldTapNext) => void)[] = [];
+  private highlighted = false;
+  private reach: Reach = { ...DEFAULT_REACH };
+  private reachRing = new ReachRing();
+  private dropsView: DropsView;
+  private oresView: OresView;
+  private ores: OreLike[] = [];
+  private walk: Walk | null = null;
+  private moveCbs: ((p: { x: number; y: number; z: number }) => void)[] = [];
+  private moveT = 0;
+  private wasMoving = false;
+  private contactCbs: ((mobId: string) => void)[] = [];
+  private approachOpts: { speed: number; contactDist: number } | null = null;
+  private contactT = 0;
+  private follow = false;
+  private pathGrid: PathGrid;
+  private planApproach = (x: number, y: number, z: number, stopWithin: number) => {
+    const p = this.avatar.pos;
+    const r = findPath(this.pathGrid, { x, y, z }, { x: p.x, z: p.z, point: true }, stopWithin);
+    return r.path;
+  };
+  private sparkFn = (x: number, y: number, z: number, color: number) => this.particles.spark(x, y, z, color);
+  private projV = new THREE.Vector3();
+  private planeHit = new THREE.Vector3();
   private biomes: string[] = ['meadow'];
   private marker = new EventMarker();
   private markerMesh: THREE.Mesh;
@@ -87,6 +139,7 @@ class IslandView implements WorldView {
   private clip: { start: number; dur: number; yaw0: number; resolve: () => void } | null = null;
 
   private ray = new THREE.Raycaster();
+  private tmpPlane = new THREE.Plane();
   private ndc = new THREE.Vector2();
   private lookAt = new THREE.Vector3();
   private center = new THREE.Vector3(16, 6, 16);
@@ -100,8 +153,19 @@ class IslandView implements WorldView {
     this.actors = new Actors(art, this.terrain);
     this.avatar.setSkin('classic');
     this.actors.visible = (x, y, z) => this.visibleFromCamera(x, y, z);
+    this.dropsView = new DropsView(this.atlas);
+    this.oresView = new OresView(this.atlas);
+    this.reachRing.setRadius(this.reach.radius);
+    const terrain = this.terrain;
+    this.pathGrid = {
+      get sx() { return terrain.grid.sx; },
+      get sy() { return terrain.grid.sy; },
+      get sz() { return terrain.grid.sz; },
+      solid: (x, y, z) => terrain.standable(x, y, z),
+    };
 
-    this.scene.add(this.sky.group, this.terrain.group, this.avatar.group, this.actors.group, this.particles.mesh);
+    this.scene.add(this.sky.group, this.terrain.group, this.avatar.group, this.actors.group, this.particles.mesh,
+      this.dropsView.mesh, this.oresView.group, this.reachRing.mesh);
     this.scene.fog = new THREE.Fog(0xa9dcff, 90, 260);
     this.scene.add(this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
@@ -111,9 +175,9 @@ class IslandView implements WorldView {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.03;
 
-    // Press indicator: crisp outline + darkening shell that grows toward a long-press.
-    this.outlineMat = new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.8, depthTest: true });
-    this.shadeMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    // Highlight (the block the action ring acts on): crisp light outline + a faint lightening shell.
+    this.outlineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: true });
+    this.shadeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.outline = new THREE.Group();
     this.outline.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), this.outlineMat));
     this.outline.add(new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), this.shadeMat));
@@ -155,10 +219,9 @@ class IslandView implements WorldView {
     container.appendChild(r.domElement);
     this.controls?.dispose();
     this.controls = new OrbitControls(r.domElement, {
-      press: (x, y) => this.onPress(x, y),
-      cancel: () => { this.pressTarget = null; this.outline.visible = false; },
-      tap: (x, y) => this.onTapAt(x, y, false),
-      longPress: (x, y) => this.onTapAt(x, y, true),
+      press: () => {},
+      cancel: () => {},
+      tap: (x, y) => this.onTapAt(x, y),
     });
     this.resizeObs?.disconnect();
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -203,6 +266,7 @@ class IslandView implements WorldView {
   dispose(): void {
     this.disposed = true;
     this.stop();
+    this.endWalk('cancelled');
     this.resizeObs?.disconnect();
     this.controls?.dispose();
     this.clip?.resolve();
@@ -217,12 +281,17 @@ class IslandView implements WorldView {
     this.shadeMat.dispose();
     this.markerMesh.geometry.dispose();
     this.markerMat.dispose();
+    this.dropsView.dispose();
+    this.oresView.dispose();
+    this.reachRing.dispose();
     if (this.renderer) {
       this.renderer.domElement.remove();
       this.renderer.dispose();
       this.renderer = null;
     }
     this.tapCbs = [];
+    this.moveCbs = [];
+    this.contactCbs = [];
   }
 
   canvas(): HTMLCanvasElement { return this.ensureRenderer().domElement; }
@@ -254,6 +323,7 @@ class IslandView implements WorldView {
       c.snap();
       if (k >= 1) { const r = this.clip.resolve; this.clip = null; c.enabled = true; r(); }
     }
+    if (c && this.follow && !this.clip) this.followAvatar(dt, now);
     if (c) c.update(first ? 1 : dt, this.camera);
     if (this.nightStart >= 0) {
       const k = Math.min(1, (now - this.nightStart) / NIGHT_MS);
@@ -264,12 +334,18 @@ class IslandView implements WorldView {
     this.terrain.update(2);
     this.terrain.animate(dt);
     this.avatar.update(dt, this.time);
+    this.updateWalk(dt);
+    if (this.approachOpts && dt > 0) this.updateApproach(dt);
     this.lookAt.set(this.camera.position.x, this.avatar.pos.y, this.camera.position.z);
     this.actors.update(dt, this.time, this.lookAt);
     this.animateMarker(dt);
+    this.dropsView.update(dt, this.camera);
+    this.oresView.update(dt, this.time, this.nightT, this.sparkFn);
+    const ap = this.avatar.pos;
+    this.reachRing.update(dt, ap.x, ap.y, ap.z, this.time, this.nightT);
     this.particles.update(dt);
     this.sky.update(dt, this.camera);
-    this.updatePressIndicator();
+    if (this.highlighted) this.outline.scale.setScalar(1 + Math.sin(this.time * 6) * 0.012);
     this.renderer?.render(this.scene, this.camera);
   }
 
@@ -441,28 +517,9 @@ class IslandView implements WorldView {
     return !hit || hit.t > 0.97;
   }
 
-  private onPress(x: number, y: number): void {
-    const ray = this.screenRay(x, y);
-    const hit = ray ? this.voxelAt(ray) : null;
-    const actor = ray ? this.actors.hit(ray) : null;
-    this.pressTarget = hit && !(actor && actor.t < hit.t) ? { x: hit.x, y: hit.y, z: hit.z } : null;
-  }
-
-  private updatePressIndicator(): void {
-    const p = this.pressTarget;
-    const prog = this.controls?.pressProgress() ?? -1;
-    if (!p || prog < 0.25) { this.outline.visible = false; return; }
-    const k = (prog - 0.25) / 0.75;
-    this.outline.visible = true;
-    this.outline.position.set(p.x + 0.5, p.y + 0.5, p.z + 0.5);
-    this.outline.scale.setScalar(1 + Math.sin(k * Math.PI * 6) * 0.015 * k);
-    this.shadeMat.opacity = 0.12 + k * 0.4;
-    this.outlineMat.color.setRGB(0.07 + k * 0.9, 0.07 + k * 0.9, 0.07 + k * 0.9);
-  }
-
-  private onTapAt(x: number, y: number, long: boolean): void {
-    this.outline.visible = false;
-    this.pressTarget = null;
+  private onTapAt(x: number, y: number): void {
+    // A new tap always cancels the current walk (ADR-0043).
+    if (this.walk) { this.avatar.stop(); this.endWalk('cancelled'); }
     const ray = this.screenRay(x, y);
     if (!ray) return;
     const actor = this.actors.hit(ray);
@@ -475,40 +532,235 @@ class IslandView implements WorldView {
       this.emit(a.kind === 'mob' ? { kind: 'mob', mobId: a.id } : a.kind === 'villager' ? { kind: 'villager' } : { kind: 'boss' });
       return;
     }
-    // Event chest: below mobs, above blocks (a tap or a long-press both open it, never break it).
+    // Event chest: below mobs, above drops and blocks.
     const o = ray.origin, d = ray.direction;
     const mt = this.marker.hit(o.x, o.y, o.z, d.x, d.y, d.z);
     if (mt !== null && mt * d.length() < hitDist + MARKER_TAP_SLACK) {
-      // WorldTap gains { kind: 'event' } in the contract change (lead); cast until it lands.
-      this.emit({ kind: 'event' } as unknown as WorldTap);
+      this.emit({ kind: 'event' });
       return;
     }
-    if (!hit) return;
-    if (long) {
+    // Drops: an enlarged hit box that wins over the block they lie on.
+    const dh = this.dropsView.hit(ray);
+    const plantHit = !!hit && !this.terrain.standable(hit.x, hit.y, hit.z);
+    if (dh && (dh.t < hitDist + DROP_TAP_SLACK || plantHit)) {
+      this.emit({ kind: 'drop', dropId: dh.id });
+      return;
+    }
+    if (hit) {
       const block = this.terrain.get(hit.x, hit.y, hit.z);
-      if (!block) return;
-      try { navigator.vibrate?.(15); } catch { /* no haptics */ }
-      this.emit({ kind: 'break', x: hit.x, y: hit.y, z: hit.z, block });
-      return;
+      if (block) {
+        const feet = this.avatar.feetCell();
+        this.emit({
+          kind: 'block', x: hit.x, y: hit.y, z: hit.z, block,
+          place: placeCellFor(this.terrain.grid, hit, feet),
+          inReach: inReachCell(feet, hit, this.reach),
+        });
+        return;
+      }
     }
-    const px = hit.x + hit.nx, py = hit.y + hit.ny, pz = hit.z + hit.nz;
-    const inside = hit.nx === 0 && hit.ny === 0 && hit.nz === 0;
-    if (!inside && this.terrain.grid.inBounds(px, py, pz) && this.terrain.grid.get(px, py, pz) === 0) {
-      this.emit({ kind: 'place', x: px, y: py, z: pz });
-    } else {
-      this.emit({ kind: 'ground', x: hit.x, z: hit.z });
-    }
+    // Empty (sky past the rim): walk toward where the ray crosses the figure's feet level.
+    const g = this.terrain.grid;
+    const plane = this.tmpPlane.set(UP, -this.avatar.pos.y);
+    if (!ray.intersectPlane(plane, this.planeHit)) return;
+    const gx = Math.floor(this.planeHit.x), gz = Math.floor(this.planeHit.z);
+    if (gx < 0 || gz < 0 || gx >= g.sx || gz >= g.sz) return;
+    this.emit({ kind: 'ground', x: gx, z: gz });
   }
 
-  private emit(t: WorldTap): void {
+  private emit(t: WorldTapNext): void {
     for (const cb of this.tapCbs) cb(t);
   }
 
-  onTap(cb: (t: WorldTap) => void): void { this.tapCbs.push(cb); }
+  onTap(cb: (t: WorldTapNext) => void): void { this.tapCbs.push(cb); }
+
+  // ───────────── reach, highlight, projection ─────────────
+
+  setReach(r: Reach): void {
+    this.reach = { radius: r.radius, up: r.up, down: r.down };
+    this.reachRing.setRadius(r.radius);
+  }
+
+  showReach(on: boolean): void { this.reachRing.show(on); }
+
+  highlight(cell: { x: number; y: number; z: number } | null): void {
+    this.highlighted = !!cell;
+    this.outline.visible = !!cell;
+    if (cell) { this.outline.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5); this.outline.scale.setScalar(1); }
+  }
+
+  project(x: number, y: number, z: number): { x: number; y: number } | null {
+    const el = this.renderer?.domElement;
+    if (!el || !this.container) return null;
+    this.controls?.update(0, this.camera);
+    this.camera.updateMatrixWorld();
+    const v = this.projV.set(x, y, z).project(this.camera);
+    if (!Number.isFinite(v.x) || v.z < -1 || v.z > 1) return null;
+    const w = el.clientWidth || 1, h = el.clientHeight || 1;
+    return { x: (v.x + 1) * 0.5 * w, y: (1 - v.y) * 0.5 * h };
+  }
+
+  /**
+   * Canvas-local CSS px of a spot on the index-th live mob (setMobs order) that a tap there
+   * picks that mob, or null (no such mob, dying, off screen or not mounted). Test/debug hook.
+   */
+  mobScreen(index: number): { x: number; y: number } | null {
+    let i = 0;
+    for (const a of this.actors.mobs.values()) {
+      if (a.dying >= 0) continue;
+      if (i++ !== index) continue;
+      const h = a.model.height * a.scale;
+      for (const f of MOB_PROBE) {
+        const p = this.project(a.pos.x, a.model.root.position.y + h * f, a.pos.z);
+        if (!p) continue;
+        const ray = this.screenRay(p.x, p.y);
+        if (ray && this.actors.hit(ray)?.actor === a) return p;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  // ───────────── walking ─────────────
+
+  walkTo(target: WalkTarget, stopWithin = 0): Promise<WalkResult> {
+    if (this.walk) this.endWalk('cancelled');
+    const t = this.resolveTarget(target);
+    if (!t) return Promise.resolve('nearest');
+    const r = findPath(this.pathGrid, this.avatar.feetCell(), t, Math.max(0, stopWithin));
+    if (r.path.length === 0) {
+      if (this.avatar.isMoving()) this.avatar.stop();
+      return Promise.resolve(r.status);
+    }
+    this.avatar.walkPath(r.path);
+    return new Promise((resolve) => { this.walk = { resolve, status: r.status, elapsed: 0 }; });
+  }
+
+  walkAvatarTo(x: number, z: number): void { void this.walkTo({ x, z }); }
+
+  private resolveTarget(t: WalkTarget): PathTarget | null {
+    if ('mobId' in t) {
+      const a = this.actors.mobs.get(t.mobId);
+      return a && a.dying < 0 ? { x: a.pos.x, z: a.pos.z, point: true } : null;
+    }
+    if ('actor' in t) {
+      if (t.actor === 'event') { const c = this.marker.cell(); return c ? { x: c.x, z: c.z } : null; }
+      const a = t.actor === 'villager' ? this.actors.villager : this.actors.boss;
+      return a ? { x: a.pos.x, z: a.pos.z, point: true } : null;
+    }
+    if ('dropId' in t) {
+      const p = this.dropsView.position(t.dropId);
+      return p ? { x: Math.floor(p.x), z: Math.floor(p.z) } : null;
+    }
+    return { x: Math.floor(t.x), z: Math.floor(t.z) };
+  }
+
+  private endWalk(r: WalkResult): void {
+    const w = this.walk;
+    if (!w) return;
+    this.walk = null;
+    w.resolve(r);
+  }
+
+  private updateWalk(dt: number): void {
+    const moving = this.avatar.isMoving();
+    if (this.walk) {
+      this.walk.elapsed += dt;
+      if (!moving) this.endWalk(this.walk.status);
+      else if (this.walk.elapsed > WALK_TIMEOUT_S) { this.avatar.stop(); this.endWalk('nearest'); }
+    }
+    if (this.moveCbs.length) {
+      this.moveT += dt;
+      // ~10 Hz while moving, plus one final report when the figure stops.
+      if ((moving && this.moveT >= MOVE_EVERY_S) || (!moving && this.wasMoving)) {
+        this.moveT = 0;
+        const p = this.avatarPos();
+        for (const cb of this.moveCbs) cb(p);
+      }
+    }
+    this.wasMoving = moving;
+  }
+
+  avatarPos(): { x: number; y: number; z: number } {
+    const p = this.avatar.pos;
+    return { x: p.x, y: p.y, z: p.z };
+  }
+
+  onAvatarMove(cb: (p: { x: number; y: number; z: number }) => void): void { this.moveCbs.push(cb); }
+
+  setCameraFollow(on: boolean): void { this.follow = on; }
+
+  /** Soft follow: the orbit target drifts toward the figure outside a deadzone; yaw and zoom stay the child's. */
+  private followAvatar(dt: number, now: number): void {
+    const c = this.controls!;
+    if (now - c.lastDragAt < FOLLOW_PAUSE_MS || dt <= 0) return;
+    const p = this.avatar.pos;
+    const dx = p.x - c.target.x, dz = p.z - c.target.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= FOLLOW_DEADZONE) return;
+    const move = (d - FOLLOW_DEADZONE) * Math.min(1, FOLLOW_RATE * dt);
+    c.target.x += (dx / d) * move;
+    c.target.z += (dz / d) * move;
+  }
+
+  // ───────────── drops & ores ─────────────
+
+  setDrops(drops: DropLike[]): void { this.dropsView.set(drops); }
+
+  collectFx(dropId: number): void {
+    const p = this.dropsView.position(dropId);
+    if (p) for (let k = 0; k < 3; k++) this.particles.spark(p.x, p.y + 0.4, p.z, 0xfff6c0);
+    this.dropsView.collect(dropId);
+  }
+
+  /**
+   * Ore spots are real voxels: a new spot is placed into its (air) cell, a spot that
+   * left the list has its ore voxel removed. Only spots whose voxel is that ore glow.
+   */
+  setOres(ores: OreLike[]): void {
+    const next = ores.slice(0, MAX_ORES);
+    for (const o of this.ores) {
+      if (next.some((n) => n.id === o.id)) continue;
+      if (this.terrain.get(o.x, o.y, o.z) === o.block) this.setBlock(o.x, o.y, o.z, null);
+    }
+    for (const o of next) if (this.terrain.get(o.x, o.y, o.z) === null) this.setBlock(o.x, o.y, o.z, o.block);
+    this.ores = next.map((o) => ({ ...o }));
+    this.oresView.set(this.ores.filter((o) => this.terrain.get(o.x, o.y, o.z) === o.block));
+  }
+
+  oreCandidates(): { x: number; y: number; z: number }[] {
+    const ex: { x: number; z: number }[] = [this.avatar.current(), this.avatar.cell()];
+    for (const a of this.actors.mobs.values()) ex.push({ x: Math.floor(a.pos.x), z: Math.floor(a.pos.z) });
+    for (const a of [this.actors.villager, this.actors.boss]) if (a) ex.push({ x: Math.floor(a.pos.x), z: Math.floor(a.pos.z) });
+    const m = this.marker.cell();
+    if (m) ex.push({ x: m.x, z: m.z });
+    for (const o of this.ores) ex.push({ x: o.x, z: o.z });
+    return oreCandidateCells(this.terrain.grid, ex, { grid: this.pathGrid, from: this.avatar.feetCell(), reach: this.reach });
+  }
+
+  // ───────────── night approach ─────────────
+
+  setMobApproach(opts: { speed: number; contactDist: number } | null): void {
+    this.approachOpts = opts ? { speed: opts.speed, contactDist: opts.contactDist } : null;
+    this.contactT = 0;
+    if (!opts) this.actors.stopApproach();
+  }
+
+  onMobContact(cb: (mobId: string) => void): void { this.contactCbs.push(cb); }
+
+  private updateApproach(dt: number): void {
+    const o = this.approachOpts!;
+    const d = this.actors.approach(dt, this.avatar.pos, o.speed, o.contactDist, this.planApproach);
+    this.contactT -= dt;
+    const id = this.actors.approachId;
+    if (d < 0 || !id || d > o.contactDist || this.contactT > 0) return;
+    this.contactT = CONTACT_REPEAT_S;
+    for (const cb of this.contactCbs) cb(id);
+  }
 
   // ───────────── world data ─────────────
 
   load(world: SaveState['world'], biomeIds: string[]): void {
+    this.endWalk('cancelled');
     const grid = VoxelGrid.fromSave(world);
     this.biomes = biomeIds.slice();
     this.terrain.load(grid);
@@ -613,8 +865,6 @@ class IslandView implements WorldView {
     this.avatar.setSkin(skin);
   }
 
-  walkAvatarTo(x: number, z: number): void { this.avatar.walkTo(x, z); }
-
   burst(x: number, y: number, z: number, block: BlockId): void {
     this.particles.burst(x, y, z, this.atlas.colors.get(block) ?? [0x888888]);
   }
@@ -631,9 +881,24 @@ class IslandView implements WorldView {
     });
   }
 
-  debug() {
+  private mobList(): { id: string; x: number; y: number; z: number }[] {
+    const out: { id: string; x: number; y: number; z: number }[] = [];
+    for (const a of this.actors.mobs.values()) {
+      if (a.dying < 0) out.push({ id: a.id, x: Math.round(a.pos.x * 100) / 100, y: Math.round(a.pos.y * 100) / 100, z: Math.round(a.pos.z * 100) / 100 });
+    }
+    return out;
+  }
+
+  debug(): WorldDebug {
     const a = this.avatar.current();
-    return { blocks: this.terrain.count(), mobs: this.actors.count(), night: this.night, fps: this.fps, avatar: { x: a.x, z: a.z }, event: this.marker.debugInfo() };
+    return {
+      blocks: this.terrain.count(), mobs: this.actors.count(), night: this.night, fps: this.fps,
+      avatar: { x: a.x, y: Math.round(this.avatar.pos.y * 100) / 100, z: a.z },
+      walking: this.avatar.isMoving(), drops: this.dropsView.count(), ores: this.oresView.count(),
+      approaching: !!this.approachOpts && this.actors.approachId !== null,
+      event: this.marker.debugInfo(),
+      mobList: this.mobList(),
+    };
   }
 }
 

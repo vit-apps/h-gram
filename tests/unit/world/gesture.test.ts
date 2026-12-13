@@ -22,27 +22,56 @@ describe('Gestures', () => {
     expect(evs[1]).toMatchObject({ type: 'tap', x: 103, y: 102 });
   });
 
-  it('a slow still press (250–450 ms) is neither tap nor long-press', () => {
+  it('a slow child tap (about 500 ms) is still a tap', () => {
     const evs = run((g, out) => {
       const p = push(out);
       p(g.down(1, 10, 10, 0));
-      p(g.tick(300));
-      p(g.up(1, 10, 10, 320));
+      p(g.up(1, 10, 10, 500));
+    });
+    expect(evs.map((e) => e.type)).toEqual(['press', 'tap']);
+  });
+
+  it('a held still press (>= 600 ms) is not a tap', () => {
+    const evs = run((g, out) => {
+      const p = push(out);
+      p(g.down(1, 10, 10, 0));
+      p(g.up(1, 10, 10, 800));
     });
     expect(evs.map((e) => e.type)).toEqual(['press', 'release']);
   });
 
-  it('holding 450 ms still fires a long-press once, and release does not tap', () => {
+  it('tap thresholds: 599 ms and 8 px is a tap, 600 ms is not, 9 px is not', () => {
+    const tapAt = (ms: number, px: number) => run((g, out) => {
+      const p = push(out);
+      p(g.down(1, 0, 0, 0));
+      p(g.move(1, px, 0, ms / 2));
+      p(g.up(1, px, 0, ms));
+    }).some((e) => e.type === 'tap');
+    expect(tapAt(599, 8)).toBe(true);
+    expect(tapAt(600, 0)).toBe(false);
+    expect(tapAt(100, 9)).toBe(false);
+  });
+
+  it('a held press never emits a long-press (tap is the only action gesture)', () => {
     const evs = run((g, out) => {
       const p = push(out);
       p(g.down(1, 50, 60, 0));
-      p(g.tick(200));
-      p(g.tick(460));
-      p(g.tick(600));
-      p(g.up(1, 50, 60, 700));
+      for (let t = 50; t <= 2000; t += 50) p(g.tick(t));
+      p(g.up(1, 50, 60, 2000));
     });
-    expect(evs.map((e) => e.type)).toEqual(['press', 'longpress']);
-    expect(evs[1]).toMatchObject({ x: 50, y: 60 });
+    const types = evs.map((e) => e.type as string);
+    expect(types).toEqual(['press', 'release']);
+    expect(types).not.toContain('longpress');
+    expect(types).not.toContain('tap');
+  });
+
+  it('two quick taps are two taps (no double-tap gesture)', () => {
+    const evs = run((g, out) => {
+      const p = push(out);
+      p(g.down(1, 5, 5, 0)); p(g.up(1, 5, 5, 60));
+      p(g.down(2, 5, 5, 120)); p(g.up(2, 5, 5, 180));
+    });
+    expect(evs.filter((e) => e.type === 'tap').length).toBe(2);
   });
 
   it('dragging more than 8 px orbits and cancels tap/long-press', () => {
@@ -58,7 +87,6 @@ describe('Gestures', () => {
     expect(types[0]).toBe('press');
     expect(types).toContain('cancel');
     expect(types).not.toContain('tap');
-    expect(types).not.toContain('longpress');
     const orbit = evs.filter((e) => e.type === 'orbit');
     const dx = orbit.reduce((s, e) => s + (e.type === 'orbit' ? e.dx : 0), 0);
     expect(dx).toBe(30);
@@ -77,5 +105,21 @@ describe('Gestures', () => {
     expect(pinch.length).toBe(1);
     expect(pinch[0]).toMatchObject({ scale: 2 });
     expect(evs.map((e) => e.type)).not.toContain('tap');
+  });
+
+  it('a pinch that ends with one finger lifted does not tap with the other', () => {
+    const evs = run((g, out) => {
+      const p = push(out);
+      p(g.down(1, 100, 100, 0));
+      p(g.down(2, 200, 100, 10));
+      p(g.up(2, 200, 100, 40));
+      p(g.up(1, 100, 100, 60));
+    });
+    expect(evs.map((e) => e.type)).not.toContain('tap');
+  });
+
+  it('module exports no long-press constant', async () => {
+    const mod = await import('../../../src/world/gesture');
+    expect('LONG_PRESS_MS' in mod).toBe(false);
   });
 });

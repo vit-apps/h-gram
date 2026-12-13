@@ -34,6 +34,9 @@ export function showDialog(root: HTMLElement, opts: DialogOpts): Promise<string>
             testid: b.testid,
             big: true,
             onClick: () => {
+              // the fade-out must not leave a second copy of the dialog findable (and tappable) in the DOM
+              scrim.style.pointerEvents = 'none';
+              scrim.querySelectorAll('[data-testid]').forEach((n) => n.removeAttribute('data-testid'));
               scrim.classList.add('scrim-out');
               setTimeout(() => scrim.remove(), 180);
               resolve(b.id);

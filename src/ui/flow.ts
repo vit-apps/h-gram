@@ -20,6 +20,7 @@ import { checkAchievements, recordExercise } from '../core/progression';
 import type { AchievementHints } from '../core/progression';
 import { heartsAtStake } from '../core/hearts';
 import { NO_PUZZLE } from '../content/puzzle-exclusions';
+import { exploreOf, maybeSpawnOre, pruneExplore } from '../core/explore';
 import { dailyEventReady, grantBossMap, offerDailyEvent } from '../core/events';
 import { pruneNight, shouldStartNight, startNight } from '../core/scheduler';
 import { ACHIEVEMENTS, G } from '../i18n/he-game';
@@ -306,4 +307,36 @@ export function offerDailyEventNow(ctx: AppCtx): boolean {
 /** Grants the boss treasure map; false when none was granted (two maps already waiting). */
 export function dropBossMap(ctx: AppCtx, state: SaveState): boolean {
   return grantBossMap(state, ctx.now(), ctx.rng) != null;
+}
+
+// ───────────── walking, drops and ore spots (ADR-0043) ─────────────
+
+/** Push the saved ground drops and glowing ores into the 3D world. */
+export function syncExploreWorld(ctx: AppCtx): void {
+  const ex = exploreOf(ctx.store.get());
+  ctx.world.setDrops(ex.drops);
+  ctx.world.setOres(ex.ores);
+}
+
+/** On world mount: forget ores whose block is gone and lift drops that ended up inside blocks. */
+export function pruneExploreNow(ctx: AppCtx): void {
+  ctx.store.update((s) => { pruneExplore(s, (x, y, z) => ctx.world.getBlock(x, y, z)); });
+}
+
+/**
+ * Maybe a glowing ore appears (after a completed round, or the first visit of a new day).
+ * The ore is a real block on top of the island: this sets it, shows it and tells the child.
+ */
+export function spawnOreNow(ctx: AppCtx, trigger: 'round' | 'daily'): boolean {
+  const candidates = ctx.world.oreCandidates();
+  const me = ctx.world.avatarPos();
+  let spawned: ReturnType<typeof maybeSpawnOre> = null;
+  ctx.store.update((s) => { spawned = maybeSpawnOre(s, candidates, ctx.rng, ctx.now(), trigger, { x: me.x, z: me.z }); });
+  const ore = spawned as ReturnType<typeof maybeSpawnOre>;
+  if (!ore) return false;
+  ctx.world.setBlock(ore.x, ore.y, ore.z, ore.block);
+  syncExploreWorld(ctx);
+  ctx.audio.sfx('unlock');
+  ctx.toast(G.ore.appeared);
+  return true;
 }

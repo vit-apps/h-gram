@@ -5,6 +5,7 @@ import { mustRest } from './hearts';
 import { bossProgress, bossReady } from './progression';
 import { villagerList } from './quests';
 import { eventsVisible, liveOffers, type EventKind } from './events';
+import { exploreOf } from './explore';
 
 /**
  * "What should I do next?" for the world screen. Pure; the UI turns it into one goal chip.
@@ -22,6 +23,8 @@ export type Goal =
   | { kind: 'night'; mobs: number }
   | { kind: 'boss' }
   | { kind: 'event'; event: EventKind }
+  /** A glowing ore spot ('סלע נוצץ', ADR-0043): tap walks there. The one nearest the saved avatar cell. */
+  | { kind: 'ore'; oreId: number }
   | { kind: 'craft'; recipe: CraftId }
   | { kind: 'boss-progress'; missing: number }
   | { kind: 'quest' }
@@ -38,7 +41,7 @@ function missingFor(state: SaveState, recipe: Recipe): Drop[] {
 }
 
 /**
- * Priority: rest → night → boss ready → a waiting special event → a new affordable recipe → boss almost awake →
+ * Priority: rest → night → boss ready → a waiting special event → an ore spot → a new affordable recipe → boss almost awake →
  * villager quest → the closest new recipe (what's missing) → words until the boss → mine.
  * "New" recipe = the child owns none of its result yet. Recipes are taken in table order.
  */
@@ -51,6 +54,13 @@ export function nextGoal(
   // a waiting event (daily gift or boss map) is the next most exciting thing; read-only check
   const live = eventsVisible(state) ? liveOffers(state, now)[0] : undefined;
   if (live) return { kind: 'event', event: live.kind };
+  // an ore spot: an exciting, spelling-gated target on the island (rest and night returned above)
+  const a = state.world.avatar;
+  const ore = exploreOf(state).ores.reduce<{ id: number; d: number } | null>((best, o) => {
+    const d = Math.hypot(o.x - a.x, o.z - a.z);
+    return !best || d < best.d ? { id: o.id, d } : best;
+  }, null);
+  if (ore) return { kind: 'ore', oreId: ore.id };
 
   const fresh = recipes.filter((r) => recipeUnlocked(state, r) && invCount(state, r.id) === 0);
   const craftable = fresh.find((r) => affordable(state, r));

@@ -259,6 +259,18 @@ export interface Settings {
   speechRate: number;
 }
 
+export interface GroundDrop { id: number; item: InventoryId; count: number; x: number; y: number; z: number }
+export interface OreSpot { id: number; block: 'coal-ore' | 'iron-ore' | 'gold-ore' | 'diamond-ore'; x: number; y: number; z: number; day: string }
+export interface ExploreState {
+  drops: GroundDrop[];
+  ores: OreSpot[];
+  nextId: number;
+  oreDay: string | null;
+  oreSpawnsToday: number;
+  miningRoundsDone: number;
+  tutorial: { walk: boolean; ring: boolean; skipped: boolean };
+}
+
 export interface SaveState {
   version: 1;
   createdAt: number;
@@ -276,6 +288,7 @@ export interface SaveState {
   settings: Settings;
   parentLists: ParentList[];
   events: EventsState;
+  explore: ExploreState;
 }
 
 export const MAX_HEARTS = 5;

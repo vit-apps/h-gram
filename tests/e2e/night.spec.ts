@@ -79,3 +79,19 @@ test('night: a wrong answer against a mob costs a heart and the mob stays', asyn
   expect(st.hearts).toBe(4);
   expect(st.night.mobs).toEqual(['w-door']);
 });
+
+/** ADR-0043: at night the island is still safe to look at. Only the spelling fight can cost a heart. */
+test('night: the island at night shows the banner, costs nothing and the banner opens the night screen', async ({ game, page }) => {
+  const { openFlat, dbg } = await import('./world-helpers');
+  await openFlat(game, {
+    half: 6,
+    state: (st) => { st.night = { active: true, mobs: ['w-door', 'w-bed'], lastNightDay: null, pendingMisses: [] }; st.hearts = 5; },
+  });
+  expect((await dbg(page)).night).toBe(true);
+  expect((await dbg(page)).approaching, 'no creature moves during the first seconds').toBe(false);
+  expect((await game.state()).hearts).toBe(5);
+  await expect(page.locator(tid('night-banner'))).toBeVisible();
+  await page.locator(tid('night-banner')).click({ force: true });
+  await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'night');
+  await expect(page.locator(tid('mob-card'))).toHaveCount(2);
+});

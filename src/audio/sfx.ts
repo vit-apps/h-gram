@@ -15,6 +15,17 @@ type SfxKey = SfxName | 'chest-open' | 'tile-flip';
 /** Rising pentatonic ladder for consecutive tile flips (MIDI), capped so long words stay pleasant. */
 export const TILE_FLIP_LADDER = [72, 74, 76, 79, 81, 84, 86, 88] as const;
 
+/** Consecutive pickups closer together than this climb in pitch; a longer pause resets the chain. */
+export const PICKUP_CHAIN_SECONDS = 1;
+/** The chain stops climbing after this many steps (a long pile never gets shrill). */
+export const PICKUP_MAX_STEPS = 4;
+/** Whole-tone steps: 0, 2, 4, 6, 8 semitones above the base pop. */
+export const PICKUP_STEP_SEMITONES = 2;
+
+/** Island sfx that fire in bursts (multi-drop pickups, quick taps): at most one per window each. */
+export const RATE_LIMITED_SFX = ['pickup', 'break', 'place'] as const;
+export const RATE_LIMIT_SECONDS = 0.06;
+
 export const SFX_RECIPES: Record<SfxKey, SfxRecipe> = {
   // UI tick
   tap(s, o, t) {
@@ -58,11 +69,12 @@ export const SFX_RECIPES: Record<SfxKey, SfxRecipe> = {
     noise(s, o, { t, dur: 0.06, peak: 0.2, filter: 'lowpass', freq: 700 });
   },
 
-  // Item pickup: quick two-note bloop upward
-  pickup(s, o, t) {
-    tone(s, o, { type: 'square', freq: m(79), t, dur: 0.06, peak: 0.1, lowpass: 3500 });
-    tone(s, o, { type: 'square', freq: m(86), t: t + 0.06, dur: 0.12, peak: 0.1, lowpass: 3500 });
-    tone(s, o, { type: 'sine', freq: m(91), t: t + 0.06, dur: 0.12, peak: 0.06 });
+  // Item pickup: a short bright pop (< 120 ms) that glides up. `variant` is the chain step
+  // (0..PICKUP_MAX_STEPS): consecutive pickups climb a whole-tone ladder so a pile sounds rewarding.
+  pickup(s, o, t, variant = 0) {
+    const step = Math.min(PICKUP_MAX_STEPS, Math.max(0, Math.floor(variant))) * PICKUP_STEP_SEMITONES;
+    tone(s, o, { type: 'square', freq: m(76 + step), freqEnd: m(83 + step), sweep: 0.05, t, dur: 0.08, peak: 0.1, attack: 0.004, lowpass: 3500 });
+    tone(s, o, { type: 'sine', freq: m(88 + step), freqEnd: m(95 + step), sweep: 0.05, t: t + 0.01, dur: 0.07, peak: 0.07, attack: 0.004 });
   },
 
   // Crafting: three hammer taps, then a sparkle

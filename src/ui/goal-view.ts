@@ -5,7 +5,7 @@ import { EVENT_EMOJI } from './screens/event-kit';
 import { BOSS_FEMININE, BOSS_NAMES, G, itemName } from '../i18n/he-game';
 
 /** Which element of the world HUD gently pulses for this goal. */
-export type GoalTarget = 'mine' | 'craft' | 'night' | 'boss' | 'quest' | 'rest' | 'event';
+export type GoalTarget = 'mine' | 'craft' | 'night' | 'boss' | 'quest' | 'rest' | 'event' | 'ore';
 
 export interface GoalView {
   kind: Goal['kind'];
@@ -15,6 +15,8 @@ export interface GoalView {
   /** Recipe to highlight on the crafting screen. */
   recipe?: string;
   target: GoalTarget;
+  /** For the 'ore' goal: the glowing rock to walk to (a tap does not leave the island). */
+  oreId?: number;
 }
 
 export function describeGoal(goal: Goal, boss: BossKind): GoalView {
@@ -34,6 +36,8 @@ export function describeGoal(goal: Goal, boss: BossKind): GoalView {
       };
     case 'event':
       return { kind: 'event', icon: EVENT_EMOJI[goal.event], text: G.events.chip, route: 'event', target: 'event' };
+    case 'ore':
+      return { kind: 'ore', icon: '✨', text: G.ore.goal, route: 'world', target: 'ore', oreId: goal.oreId };
     case 'quest':
       return { kind: 'quest', icon: '🧑‍🌾', text: G.goal.quest, route: 'quest', target: 'quest' };
     case 'collect': {

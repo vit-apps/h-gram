@@ -1,7 +1,12 @@
-/** World HUD: hearts, XP, mode buttons, hotbar, night banner. Taps on the island go through WorldView.onTap. */
+/** World HUD: hearts, XP, mode buttons, hotbar, night banner. One gesture on the island: a tap (ADR-0043). */
 import type { AppCtx, ScreenId, WorldTap, WorldView } from '../../app/contracts';
-import { breakBlock, placeBlock } from '../../core/economy';
+import { invCount, placeBlock } from '../../core/economy';
 import { liveOffers } from '../../core/events';
+import {
+  breakToDrop, collectDrops, approachReady, exploreOf, inReach, markRingUsed, markWalked, NIGHT_APPROACH, REACH,
+  skipTutorial, tutorialStep,
+} from '../../core/explore';
+import type { GroundDrop, OreSpot } from '../../core/explore';
 import { mustRest } from '../../core/hearts';
 import { nextGoal } from '../../core/goals';
 import { bossReady } from '../../core/progression';
@@ -9,28 +14,49 @@ import { isSessionStart } from '../../core/scheduler';
 import { villagerList } from '../../core/quests';
 import type { BlockId, SaveState } from '../../core/types';
 import { G } from '../../i18n/he-game';
+import { createActionRing } from '../components/action-ring';
+import type { ActionRing, RingPlace } from '../components/action-ring';
 import { stoneButton } from '../components/button';
 import { createHotbar } from '../components/hotbar';
 import { createHud } from '../components/hud';
+import { createTutorialHint } from '../components/tutorial-hint';
 import { h, pulse } from '../dom';
-import { awardAchievements, currentBossKind, maybeStartNight } from '../flow';
+import { awardAchievements, currentBossKind, maybeStartNight, pruneExploreNow, spawnOreNow, syncExploreWorld } from '../flow';
 import { describeGoal } from '../goal-view';
 import type { GoalTarget } from '../goal-view';
 import { itemIdOfMob, syncHotbar } from '../format';
-import { invCount } from '../../core/economy';
 import { defineScreen } from '../screen-kit';
 import { session } from '../session';
 import { fightMob } from './night';
 import { EVENT_EMOJI, MARKER_OF, eventName } from './event-kit';
 
-/** onTap can only be registered, not removed: register once per world and dispatch to the active screen. */
-const dispatchers = new WeakMap<WorldView, { handler: ((t: WorldTap) => void) | null }>();
+type BlockTap = Extract<WorldTap, { kind: 'block' }>;
+type AvatarPos = ReturnType<WorldView['avatarPos']>;
+type WalkTarget = Parameters<WorldView['walkTo']>[0];
+type WalkResult = Awaited<ReturnType<WorldView['walkTo']>>;
 
-function tapDispatcher(world: WorldView): { handler: ((t: WorldTap) => void) | null } {
+/** Walking to a creature, the villager, the boss or the chest: stop this close, then the encounter starts. */
+const ENCOUNTER_STOP = 1.3;
+/** Walking to a glowing rock: stop this close (well inside the reach circle), then its ring opens. */
+const ORE_STOP = 1.3;
+/** A glowing rock far away is reached in two steps; this is the poll for "may the creature move yet?". */
+const APPROACH_POLL_MS = 500;
+
+/** The world only lets us register taps, avatar moves and mob contacts, never remove them: register once per world and dispatch to the active screen. */
+interface WorldHandlers {
+  tap: ((t: WorldTap) => void) | null;
+  move: ((p: AvatarPos) => void) | null;
+  contact: ((mobId: string) => void) | null;
+}
+const dispatchers = new WeakMap<WorldView, WorldHandlers>();
+
+function worldHandlers(world: WorldView): WorldHandlers {
   let d = dispatchers.get(world);
   if (!d) {
-    const created: { handler: ((t: WorldTap) => void) | null } = { handler: null };
-    world.onTap((t) => created.handler?.(t));
+    const created: WorldHandlers = { tap: null, move: null, contact: null };
+    world.onTap((t) => created.tap?.(t));
+    world.onAvatarMove((p) => created.move?.(p));
+    world.onMobContact((mobId) => created.contact?.(mobId));
     dispatchers.set(world, created);
     d = created;
   }
@@ -82,11 +108,12 @@ export const worldScreen = defineScreen({
       onClick: () => { void ctx.router.go(mustRest(ctx.store.get()) ? 'recovery' : 'mining'); },
     });
     const craftBtn = stoneButton({ label: G.hud.craft, icon: '🧰', stacked: true, testid: 'btn-crafting', onClick: () => { void ctx.router.go('crafting'); } });
+    const bagBtn = stoneButton({ label: G.hud.bag, icon: '🎒', stacked: true, testid: 'btn-inventory', onClick: () => { void ctx.router.go('inventory'); } });
     const goalHost = h('div', { class: 'goal-host' });
     const actions = h('div', { class: 'actions' },
       mineBtn,
       craftBtn,
-      stoneButton({ label: G.hud.bag, icon: '🎒', stacked: true, testid: 'btn-inventory', onClick: () => { void ctx.router.go('inventory'); } }),
+      bagBtn,
       stoneButton({ label: G.hud.map, icon: '🗺', stacked: true, testid: 'btn-map', onClick: () => { void ctx.router.go('map'); } }),
       stoneButton({ label: G.hud.film, icon: '📹', stacked: true, testid: 'btn-share', onClick: () => { void ctx.router.go('share'); } }),
     );
@@ -96,7 +123,12 @@ export const worldScreen = defineScreen({
       ctx.audio.sfx('tap');
       refresh(ctx.store.get());
     });
-    const bottom = h('div', { class: 'world-bottom' }, goalHost, actions, hotbar.el);
+    // first steps: one short hint above the goal chip, with a skip button
+    const tutorial = createTutorialHint(() => {
+      ctx.store.update((st) => { skipTutorial(st); });
+      ctx.audio.sfx('tap');
+    });
+    const bottom = h('div', { class: 'world-bottom' }, tutorial.el, goalHost, actions, hotbar.el);
     el.append(top, banners, bottom);
 
     let busy = false;
@@ -128,6 +160,9 @@ export const worldScreen = defineScreen({
       session.hotbar = syncHotbar(session.hotbar, s.inventory as Record<string, number>);
       if (!session.selected || !session.hotbar.includes(session.selected)) session.selected = session.hotbar[0] ?? null;
       hotbar.update(session.hotbar, (id) => invCount(s, id), session.selected);
+      tutorial.set(tutorialStep(s));
+      if (ring && ringTap) ring.setPlace(placeInfo(ringTap));
+      syncApproach(s);
 
       const goal = describeGoal(
         nextGoal(s, ctx.content.all(), ctx.content.biomes(), ctx.content.recipes(), ctx.now()),
@@ -171,15 +206,24 @@ export const worldScreen = defineScreen({
       craftBtn.classList.toggle('btn-pulse', goal.target === 'craft' && !placeHint());
 
       // one tappable goal: "what do I do next?"
-      const goalSig = placeHint() ? 'place' : `${goal.kind}|${goal.text}|${goal.route}|${goal.recipe ?? ''}`;
+      // while a first-steps tutorial chip is up, the goal chip stays hidden so two chips never compete
+      const tutorialOn = tutorialStep(s) !== null;
+      const goalSig = tutorialOn && !placeHint() ? 'tutorial' : placeHint() ? 'place' : `${goal.kind}|${goal.text}|${goal.route}|${goal.recipe ?? ''}`;
       if (goalSig !== goalSigPrev) {
         goalSigPrev = goalSig;
-        goalHost.replaceChildren(placeHint()
+        goalHost.replaceChildren(...(tutorialOn && !placeHint() ? [] : [placeHint()
           ? h('div', { class: 'goal-chip goal-place', testid: 'place-hint', role: 'status' }, h('span', { class: 'goal-ico', 'aria-hidden': 'true' }, '👆'), h('span', { class: 'goal-text' }, G.hud.placeHint))
           : h('button', {
             type: 'button', class: `goal-chip goal-${goal.kind}`, testid: 'goal-chip', 'data-goal': goal.kind, 'data-route': goal.route,
-            onclick: () => { void ctx.router.go(goal.route, goal.recipe ? { recipe: goal.recipe } : undefined); },
-          }, h('span', { class: 'goal-ico', 'aria-hidden': 'true' }, goal.icon), h('span', { class: 'goal-text' }, goal.text)));
+            onclick: () => {
+              if (goal.kind === 'ore') {
+                const ore = exploreOf(ctx.store.get()).ores.find((o) => o.id === goal.oreId);
+                if (ore) void goToOre(ore);
+                return;
+              }
+              void ctx.router.go(goal.route, goal.recipe ? { recipe: goal.recipe } : undefined);
+            },
+          }, h('span', { class: 'goal-ico', 'aria-hidden': 'true' }, goal.icon), h('span', { class: 'goal-text' }, goal.text))]));
       }
     }
 
@@ -193,67 +237,282 @@ export const worldScreen = defineScreen({
       syncEventMarker(s);
     }
 
+    // ── the action ring: a tap on a block near the figure opens two buttons ──
+    let ring: ActionRing | null = null;
+    let ringTap: BlockTap | null = null;
+
+    const oreAt = (x: number, y: number, z: number): OreSpot | undefined =>
+      exploreOf(ctx.store.get()).ores.find((o) => o.x === x && o.y === y && o.z === z);
+
+    function placeInfo(t: BlockTap): RingPlace {
+      const block = session.selected;
+      const count = block ? invCount(ctx.store.get(), block) : 0;
+      // an empty hotbar means nothing to choose from: send the child to mine (ADR-0043)
+      if (session.hotbar.length === 0) return { state: 'out-of-blocks', block: null, count: 0 };
+      if (!block) return { state: 'no-block', block: null, count: 0 };
+      if (count <= 0) return { state: 'out-of-blocks', block, count: 0 };
+      if (!t.place) return { state: 'no-room', block, count };
+      return { state: 'ok', block, count };
+    }
+
+    /** The block's place on screen, in px inside this screen's container (null when it is off screen). */
+    function anchorOf(t: { x: number; y: number; z: number }): { x: number; y: number } | null {
+      const p = ctx.world.project(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+      if (!p) return null;
+      const host = el.getBoundingClientRect();
+      const canvas = ctx.world.canvas().getBoundingClientRect();
+      return { x: p.x + canvas.left - host.left, y: p.y + canvas.top - host.top };
+    }
+
+    function closeRing(): void {
+      if (!ring) return;
+      ring.destroy();
+      ring = null;
+      ringTap = null;
+      ctx.world.highlight(null);
+    }
+
+    function openRing(t: BlockTap): void {
+      closeRing();
+      const isOre = !!oreAt(t.x, t.y, t.z);
+      ringTap = t;
+      ring = createActionRing({
+        host: el,
+        anchor: anchorOf(t),
+        ore: isOre,
+        place: placeInfo(t),
+        onBreak: () => breakFromRing(t),
+        onPlace: () => placeFromRing(t),
+        onClose: closeRing,
+      });
+      ctx.world.highlight({ x: t.x, y: t.y, z: t.z });
+      ctx.audio.sfx('tap');
+    }
+
+    function ringUsed(): void {
+      if (tutorialStep(ctx.store.get()) !== null) ctx.store.update((st) => { markRingUsed(st); });
+    }
+
+    function startOreRound(ore: OreSpot): void {
+      closeRing();
+      void ctx.router.go(mustRest(ctx.store.get()) ? 'recovery' : 'mining', mustRest(ctx.store.get()) ? undefined : { ore: String(ore.id) });
+    }
+
+    function breakFromRing(t: BlockTap): void {
+      const ore = oreAt(t.x, t.y, t.z);
+      if (ore) { startOreRound(ore); return; }
+      let drop: GroundDrop | null = null;
+      ctx.store.update((st) => { drop = breakToDrop(st, t.block, t.x, t.y, t.z); });
+      if (!drop) {
+        // only the island's bottom layer is refused
+        ctx.toast(G.hud.noBreakBottom);
+        return;
+      }
+      ctx.world.setBlock(t.x, t.y, t.z, null);
+      ctx.world.burst(t.x, t.y, t.z, t.block);
+      ctx.audio.sfx('break');
+      ctx.world.setDrops(exploreOf(ctx.store.get()).drops);
+      ringUsed();
+      closeRing();
+    }
+
+    function placeFromRing(t: BlockTap): void {
+      const block: BlockId | null = session.selected;
+      const at = t.place;
+      if (!block || !at) { ring?.setPlace(placeInfo(t)); return; }
+      let ok = false;
+      ctx.store.update((st) => { ok = placeBlock(st, block); });
+      if (!ok) { ring?.setPlace(placeInfo(t)); return; }
+      session.placeHintUntil = 0;
+      ctx.world.setBlock(at.x, at.y, at.z, block);
+      ctx.audio.sfx('place');
+      awardAchievements(ctx);
+      ringUsed();
+      closeRing();
+    }
+
+    // a drag (rotate or zoom) closes the ring: it would point at the wrong place
+    const canvas = ctx.world.canvas();
+    canvas.addEventListener('pointerdown', closeRing);
+    env.onCleanup(() => canvas.removeEventListener('pointerdown', closeRing));
+
+    // ── walking ──
+    /** Walk to a target; the first real walk ends the first tutorial step. */
+    async function walk(target: WalkTarget, stopWithin?: number): Promise<WalkResult> {
+      closeRing();
+      const from = ctx.world.avatarPos();
+      const result = await ctx.world.walkTo(target, stopWithin);
+      if (!env.alive()) return 'cancelled';
+      const to = ctx.world.avatarPos();
+      if (Math.hypot(to.x - from.x, to.z - from.z) >= 1 && tutorialStep(ctx.store.get()) === 'walk') {
+        ctx.store.update((st) => { markWalked(st); });
+      }
+      return result;
+    }
+
+    /** Walk next to a glowing rock; its ring (just the pickaxe) opens on arrival. */
+    async function goToOre(ore: OreSpot): Promise<void> {
+      if (busy) return;
+      const result = await walk({ x: ore.x, z: ore.z }, ORE_STOP);
+      if (result === 'cancelled' || busy || !env.alive()) return;
+      const me = ctx.world.avatarPos();
+      if (!oreAt(ore.x, ore.y, ore.z) || !inReach(me, ore)) return;
+      openRing({ kind: 'block', x: ore.x, y: ore.y, z: ore.z, block: ore.block, place: null, inReach: true });
+    }
+
+    // ── encounters: creature, villager, boss, chest ──
+    let encounterSeq = 0;
+    let approachOn = false;
+    let approachTimer: ReturnType<typeof setTimeout> | null = null;
+    let nightSince = ctx.now();
+
+    function stopApproach(): void {
+      if (approachTimer) { clearTimeout(approachTimer); approachTimer = null; }
+      if (approachOn) { approachOn = false; ctx.world.setMobApproach(null); }
+    }
+
+    const nightWithMobs = (s: SaveState): boolean => s.night.active && s.night.mobs.length > 0;
+
+    /** At night, after the grace time and the cooldown, one creature drifts toward the figure. */
+    function armApproach(): void {
+      if (approachTimer) { clearTimeout(approachTimer); approachTimer = null; }
+      if (approachOn || busy || !env.alive() || !nightWithMobs(ctx.store.get())) return;
+      if (!approachReady(ctx.now(), nightSince, session.lastFightEndAt)) {
+        approachTimer = setTimeout(armApproach, APPROACH_POLL_MS);
+        return;
+      }
+      approachOn = true;
+      ctx.world.setMobApproach({ speed: NIGHT_APPROACH.speed, contactDist: NIGHT_APPROACH.contactDist });
+      ctx.toast(G.night.mobNear);
+    }
+
+    let nightWas = nightWithMobs(state0);
+    function syncApproach(s: SaveState): void {
+      const night = nightWithMobs(s);
+      if (night === nightWas) return;
+      nightWas = night;
+      if (night) { nightSince = ctx.now(); armApproach(); } else stopApproach();
+    }
+
+    function startFight(mobId: string): void {
+      if (busy) return;
+      busy = true;
+      encounterSeq += 1;
+      closeRing();
+      stopApproach();
+      tutorial.setHidden(true);
+      void fightMob(ctx, el, itemIdOfMob(mobId))
+        .catch((e: unknown) => console.error(e))
+        .finally(() => {
+          busy = false;
+          session.lastFightEndAt = ctx.now();
+          if (!env.alive()) return;
+          tutorial.setHidden(false);
+          syncScene();
+          refresh(ctx.store.get());
+          armApproach();
+        });
+    }
+
+    /** Walk up to something, then run its flow. It starts even when the figure could only get near (terrain never blocks an encounter). */
+    async function approach(target: WalkTarget, then: () => void): Promise<void> {
+      const seq = encounterSeq;
+      const result = await walk(target, ENCOUNTER_STOP);
+      if (result === 'cancelled' || busy || seq !== encounterSeq || !env.alive()) return;
+      then();
+    }
+
     // ── taps on the island ──
     const onTap = (t: WorldTap): void => {
       if (busy) return;
       switch (t.kind) {
-        case 'place': {
-          const block: BlockId | null = session.selected;
-          session.placeHintUntil = 0;
-          if (!block) { ctx.toast(G.hud.selectBlock); return; }
-          let ok = false;
-          ctx.store.update((s) => { ok = placeBlock(s, block); });
-          if (!ok) {
-            ctx.toast(G.hud.outOfBlocks);
-            pulse(mineBtn, 'nudge', 600);
-            return;
-          }
-          ctx.world.setBlock(t.x, t.y, t.z, block);
-          ctx.audio.sfx('place');
-                    awardAchievements(ctx);
+        case 'ground':
+          void walk({ x: t.x, z: t.z });
+          return;
+        case 'block': {
+          if (t.inReach) { openRing(t); return; }
+          // far away: walk there (a glowing rock opens its ring on arrival)
+          const ore = oreAt(t.x, t.y, t.z);
+          if (ore) void goToOre(ore);
+          else void walk({ x: t.x, z: t.z });
           return;
         }
-        case 'break': {
-          let ok = false;
-          ctx.store.update((s) => { ok = breakBlock(s, t.block, t.y); });
-          if (!ok) { ctx.toast(G.hud.noBreakBottom); return; }
-          ctx.world.setBlock(t.x, t.y, t.z, null);
-          ctx.world.burst(t.x, t.y, t.z, t.block);
-          ctx.audio.sfx('break');
+        case 'drop':
+          void walk({ dropId: t.dropId });
           return;
-        }
-        case 'mob': {
-          busy = true;
-          void fightMob(ctx, el, itemIdOfMob(t.mobId))
-            .catch((e: unknown) => console.error(e))
-            .finally(() => { busy = false; if (env.alive()) { syncScene(); refresh(ctx.store.get()); } });
+        case 'mob':
+          void approach({ mobId: t.mobId }, () => startFight(t.mobId));
           return;
-        }
         case 'villager':
-          void ctx.router.go('quest');
+          void approach({ actor: 'villager' }, () => { void ctx.router.go('quest'); });
           return;
         case 'boss':
-          void ctx.router.go('boss');
+          void approach({ actor: 'boss' }, () => { void ctx.router.go('boss'); });
           return;
-        case 'event': {
-          const ev = waitingEvent(ctx.store.get());
-          if (ev) void ctx.router.go('event', { source: ev.offer.source, index: String(ev.index) });
-          return;
-        }
-        case 'ground':
-          ctx.world.walkAvatarTo(t.x, t.z);
+        case 'event':
+          void approach({ actor: 'event' }, () => {
+            const ev = waitingEvent(ctx.store.get());
+            if (ev) void ctx.router.go('event', { source: ev.offer.source, index: String(ev.index) });
+          });
           return;
       }
     };
-    const dispatcher = tapDispatcher(ctx.world);
-    dispatcher.handler = onTap;
-    env.onCleanup(() => { if (dispatcher.handler === onTap) dispatcher.handler = null; });
+
+    // ── walking over a drop picks it up ──
+    function bumpCounts(ids: readonly string[]): void {
+      for (const id of new Set(ids)) {
+        const slot = hotbar.el.querySelector<HTMLElement>(`[data-block="${id}"]`);
+        pulse(slot ?? bagBtn, 'bump', 380);
+      }
+    }
+    const onMove = (p: AvatarPos): void => {
+      const drops = exploreOf(ctx.store.get()).drops;
+      if (drops.length === 0) return;
+      // cheap pre-check: the core rule (0.7 around the cell centre) is only run when a drop is near
+      if (!drops.some((d) => Math.abs(d.x + 0.5 - p.x) < 1.2 && Math.abs(d.z + 0.5 - p.z) < 1.2)) return;
+      let got: GroundDrop[] = [];
+      ctx.store.update((st) => { got = collectDrops(st, p); });
+      if (got.length === 0) return;
+      for (const d of got) ctx.world.collectFx(d.id);
+      ctx.world.setDrops(exploreOf(ctx.store.get()).drops);
+      ctx.audio.sfx('pickup');
+      bumpCounts(got.map((d) => d.item));
+    };
+
+    // ── a creature reached the figure ──
+    const onContact = (mobId: string): void => {
+      if (busy || !approachOn) return;
+      if (!approachReady(ctx.now(), nightSince, session.lastFightEndAt)) return;
+      startFight(mobId);
+    };
+
+    const handlers = worldHandlers(ctx.world);
+    handlers.tap = onTap;
+    handlers.move = onMove;
+    handlers.contact = onContact;
+    env.onCleanup(() => {
+      if (handlers.tap === onTap) handlers.tap = null;
+      if (handlers.move === onMove) handlers.move = null;
+      if (handlers.contact === onContact) handlers.contact = null;
+      closeRing();
+      stopApproach();
+      ctx.world.showReach(false);
+      ctx.world.setCameraFollow(false);
+    });
 
     // ── mount-time scene sync ──
     session.worldMounted = true;
     maybeStartNight(ctx, isSessionStart(ctx.store.get(), ctx.now()));
     syncScene();
+    // walking, drops and glowing rocks (ADR-0043): the reach circle and the soft camera are on only here
+    ctx.world.setReach(REACH);
+    ctx.world.showReach(true);
+    ctx.world.setCameraFollow(true);
+    pruneExploreNow(ctx);
+    spawnOreNow(ctx, 'daily');
+    syncExploreWorld(ctx);
     refresh(ctx.store.get());
+    armApproach();
     ctx.audio.music(ctx.store.get().night.active ? 'night' : 'day');
     if (Date.now() - session.heartGainAt < 4000) {
       session.heartGainAt = 0;

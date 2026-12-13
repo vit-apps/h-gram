@@ -1,4 +1,4 @@
-/** Touch/mouse orbit camera around the island + tap / long-press callbacks. */
+/** Touch/mouse orbit camera around the island + the tap callback (tap is the only action gesture, ADR-0043). */
 import * as THREE from 'three';
 import { Gestures, type GestureEvent } from './gesture';
 
@@ -9,7 +9,6 @@ export interface ControlHandlers {
   press(x: number, y: number): void;
   cancel(): void;
   tap(x: number, y: number): void;
-  longPress(x: number, y: number): void;
 }
 
 export class OrbitControls {
@@ -19,6 +18,8 @@ export class OrbitControls {
   private curTarget = new THREE.Vector3().copy(this.target);
   minDist = 14; maxDist = 70;
   enabled = true;
+  /** performance.now() of the last manual drag / pinch / wheel (camera follow pauses after it). */
+  lastDragAt = -Infinity;
   private g = new Gestures();
   private abort = new AbortController();
 
@@ -45,6 +46,7 @@ export class OrbitControls {
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.dist = clamp(this.dist * Math.exp(e.deltaY * 0.001), this.minDist, this.maxDist);
+      this.lastDragAt = performance.now();
     }, { ...opts, passive: false });
     el.addEventListener('contextmenu', (e) => e.preventDefault(), opts);
   }
@@ -55,22 +57,20 @@ export class OrbitControls {
         case 'press': this.h.press(e.x, e.y); break;
         case 'cancel': case 'release': this.h.cancel(); break;
         case 'tap': if (this.enabled) this.h.tap(e.x, e.y); break;
-        case 'longpress': if (this.enabled) this.h.longPress(e.x, e.y); break;
         case 'orbit':
           if (!this.enabled) break;
+          this.lastDragAt = performance.now();
           this.yaw -= e.dx * 0.009;
           this.pitch = clamp(this.pitch + e.dy * 0.006, PITCH_MIN, PITCH_MAX);
           break;
         case 'pinch':
           if (!this.enabled) break;
+          this.lastDragAt = performance.now();
           this.dist = clamp(this.dist / e.scale, this.minDist, this.maxDist);
           break;
       }
     }
   }
-
-  /** Current long-press progress (0..1) or -1. */
-  pressProgress(): number { return this.g.pressProgress(performance.now()); }
 
   /** Snap the smoothed state to the targets. */
   snap(): void {
@@ -81,7 +81,6 @@ export class OrbitControls {
   currentYaw(): number { return this.cur.yaw; }
 
   update(dt: number, camera: THREE.PerspectiveCamera): void {
-    this.handle(this.g.tick(performance.now()));
     const k = Math.min(1, dt * 10);
     this.cur.yaw += (this.yaw - this.cur.yaw) * k;
     this.cur.pitch += (this.pitch - this.cur.pitch) * k;

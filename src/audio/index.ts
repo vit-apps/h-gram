@@ -11,7 +11,13 @@
  */
 import type { Audio, SfxName } from '../core/types';
 import { startTrack, type Sequencer } from './music';
-import { SFX_RECIPES } from './sfx';
+import {
+  PICKUP_CHAIN_SECONDS,
+  PICKUP_MAX_STEPS,
+  RATE_LIMITED_SFX,
+  RATE_LIMIT_SECONDS,
+  SFX_RECIPES,
+} from './sfx';
 import { buildGraph, clamp01, createSynth, rampTo, type Graph, type Synth } from './synth';
 
 export interface AudioOptions {
@@ -59,6 +65,10 @@ export function createAudio(opts: AudioOptions = {}): Audio {
   let sfxVol = DEFAULT_SFX_VOLUME;
   let flipStep = 0;
   let lastFlipAt = -Infinity;
+  let pickupStep = 0;
+  let lastPickupAt = -Infinity;
+  /** Last time each rate-limited sfx actually played (context seconds). */
+  const lastPlayed = new Map<string, number>();
   let musicVol = DEFAULT_MUSIC_VOLUME;
   let wanted: MusicTrack = 'none';
   let current: { name: MusicTrack; seq: Sequencer } | null = null;
@@ -145,6 +155,16 @@ export function createAudio(opts: AudioOptions = {}): Audio {
           variant = now - lastFlipAt < FLIP_CHAIN_SECONDS ? flipStep + 1 : 0;
           flipStep = variant;
           lastFlipAt = now;
+        } else if (RATE_LIMITED_SFX.includes(name as (typeof RATE_LIMITED_SFX)[number])) {
+          // bursts (a pile of drops collected in one frame) play once; swallowed calls change nothing
+          if (now - (lastPlayed.get(name) ?? -Infinity) < RATE_LIMIT_SECONDS) return;
+          lastPlayed.set(name, now);
+          if (name === 'pickup') {
+            // consecutive pickups climb a ladder; a pause longer than a second resets it
+            pickupStep = now - lastPickupAt <= PICKUP_CHAIN_SECONDS ? Math.min(PICKUP_MAX_STEPS, pickupStep + 1) : 0;
+            lastPickupAt = now;
+            variant = pickupStep;
+          }
         }
         recipe(synth, graph.sfxBus, now + 0.005, variant);
       } catch {

@@ -20,8 +20,9 @@ Mark each item pass or fail on each phone. Write down anything odd, even if you 
 ## The island
 
 3. **Touch controls on the island.**
-   Try each: one-finger drag rotates, two-finger pinch zooms, a quick tap places the selected block on the tapped face, a long press (about half a second) breaks a block with a small vibration.
-   Expected: no accidental placing while rotating; no way to break the island's bottom layer; placing uses one block from the hotbar and breaking returns one; during night, tapping a creature starts its exercise instead of placing a block.
+   Try each: a one-finger drag rotates the island and a two-finger pinch zooms; a tap on a far spot walks the figure there and places no block; a tap on a block near the figure (inside the dashed circle) opens two buttons, ⛏ and 🧱, and both work; walking over a dropped mini-block collects it with a pop; a glowing סלע נוצץ starts a short 3-word round; holding a finger down for a second does nothing special.
+   Expected: no accidental placing while rotating or walking; no way to break the island's bottom layer; building uses one block from the hotbar and breaking drops one block that the figure collects when walking over it; 🧱 is disabled with a short Hebrew hint when nothing is selected or none are left; the two tutorial hints appear once, can be skipped with ✕ and never come back; the camera follows the figure without fighting a manual rotation; during night, tapping a creature walks to it and starts its exercise instead of placing a block.
+   **Ore and night:** after the first full mining round a סלע נוצץ should appear on the island (it must look clearly different from the glowing stone block). Walking to it opens a 3-word round, and the loot should spill on the ground next to it. At night one creature should drift slowly toward the figure and the fight should open on contact, never within the first few seconds.
 
 4. **Frame rate feel.**
    Rotate and zoom for 30 seconds.

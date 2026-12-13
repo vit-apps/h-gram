@@ -22,6 +22,9 @@ export interface Actor {
 
 const GHOSTLY: MobKind[] = ['ghost'];
 
+/** Plans a walk from a mob's feet cell to the figure (path.ts via the view). */
+export type ApproachPlanner = (x: number, y: number, z: number, stopWithin: number) => { x: number; y: number; z: number }[];
+
 /** Scale so the model reads well on the island: mobs ≥ ~1.3 blocks, bosses ~4.5 blocks tall. */
 function fitScale(height: number, kind: Actor['kind']): number {
   if (height <= 0) return 1;
@@ -43,6 +46,12 @@ export class Actors {
   boss: Actor | null = null;
   private center = new THREE.Vector3(16, 8, 16);
   private tmpBox = new THREE.Box3();
+  /** The one mob drifting toward the figure at night (ADR-0043), or null. */
+  approachId: string | null = null;
+  private approachTarget = new THREE.Vector3();
+  private approachPath: { x: number; y: number; z: number }[] = [];
+  private approachIdx = 0;
+  private repathT = 0;
 
   /** Set by the view: is a point visible from the camera (not hidden behind blocks)? */
   visible: (x: number, y: number, z: number) => boolean = () => true;
@@ -159,48 +168,109 @@ export class Actors {
     if (a.halo) { this.group.remove(a.halo); (a.halo.material as THREE.Material).dispose(); }
     a.model.dispose();
     if (a.kind === 'mob') this.mobs.delete(a.id);
+    if (a.id === this.approachId) this.approachId = null;
     if (a === this.boss) this.boss = null;
     if (a === this.villager) this.villager = null;
   }
 
   update(dt: number, t: number, lookAt: THREE.Vector3): void {
-    const each = (a: Actor) => {
-      const r = a.model.root;
-      const bob = a.kind === 'mob' ? Math.abs(Math.sin(t * 3 + a.phase)) * 0.18 : 0;
-      const fl = a.float ? a.float + Math.sin(t * 2 + a.phase) * 0.15 : 0;
-      r.position.set(a.pos.x, a.pos.y + bob + fl, a.pos.z);
-      // Face the camera-ish point.
-      r.rotation.y = Math.atan2(lookAt.x - a.pos.x, lookAt.z - a.pos.z);
-      animateModel(a.model, t, a.kind === 'boss' ? 0.3 : 0, a.phase);
-      if (a.dying >= 0) {
-        a.dying += dt / 0.35;
-        const k = Math.min(1, a.dying);
-        r.scale.set(a.scale * (1 + k * 0.4), a.scale * Math.max(0.01, 1 - k), a.scale * (1 + k * 0.4));
-        if (k >= 1) this.remove(a);
-      } else {
-        // Squash and stretch for life.
-        const sq = a.kind === 'mob' ? Math.sin(t * 6 + a.phase) * 0.04 : Math.sin(t * 1.5) * 0.02;
-        r.scale.set(a.scale * (1 + sq), a.scale * (1 - sq), a.scale * (1 + sq));
-      }
-      const h = a.halo;
-      if (h) {
-        h.visible = this.night > 0.01;
-        if (h.visible) {
-          // Gentle pulse, so the child's eye is drawn to each mob.
-          const pulse = 0.5 + 0.5 * Math.sin(t * 3.2 + a.phase * 1.3);
-          const fade = a.dying >= 0 ? Math.max(0, 1 - a.dying) : 1;
-          (h.material as THREE.MeshBasicMaterial).opacity = this.night * HALO_OPACITY * (0.65 + 0.35 * pulse) * fade;
-          const s = (h.userData.size as number) * a.scale * (0.92 + 0.12 * pulse);
-          h.scale.set(s, 1, s);
-          h.position.set(a.pos.x, a.pos.y + 0.03, a.pos.z);
-        }
-      }
-    };
-    for (const a of this.mobs.values()) each(a);
-    if (this.villager) each(this.villager);
-    if (this.boss) each(this.boss);
-    void dt;
+    for (const a of this.mobs.values()) this.animate(a, dt, t, lookAt);
+    if (this.villager) this.animate(this.villager, dt, t, lookAt);
+    if (this.boss) this.animate(this.boss, dt, t, lookAt);
   }
+
+  private animate(a: Actor, dt: number, t: number, lookAt: THREE.Vector3): void {
+    const r = a.model.root;
+    const bob = a.kind === 'mob' ? Math.abs(Math.sin(t * 3 + a.phase)) * 0.18 : 0;
+    const fl = a.float ? a.float + Math.sin(t * 2 + a.phase) * 0.15 : 0;
+    r.position.set(a.pos.x, a.pos.y + bob + fl, a.pos.z);
+    // Face the camera-ish point; the approaching mob faces the figure.
+    const look = a.id === this.approachId && a.kind === 'mob' ? this.approachTarget : lookAt;
+    r.rotation.y = Math.atan2(look.x - a.pos.x, look.z - a.pos.z);
+    animateModel(a.model, t, a.kind === 'boss' ? 0.3 : a.id === this.approachId ? 0.6 : 0, a.phase);
+    if (a.dying >= 0) {
+      a.dying += dt / 0.35;
+      const k = Math.min(1, a.dying);
+      r.scale.set(a.scale * (1 + k * 0.4), a.scale * Math.max(0.01, 1 - k), a.scale * (1 + k * 0.4));
+      if (k >= 1) this.remove(a);
+    } else {
+      // Squash and stretch for life.
+      const sq = a.kind === 'mob' ? Math.sin(t * 6 + a.phase) * 0.04 : Math.sin(t * 1.5) * 0.02;
+      r.scale.set(a.scale * (1 + sq), a.scale * (1 - sq), a.scale * (1 + sq));
+    }
+    const h = a.halo;
+    if (h) {
+      h.visible = this.night > 0.01;
+      if (h.visible) {
+        // Gentle pulse, so the child's eye is drawn to each mob.
+        const pulse = 0.5 + 0.5 * Math.sin(t * 3.2 + a.phase * 1.3);
+        const fade = a.dying >= 0 ? Math.max(0, 1 - a.dying) : 1;
+        (h.material as THREE.MeshBasicMaterial).opacity = this.night * HALO_OPACITY * (0.65 + 0.35 * pulse) * fade;
+        const s = (h.userData.size as number) * a.scale * (0.92 + 0.12 * pulse);
+        h.scale.set(s, 1, s);
+        h.position.set(a.pos.x, a.pos.y + 0.03, a.pos.z);
+      }
+    }
+  }
+
+  /**
+   * Night approach: only the nearest living mob drifts toward `target` (feet position)
+   * at `speed` blocks/s along a walkable path (re-planned and re-picked about once a
+   * second), stopping just inside `contactDist`. With no path at all (another island
+   * part) it glides straight, so night tension never silently stalls.
+   * Returns the mover's horizontal distance to the target, or -1 when no mob moves.
+   */
+  approach(dt: number, target: THREE.Vector3, speed: number, contactDist: number, plan: ApproachPlanner): number {
+    this.repathT -= dt;
+    let a = this.approachId ? this.mobs.get(this.approachId) : undefined;
+    if (!a || a.dying >= 0 || this.repathT <= 0) {
+      let best: Actor | undefined, bestD = Infinity;
+      for (const m of this.mobs.values()) {
+        if (m.dying >= 0) continue;
+        const d = Math.hypot(m.pos.x - target.x, m.pos.z - target.z);
+        if (d < bestD) { bestD = d; best = m; }
+      }
+      if (best !== a) this.approachPath = [];
+      a = best;
+      this.approachId = a ? a.id : null;
+      if (a) {
+        this.repathT = 1;
+        this.approachPath = plan(Math.floor(a.pos.x), Math.round(a.pos.y), Math.floor(a.pos.z), contactDist * 0.85);
+        this.approachIdx = 0;
+      }
+    }
+    if (!a) return -1;
+    this.approachTarget.copy(target);
+    const dist = Math.hypot(target.x - a.pos.x, target.z - a.pos.z);
+    const stopAt = contactDist * 0.85;
+    if (dist <= stopAt) return dist;
+    let step = speed * dt;
+    const path = this.approachPath;
+    while (step > 1e-6 && this.approachIdx < path.length) {
+      const wp = path[this.approachIdx]!;
+      const tx = wp.x + 0.5, tz = wp.z + 0.5;
+      const dx = tx - a.pos.x, dz = tz - a.pos.z, d = Math.hypot(dx, dz);
+      a.pos.y += (wp.y - a.pos.y) * Math.min(1, dt * 10);
+      if (d <= step) { a.pos.x = tx; a.pos.z = tz; step -= d; this.approachIdx++; continue; }
+      a.pos.x += (dx / d) * step; a.pos.z += (dz / d) * step;
+      step = 0;
+    }
+    if (step > 1e-6 && this.approachIdx >= path.length) {
+      // No (more) path: glide straight toward the figure.
+      const dx = target.x - a.pos.x, dz = target.z - a.pos.z, d = Math.hypot(dx, dz);
+      const st = Math.min(d - stopAt, step);
+      if (st > 0) {
+        a.pos.x += (dx / d) * st; a.pos.z += (dz / d) * st;
+        const y = this.terrain.standY(Math.floor(a.pos.x), Math.floor(a.pos.z), a.pos.y);
+        if (y >= 0) a.pos.y += (y - a.pos.y) * Math.min(1, dt * 10);
+      }
+    }
+    return Math.hypot(target.x - a.pos.x, target.z - a.pos.z);
+  }
+
+  stopApproach(): void { this.approachId = null; this.approachPath = []; this.repathT = 0; }
+
+
 
   /** Ray vs actor boxes. Returns the nearest actor and its distance along the ray. */
   hit(ray: THREE.Ray): { actor: Actor; t: number } | null {
