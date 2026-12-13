@@ -206,14 +206,19 @@
 .gear-ring { position: absolute; inset: -5px; border-radius: 50%; border: 4px solid transparent; pointer-events: none; }
 .gear.holding .gear-ring { border-color: var(--gold); animation: pop-in 1s linear both; }
 .banners {
-  position: absolute; inset-inline: 0; inset-block-start: calc(max(8px, env(safe-area-inset-top)) + 100px);
-  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none !important;
+  position: absolute; inset-inline: 0; inset-block-start: calc(max(8px, env(safe-area-inset-top)) + 96px);
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding-inline: 8px;
+  pointer-events: none !important;
 }
 .banner {
-  pointer-events: auto; min-height: 44px; padding: 6px 16px; border: 3px solid var(--edge); border-radius: 999px;
-  font-weight: 800; font-size: 16px; color: #fff; background: rgba(20, 15, 10, 0.8);
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 4px 12px;
+  border: 3px solid var(--edge); border-radius: 999px;
+  font-weight: 800; font-size: 15px; line-height: 1.1; color: #fff; background: rgba(20, 15, 10, 0.8); white-space: nowrap;
   animation: pop-in 0.3s both;
 }
+.banner-ico { font-size: 20px; line-height: 1; }
+.banner-pulse { animation: pop-in 0.3s both, banner-ring 1.3s 0.3s infinite; }
+@keyframes banner-ring { 0% { box-shadow: 0 0 0 0 rgba(255, 226, 122, 0.8); } 100% { box-shadow: 0 0 0 12px rgba(255, 226, 122, 0); } }
 .banner-night { background: rgba(40, 40, 110, 0.9); border-color: #8a8af0; }
 .banner-boss { background: rgba(130, 40, 30, 0.92); border-color: var(--red-hi); animation: float-y 1.6s infinite; }
 .banner-villager { background: rgba(50, 110, 50, 0.92); border-color: var(--green-hi); }
@@ -226,7 +231,22 @@
 .world-bottom > * { pointer-events: auto; }
 .actions { display: flex; gap: 6px; margin-inline: 8px; }
 .actions .btn { flex: 1 1 0; min-width: 0; padding-inline: 2px; }
-.mine-hint { align-self: center; padding: 4px 14px; border-radius: 999px; background: var(--gold); color: #2b1d00; font-weight: 800; animation: float-y 1.2s infinite; }
+
+/* the one next goal, tappable */
+.goal-host { display: flex; justify-content: center; padding-inline: 8px; min-height: 0; }
+.goal-chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; max-width: 100%; min-height: 48px; padding: 6px 18px;
+  border: 3px solid var(--edge); border-radius: 999px; background: var(--gold); color: #2b1d00; font-weight: 800; font-size: 17px; line-height: 1.15; text-align: center;
+  box-shadow: inset 2px 2px 0 var(--gold-hi), inset -2px -2px 0 var(--gold-lo), 0 4px 0 var(--edge);
+  animation: pop-in 0.3s both, float-y 1.8s 0.3s infinite;
+}
+.goal-chip:active { transform: translateY(3px); box-shadow: inset 2px 2px 0 var(--gold-lo), 0 1px 0 var(--edge); animation: none; }
+.goal-ico { font-size: 22px; line-height: 1; flex: none; }
+.goal-text { min-width: 0; }
+.goal-night, .goal-rest { background: #8a8af0; color: #10103a; box-shadow: inset 2px 2px 0 #c4c4ff, inset -2px -2px 0 #5252b8, 0 4px 0 var(--edge); }
+.goal-boss { background: var(--red-hi); color: #3a0c04; box-shadow: inset 2px 2px 0 #ffb8a6, inset -2px -2px 0 var(--red), 0 4px 0 var(--edge); }
+.goal-quest, .goal-craft { background: var(--green-hi); color: #0d2a04; box-shadow: inset 2px 2px 0 #c4f0a0, inset -2px -2px 0 var(--green), 0 4px 0 var(--edge); }
+.goal-place { background: var(--gold-hi); animation: float-y 1.2s infinite; pointer-events: none; }
 
 .hotbar { display: flex; justify-content: center; gap: 0; padding: 3px 0; background: rgba(20, 15, 10, 0.72); border: 3px solid var(--edge); border-inline-width: 0; border-radius: 0; }
 .world-bottom > .hotbar, .bag .hotbar { align-self: stretch; }
@@ -663,6 +683,86 @@ button.word-chip:active { transform: translateY(2px); }
 .onb-body .typed-wrap { min-height: 70px; }
 .screen-onboarding { padding-block-end: 8px; }
 
+/* ───────── foes: mob / boss portraits, health, hits ───────── */
+
+@keyframes foe-hit { 0% { transform: none; filter: none; } 15% { transform: translateX(-10px) scale(1.12); filter: brightness(2.4) saturate(0.4) sepia(1) hue-rotate(-30deg); } 40% { transform: translateX(10px) scale(0.94); } 70% { transform: translateX(-5px); filter: brightness(1.3); } 100% { transform: none; filter: none; } }
+@keyframes foe-stomp { 0% { transform: none; } 30% { transform: translateY(-14px) scale(1.12); } 55% { transform: translateY(5px) scale(1.3, 0.82); } 100% { transform: none; } }
+@keyframes foe-poof { 0% { transform: scale(1); opacity: 1; filter: none; } 40% { transform: scale(1.45); opacity: 0.9; filter: brightness(2) blur(1px); } 100% { transform: scale(2); opacity: 0; filter: brightness(2.5) blur(4px); } }
+@keyframes foe-defeat { 0% { transform: none; filter: none; opacity: 1; } 12% { transform: translateX(-14px) rotate(-5deg); filter: brightness(2.6); } 24% { transform: translateX(14px) rotate(5deg); filter: brightness(1.2); } 36% { transform: translateX(-12px) rotate(-7deg); filter: brightness(2.6); } 48% { transform: translateX(12px) rotate(7deg); filter: brightness(1.2); } 70% { transform: translateY(8px) rotate(-14deg) scale(0.95); filter: grayscale(1) brightness(1.2); opacity: 1; } 100% { transform: translateY(40px) rotate(-18deg) scale(0.2); filter: grayscale(1) brightness(2.5); opacity: 0; } }
+@keyframes hp-break { 0% { transform: scale(1); } 30% { transform: scale(1.7) rotate(-12deg); filter: brightness(2); } 100% { transform: scale(1); } }
+.foe { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.foe-art { width: 56px; height: 56px; will-change: transform; }
+.foe-lg { flex-direction: column; gap: 12px; }
+.foe-lg .foe-art { width: 150px; height: 150px; animation: float-y 2.2s infinite; }
+.foe-hit { animation: foe-hit 0.5s both; }
+.foe-stomp { animation: foe-stomp 0.6s both; }
+.foe-poof { animation: foe-poof 0.7s both; }
+.foe-lg .foe-art.foe-defeat { animation: foe-defeat 1.1s both; }
+.foe-lg .foe-art.foe-hit, .foe-lg .foe-art.foe-stomp { animation: none; }
+.foe-lg .foe-art.foe-hit { animation: foe-hit 0.5s both; }
+.foe-lg .foe-art.foe-stomp { animation: foe-stomp 0.6s both; }
+.foe-hp { display: flex; gap: 5px; direction: rtl; }
+.hp-seg { width: 24px; height: 18px; border: 3px solid var(--edge); border-radius: 3px; background: linear-gradient(var(--red-hi), var(--red)); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.35); }
+.foe-lg .hp-seg { width: 40px; height: 24px; }
+.hp-seg-off { background: #3a342c; box-shadow: none; opacity: 0.8; }
+.hp-seg-break { animation: hp-break 0.55s both; }
+.ex-foe { display: flex; justify-content: center; flex: none; }
+.ex-foe .foe-art { width: 68px; height: 68px; }
+.boss-details { display: flex; flex-direction: column; align-items: center; gap: 12px; align-self: stretch; }
+.boss-flash { position: absolute; inset: 0; z-index: 25; pointer-events: none; background: radial-gradient(circle at 50% 35%, rgba(255, 240, 160, 0.95), rgba(255, 210, 74, 0.45) 55%, rgba(255, 210, 74, 0) 80%); animation: flash 1.2s both; }
+.float-perfect { font-size: clamp(44px, 15vw, 72px); inset-block-start: 22%; animation-duration: 1.6s; }
+
+/* ───────── mining: cracking block, combo, perfect round, boss meter ───────── */
+
+@keyframes crack-wobble { 0%, 100% { transform: none; } 25% { transform: translateX(-4px) rotate(-3deg) scale(1.04); } 75% { transform: translateX(4px) rotate(3deg) scale(1.04); } }
+@keyframes crack-away { 0% { transform: scale(1.05); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; filter: brightness(2); } }
+.crack-block { width: 112px; height: 112px; display: grid; place-items: center; animation: pop-in 0.18s both; }
+.crack-art { position: relative; width: 100%; height: 100%; }
+.crack-art .crack-ico { width: 100%; height: 100%; }
+.crack-art .crack-ico svg { image-rendering: pixelated; }
+.crack-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.crack-lines .cr { opacity: 0; }
+.crack-block[data-stage="1"] .cr1, .crack-block[data-stage="2"] .cr1, .crack-block[data-stage="3"] .cr1,
+.crack-block[data-stage="2"] .cr2, .crack-block[data-stage="3"] .cr2, .crack-block[data-stage="3"] .cr3 { opacity: 1; }
+.crack-hit { animation: crack-wobble 0.14s both; }
+.crack-gone .crack-art { animation: crack-away 0.2s both; }
+.mining-tracker { flex-direction: column; align-items: center; gap: 8px; }
+@keyframes combo-pop { 0% { transform: scale(0.4) rotate(-6deg); } 55% { transform: scale(1.35) rotate(3deg); } 100% { transform: none; } }
+.combo-chip {
+  padding: 4px 16px; border: 3px solid var(--edge); border-radius: 999px; background: var(--gold); color: #2b1d00; font-weight: 800; font-size: 20px;
+  box-shadow: inset 2px 2px 0 var(--gold-hi), 0 3px 0 var(--edge);
+}
+.combo-hot { background: var(--red-hi); color: #3a0c04; font-size: 24px; }
+.combo-pop { animation: combo-pop 0.55s both; }
+.perfect-burst { position: absolute; inset: 0; z-index: 15; pointer-events: none; background: radial-gradient(circle at 50% 40%, rgba(255, 226, 122, 0.45), rgba(255, 226, 122, 0) 70%); animation: flash 1.8s both; }
+.boss-meter { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.boss-meter-label { font-weight: 800; font-size: 16px; }
+.boss-meter-bar { height: 16px; background: rgba(0, 0, 0, 0.6); border: 3px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.boss-meter-bar i { display: block; height: 100%; background: linear-gradient(var(--red-hi), var(--red)); transition: width 0.5s; }
+.boss-meter-awake .boss-meter-label { color: var(--gold-hi); }
+.boss-meter-awake .boss-meter-bar i { background: linear-gradient(var(--gold-hi), var(--gold)); }
+
+/* ───────── boss victory ───────── */
+
+@keyframes fall { 0% { transform: translate(0, -20px) rotate(0); opacity: 1; } 100% { transform: translate(var(--sway, 0px), 105vh) rotate(720deg); opacity: 0.9; } }
+@keyframes reveal { 0% { transform: scale(0) rotate(-20deg); opacity: 0; } 60% { transform: scale(1.3) rotate(6deg); opacity: 1; } 100% { transform: none; } }
+@keyframes shimmer { 0%, 100% { box-shadow: inset 3px 3px 0 rgba(255, 226, 122, 0.3), 0 0 24px rgba(232, 185, 58, 0.4), 0 8px 0 rgba(0, 0, 0, 0.5); } 50% { box-shadow: inset 3px 3px 0 rgba(255, 226, 122, 0.5), 0 0 46px rgba(255, 226, 122, 0.85), 0 8px 0 rgba(0, 0, 0, 0.5); } }
+.confetti { position: absolute; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.confetto { position: absolute; inset-block-start: 0; border-radius: 1px; animation: fall 2.4s linear both; }
+.dialog-epic { animation: pop-in 0.35s both, shimmer 1.6s 0.35s infinite; }
+.win-trophy { font-size: 52px; line-height: 1; animation: reveal 0.7s 0.1s both; }
+.dialog-epic .boss-art { width: 96px; height: 96px; }
+.skin-reveal { animation: reveal 0.8s 0.5s both; }
+.chip-reveal { animation: reveal 0.6s 0.35s both; }
+
+/* ───────── crafting ───────── */
+
+.recipe-goal { opacity: 1; border-color: var(--gold-hi); animation: banner-ring 1.4s infinite; }
+.recipe-goal-tag { font-size: 12px; font-weight: 800; color: var(--gold-hi); }
+.recipes-locked { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 10px; min-height: 64px; pointer-events: none; }
+.recipes-locked .lock-art { font-size: 30px; line-height: 1; }
+.recipes-locked .recipe-lock { font-size: 17px; font-weight: 800; }
+
 /* after a wrong answer the feedback panel needs the room */
 .has-feedback .hear-btn, .has-feedback .hint-card { display: none; }
 .has-feedback .options-col { gap: 6px; }
@@ -671,6 +771,8 @@ button.word-chip:active { transform: translateY(2px); }
 
 /* very short phones: tighten */
 @media (max-height: 680px) {
+  .ex-foe .foe-art { width: 54px; height: 54px; }
+  .ex-foe .hp-seg { height: 14px; }
   .ex-overlay { gap: 5px; padding-block-start: max(6px, env(safe-area-inset-top)); }
   .hear-btn { min-height: 46px; }
   .hear-ico { font-size: 24px; }
@@ -684,6 +786,15 @@ button.word-chip:active { transform: translateY(2px); }
   .robot { width: 72px; }
   .bubble { padding: 6px 12px; font-size: 15px; }
   .hint-card { padding-block: 3px; font-size: 16px; }
+}
+/* narrow phones: hearts + question pips + context chip must fit one row */
+@media (max-width: 400px) {
+  .ex-top { gap: 6px; }
+  .ex-top .heart { width: 26px; height: 24px; }
+  .ex-top .hearts { gap: 2px; }
+  .ex-progress { gap: 3px; }
+  .pip { width: 10px; height: 10px; }
+  .chip-context { font-size: 13px; padding: 2px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

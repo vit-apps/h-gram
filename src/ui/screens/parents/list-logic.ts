@@ -1,7 +1,7 @@
 /** Pure helpers for editing parent lists. No DOM, no storage. */
 import type { ContentItem, ParentList } from '../../../core/types';
 
-export type ParseFn = (text: string, listId: string) => { items: ContentItem[]; rejected: string[] };
+export type ParseFn = (text: string, listId: string) => { items: ContentItem[]; rejected: string[]; review?: string[] };
 
 /** Id without hyphens, so 'p-<listId>-<n>' stays unambiguous. */
 export function newListId(lists: readonly ParentList[], now: number): string {
@@ -48,6 +48,8 @@ export interface ReplaceResult {
   item: ContentItem | null;
   /** True when the text changed, so an old recording no longer matches. */
   textChanged: boolean;
+  /** True when the new text was converted from nikud with an uncertain rule: the parent should check its spelling. */
+  review: boolean;
 }
 
 /**
@@ -55,14 +57,14 @@ export interface ReplaceResult {
  * Uses the first parsed item; the rest of the line is ignored.
  */
 export function reparseItem(parse: ParseFn, listId: string, old: ContentItem, newText: string): ReplaceResult {
-  const { items } = parse(newText, listId);
+  const { items, review = [] } = parse(newText, listId);
   const first = items[0];
-  if (!first) return { item: null, textChanged: false };
+  if (!first) return { item: null, textChanged: false, review: false };
   const textChanged = plain(first.text) !== plain(old.text);
   const next: ContentItem = { ...first, id: old.id, listId, source: 'parent' };
   if (!textChanged && old.audioId) next.audioId = old.audioId;
   else delete next.audioId;
-  return { item: next, textChanged };
+  return { item: next, textChanged, review: review.includes(first.text) };
 }
 
 /** Audio ids that belong to a list's items. */

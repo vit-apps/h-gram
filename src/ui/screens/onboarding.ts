@@ -1,14 +1,21 @@
 /** Onboarding in 3 steps: welcome + sound test, name + skin, one tutorial exercise. */
+import { applyDrops } from '../../core/economy';
+import type { Drop } from '../../core/economy';
 import { generateExercise } from '../../core/exercises/generate';
 import type { ContentItem, SkinId } from '../../core/types';
 import { logoSvg, skinPreviewSvg } from '../../art/ui';
 import { G, SKIN_NAMES } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
+import { dropRow } from '../components/drops';
+import { burstFrom, PARTICLE_PALETTES } from '../components/feedback';
 import { createHebrewKeyboard } from '../components/keyboard';
 import { createTextLine } from '../components/tiles';
 import { h, markup } from '../dom';
 import { TextBuffer } from '../exercise-model';
 import { defineScreen } from '../screen-kit';
+
+/** The tutorial word's reward: a real drop, so the first thing in the bag is already useful (planks come from wood). */
+const TUTORIAL_DROPS: readonly Drop[] = [{ id: 'wood', count: 3 }];
 
 function tutorialItem(items: readonly ContentItem[]): ContentItem | undefined {
   const words = items.filter((i) => i.kind === 'word' && i.source === 'builtin' && i.grade === 2);
@@ -89,9 +96,15 @@ export const onboardingScreen = defineScreen({
       }
       if (!env.alive()) return;
       ctx.audio.sfx(correct ? 'victory' : 'unlock');
+      // the word pays out like in mining; the world then points at the first goal
+      ctx.store.update((s) => applyDrops(s, TUTORIAL_DROPS));
+      const reward = dropRow(TUTORIAL_DROPS);
       frame(3,
         h('h1', { class: 'pixel' }, correct ? G.onboarding.tutorialDone : G.onboarding.tutorialMiss),
         markup(skinPreviewSvg(skin), 'skin-art skin-solo'),
+        h('p', { class: 'lead' }, G.onboarding.tutorialReward),
+        reward,
+        h('p', { class: 'note', testid: 'onboarding-first-goal' }, G.onboarding.firstGoalNote),
         stoneButton({
           label: G.onboarding.letsGo, variant: 'green', big: true, testid: 'onboarding-finish',
           onClick: () => {
@@ -105,6 +118,8 @@ export const onboardingScreen = defineScreen({
           },
         }),
       );
+      ctx.audio.sfx('pickup');
+      void burstFrom(el, reward, { count: 18, palette: PARTICLE_PALETTES.dirt.concat(PARTICLE_PALETTES.grass), spread: 110 });
     }
 
     el.append(body);

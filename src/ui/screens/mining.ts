@@ -3,15 +3,19 @@ import { applyDrops, perfectRoundBonus, rollDrop, XP } from '../../core/economy'
 import type { Drop } from '../../core/economy';
 import { mustRest } from '../../core/hearts';
 import { isPerfectRound } from '../../core/progression';
+import { planRound } from '../../core/round-plan';
+import { bossProgress } from '../../core/progression';
 import { buildRound } from '../../core/scheduler';
-import type { ContentItem } from '../../core/types';
-import { G } from '../../i18n/he-game';
+import type { ContentItem, ExerciseType } from '../../core/types';
+import { BOSS_FEMININE, BOSS_NAMES, G } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
+import { crackingBlock } from '../components/crack';
 import { dropRow } from '../components/drops';
 import { showDialog } from '../components/dialog';
-import { h, sleep } from '../dom';
-import { awardAchievements, beginRound, gainXp, playItem } from '../flow';
-import { mergeDrops } from '../format';
+import { burstFrom, burstParticles, floatWord, PARTICLE_PALETTES } from '../components/feedback';
+import { h, prefersReducedMotion, pulse, sleep } from '../dom';
+import { awardAchievements, beginRound, currentBossKind, gainXp, playItem } from '../flow';
+import { blockForDrop, mergeDrops } from '../format';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
 
@@ -23,6 +27,21 @@ function pips(total: number, results: readonly boolean[], now: number): HTMLElem
   );
 }
 
+/** How many right answers in a row before the combo counter shows up. */
+const COMBO_FROM = 2;
+
+/** Sound and particle strength grow with the streak. */
+function comboJuice(env: ScreenEnv, host: HTMLElement, from: Element, streak: number): void {
+  const { ctx } = env;
+  ctx.audio.sfx(streak >= 4 ? 'level-up' : streak === 3 ? 'unlock' : 'pickup');
+  const gold = PARTICLE_PALETTES.gold;
+  void burstFrom(host, from, { count: 10 + streak * 8, palette: streak >= 4 ? [...gold, '#ff7a64', '#7fe05a'] : gold, spread: 90 + streak * 25 });
+}
+
+function comboChip(streak: number): HTMLElement {
+  return h('div', { class: ['combo-chip', streak >= 4 && 'combo-hot'], testid: 'combo-chip', 'data-streak': String(streak) }, G.mining.combo(streak));
+}
+
 async function runRound(env: ScreenEnv): Promise<void> {
   const { ctx, el } = env;
   if (mustRest(ctx.store.get())) {
@@ -31,38 +50,54 @@ async function runRound(env: ScreenEnv): Promise<void> {
   }
   beginRound();
   const state = ctx.store.get();
-  const items = buildRound(state, ctx.content.all(), ctx.rng, ctx.now())
-    .map((id) => ctx.content.get(id))
-    .filter((i): i is ContentItem => !!i);
+  const content = ctx.content.all();
+  // varied exercise types for the round (no run of 4-5 identical exercises)
+  const plan = planRound(state, content, buildRound(state, content, ctx.rng, ctx.now()), ctx.rng)
+    .map((step) => ({ item: ctx.content.get(step.itemId), type: step.type }))
+    .filter((p): p is { item: ContentItem; type: ExerciseType } => !!p.item);
 
   const stage = h('div', { class: 'mining-stage' });
   const tracker = h('div', { class: 'mining-tracker' });
   el.append(tracker, stage);
 
-  if (items.length === 0) {
+  if (plan.length === 0) {
     stage.appendChild(h('div', { class: 'panel' }, h('p', null, G.mining.noItems),
       stoneButton({ label: G.common.toWorld, testid: 'mining-done', onClick: () => { void ctx.router.go('world'); } })));
     return;
   }
 
-  const total = items.length;
+  const total = plan.length;
   const results: boolean[] = [];
   const allDrops: Drop[] = [];
+  let streak = 0;
   for (let i = 0; i < total; i += 1) {
     if (!env.alive()) return;
     tracker.replaceChildren(pips(total, results, i));
-    const item = items[i]!;
-    const r = await playItem(ctx, el, item, { context: 'mining', progress: { index: i, total } });
+    const { item, type } = plan[i]!;
+    const r = await playItem(ctx, el, item, { context: 'mining', type, progress: { index: i, total } });
     if (!env.alive()) return;
     results.push(r.outcome.correct);
-    tracker.replaceChildren(pips(total, results, i + 1));
+    streak = r.outcome.correct ? streak + 1 : 0;
+    const pipsEl = pips(total, results, i + 1);
+    const combo = streak >= COMBO_FROM ? comboChip(streak) : null;
+    tracker.replaceChildren(pipsEl, ...(combo ? [combo] : []));
     if (r.outcome.correct) {
       const drops = rollDrop(item, r.progressBefore, ctx.store.get(), ctx.rng);
       ctx.store.update((s) => applyDrops(s, drops));
       allDrops.push(...drops);
+      // the block cracks and breaks, then its drop pops out
+      const merged = mergeDrops(drops);
+      const block = crackingBlock(ctx, blockForDrop(merged[0]?.id ?? 'stone'));
+      stage.replaceChildren(block.el);
+      await block.play(stage);
+      if (!env.alive()) return;
       ctx.audio.sfx('pickup');
-      const row = dropRow(mergeDrops(drops));
+      const row = dropRow(merged);
       stage.replaceChildren(row);
+      if (combo) {
+        pulse(combo, 'combo-pop', 600);
+        comboJuice(env, stage, combo, streak);
+      }
       awardAchievements(ctx);
       await sleep(850);
       row.remove();
@@ -73,6 +108,44 @@ async function runRound(env: ScreenEnv): Promise<void> {
     }
   }
   await finishRound(env, results, allDrops);
+}
+
+/** Boss progress on the one scale used everywhere: learned words / words needed. */
+function bossBar(env: ScreenEnv): HTMLElement | null {
+  const { ctx } = env;
+  const state = ctx.store.get();
+  if (state.biomes.bossesBeaten.includes(state.biomes.current)) return null;
+  const bp = bossProgress(state, ctx.content.all(), ctx.content.biomes());
+  if (bp.needed === 0) return null;
+  const kind = currentBossKind(ctx);
+  const awake = bp.missing === 0;
+  const label = awake ? G.mining.bossAwake : G.boss.wordsToWake(bp.missing, BOSS_NAMES[kind], BOSS_FEMININE.has(kind));
+  const pct = Math.round(Math.min(1, bp.ready / bp.needed) * 100);
+  return h('div', { class: ['boss-meter', awake && 'boss-meter-awake'], testid: 'boss-meter', 'data-missing': String(bp.missing) },
+    h('div', { class: 'boss-meter-label', testid: 'boss-meter-label' }, label),
+    h('div', { class: 'boss-meter-bar', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-label': G.mining.bossBarAria(Math.min(bp.ready, bp.needed), bp.needed) },
+      h('i', { style: { width: `${pct}%` } })),
+  );
+}
+
+/** A perfect round: golden flash, a big word, fireworks from several corners, a rising fanfare. */
+async function perfectCelebration(env: ScreenEnv): Promise<void> {
+  const { ctx, el } = env;
+  const host = h('div', { class: 'perfect-burst', testid: 'perfect-burst', 'aria-hidden': 'true' });
+  el.appendChild(host);
+  ctx.audio.sfx('level-up');
+  floatWord(host, G.mining.perfectBurst, 'float-perfect');
+  if (!prefersReducedMotion()) {
+    const rect = host.getBoundingClientRect();
+    const palette = [...PARTICLE_PALETTES.gold, '#7fe05a', '#6ab4f0', '#ff7a64'];
+    const spots: [number, number][] = [[0.5, 0.35], [0.22, 0.5], [0.78, 0.5], [0.35, 0.28], [0.65, 0.28]];
+    for (const [fx, fy] of spots) {
+      void burstParticles(host, rect.width * fx, rect.height * fy, { count: 26, palette, spread: 200 });
+      await sleep(170);
+    }
+  }
+  await sleep(500);
+  host.remove();
 }
 
 async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[]): Promise<void> {
@@ -89,6 +162,8 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[])
     awardAchievements(ctx);
   }
   if (!env.alive()) return;
+  if (perfect) await perfectCelebration(env);
+  if (!env.alive()) return;
   const correct = results.filter(Boolean).length;
   const merged = mergeDrops(allDrops);
   const body = h('div', { class: 'summary' },
@@ -99,6 +174,7 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[])
       : h('p', null, G.mining.noDrops),
     bonus.length > 0 ? dropRow(mergeDrops(bonus)) : null,
     h('div', { class: 'chip' }, G.mining.xp(correct * XP.correct + (perfect ? XP.perfectRound : 0))),
+    bossBar(env),
   );
   const choice = await showDialog(el, {
     title: perfect ? G.mining.perfectTitle : G.mining.summaryTitle,

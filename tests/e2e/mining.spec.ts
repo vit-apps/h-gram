@@ -50,8 +50,9 @@ test('mining: two rounds solved with real taps on tiles, options and the keyboar
   expect(t.errors).toEqual([]);
 });
 
-test('mining: wrong answer shows the right spelling, costs a heart, offers the golden apple', async ({ game, page }) => {
+test('mining: wrong answer shows the right spelling, costs a heart, offers the golden apple (hearts <= 3)', async ({ game, page }) => {
   await game.open();
+  await game.setState((st) => { st.hearts = 4; });
   await page.locator(tid('btn-mining')).click();
   const spec = await game.waitExercise();
   expect(await game.answer(false)).toBe(true);
@@ -59,7 +60,7 @@ test('mining: wrong answer shows the right spelling, costs a heart, offers the g
   await expect(page.locator(tid('exercise-expected'))).toHaveAttribute('data-expected', /.+/);
   const expected = await page.locator(tid('exercise-expected')).getAttribute('data-expected');
   expect(expected).toBeTruthy();
-  expect((await game.state()).hearts).toBe(4);
+  expect((await game.state()).hearts).toBe(3);
   await page.locator(tid('exercise-continue')).click();
   await expect(page.locator(tid('apple-dialog'))).toBeVisible();
   await page.locator(tid('apple-decline')).click();
@@ -81,4 +82,35 @@ test('mining: hear-* exercises speak the item through the Hebrew voice', async (
   await expect.poll(async () => (await game.spoken()).length).toBeGreaterThan(0);
   const spoken = await game.spoken();
   expect(spoken.every((s) => /[א-ת]/.test(s))).toBe(true);
+});
+
+test('mining: the golden apple is not offered while hearts are above 3, and only once per round', async ({ game, page }) => {
+  await game.open();
+  await page.locator(tid('btn-mining')).click();
+  await game.waitExercise();
+  expect(await game.answer(false)).toBe(true); // 5 -> 4 hearts
+  await game.finishExercise(false);
+  await game.waitExercise(); // straight to the next exercise: no apple dialog
+  await expect(page.locator(tid('apple-dialog'))).toHaveCount(0);
+  expect(await game.answer(false)).toBe(true); // 4 -> 3 hearts: now it is offered
+  await game.finishExercise(false);
+  await expect(page.locator(tid('apple-dialog'))).toBeVisible();
+  await page.locator(tid('apple-decline')).click();
+  await game.waitExercise();
+  expect(await game.answer(false)).toBe(true); // 3 -> 2, same round: not offered again
+  await game.finishExercise(false);
+  await game.waitExercise();
+  await expect(page.locator(tid('apple-dialog'))).toHaveCount(0);
+});
+
+test('mining: a right answer cracks and breaks a block before the drop, and the summary shows the boss meter', async ({ game, page }) => {
+  await game.open();
+  await page.locator(tid('btn-mining')).click();
+  await game.waitExercise();
+  expect(await game.answer(true)).toBe(true);
+  await expect(page.locator(tid('crack-block'))).toBeVisible();
+  await expect(page.locator(tid('drop-row'))).toBeVisible();
+  for (let i = 1; i < 5; i++) await game.answerAndClose(true);
+  await expect(page.locator(tid('mining-summary'))).toBeVisible();
+  await expect(page.locator(tid('boss-meter-label'))).toContainText('עוד');
 });

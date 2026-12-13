@@ -131,6 +131,7 @@ for (const vp of VIEWPORTS) {
     test('dialogs and round flow', async ({ game, page }) => {
       test.setTimeout(120_000);
       await game.open();
+      await game.setState((st) => { st.hearts = 4; }); // the golden apple is offered only at 3 hearts or fewer
       await page.locator(tid('btn-mining')).click();
       await game.waitExercise();
       await game.answer(false);

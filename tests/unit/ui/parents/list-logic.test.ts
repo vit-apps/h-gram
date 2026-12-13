@@ -54,6 +54,12 @@ describe('reparseItem', () => {
     expect(r.item!.audioId).toBeUndefined();
     expect(r.item!.id).toBe('p-l1-4');
   });
+  it('passes the spelling review flag through for the edited item', () => {
+    const withReview: ParseFn = (text, listId) => ({ ...parse(text, listId), review: ['כיסא'] });
+    expect(reparseItem(withReview, 'l1', mk('p-l1-1', 'שולחן'), 'כִּיסֵּא').review).toBe(true);
+    expect(reparseItem(withReview, 'l1', mk('p-l1-1', 'שולחן'), 'מחברת').review).toBe(false);
+    expect(reparseItem(parse, 'l1', mk('p-l1-1', 'שולחן'), 'מחברת').review).toBe(false);
+  });
   it('returns null for rejected text', () => {
     expect(reparseItem(parse, 'l1', mk('p-l1-1', 'א'), 'hello').item).toBeNull();
   });

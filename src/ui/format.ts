@@ -1,6 +1,7 @@
 /** Small pure formatting / rule-display helpers (no DOM). */
-import type { BiomeId, BlockId, ContentItem, InventoryId, SaveState } from '../core/types';
+import type { BiomeDef, BiomeId, BlockId, ContentItem, InventoryId, SaveState } from '../core/types';
 import type { MobKind } from '../app/contracts';
+import { bossProgress } from '../core/progression';
 
 export function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
@@ -86,6 +87,50 @@ export function biomeProgress(
     if ((state.progress[item.id]?.level ?? 0) >= 2) done += 1;
   }
   return { done, total, pct: total === 0 ? 0 : done / total };
+}
+
+/**
+ * Boss progress of ANY biome on the one scale everywhere (ready / needed learned words), from the
+ * core `bossProgress` (which only looks at `biomes.current`).
+ */
+export function biomeBossProgress(
+  content: ContentItem[],
+  state: SaveState,
+  biomes: readonly BiomeDef[],
+  biome: BiomeId,
+): { ready: number; needed: number; missing: number; pct: number } {
+  const probe: SaveState = { ...state, biomes: { ...state.biomes, current: biome } };
+  const bp = bossProgress(probe, content, biomes);
+  return { ready: Math.min(bp.ready, bp.needed), needed: bp.needed, missing: bp.missing, pct: bp.needed === 0 ? 0 : Math.min(1, bp.ready / bp.needed) };
+}
+
+/** The block that "breaks" when this material drops (what the cracking block looks like in a mining round). */
+export function blockForDrop(id: string): BlockId {
+  switch (id) {
+    case 'coal': return 'coal-ore';
+    case 'iron': return 'iron-ore';
+    case 'gold': return 'gold-ore';
+    case 'diamond': return 'diamond-ore';
+    case 'emerald': return 'emerald-block';
+    case 'stick': return 'wood';
+    case 'string': return 'wool-white';
+    case 'apple':
+    case 'golden-apple': return 'leaves';
+    default: return isPlaceable(id) ? id : 'stone';
+  }
+}
+
+/** Particle palette name for a block that is breaking. */
+export function paletteForBlock(id: BlockId): 'stone' | 'dirt' | 'grass' | 'gold' {
+  switch (id) {
+    case 'dirt': case 'wood': case 'planks': case 'sand': case 'sandstone': case 'door': case 'bed': case 'chest': case 'fence': case 'bookshelf': case 'crafting-table': case 'brick':
+      return 'dirt';
+    case 'grass': case 'leaves': case 'cactus': case 'flower': case 'wool-white': case 'wool-red': case 'wool-blue': case 'wool-yellow':
+      return 'grass';
+    case 'gold-ore': case 'gold-block': case 'diamond-ore': case 'diamond-block': case 'emerald-block': case 'glow-stone': case 'torch': case 'lantern':
+      return 'gold';
+    default: return 'stone';
+  }
 }
 
 /** Add `n` of `id` into a drop tally. */

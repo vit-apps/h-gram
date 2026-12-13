@@ -71,3 +71,26 @@ export function floatWord(host: HTMLElement, text: string, cls = ''): HTMLElemen
 export function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]!;
 }
+
+const CONFETTI = ['#ffd24a', '#7fe05a', '#6ab4f0', '#ff7a64', '#f6eedc', '#c98cff'];
+
+/** A short rain of colored paper squares from the top of `host`. */
+export function confettiRain(host: HTMLElement, count = 40): void {
+  if (prefersReducedMotion()) return;
+  const layer = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+  host.appendChild(layer);
+  for (let i = 0; i < count; i += 1) {
+    const size = 7 + Math.round(Math.random() * 7);
+    layer.appendChild(h('i', {
+      class: 'confetto',
+      style: {
+        width: `${size}px`, height: `${Math.round(size * 1.4)}px`, background: CONFETTI[i % CONFETTI.length]!,
+        insetInlineStart: `${Math.round(Math.random() * 100)}%`,
+        animationDelay: `${Math.round(Math.random() * 900)}ms`,
+        animationDuration: `${1800 + Math.round(Math.random() * 1400)}ms`,
+        '--sway': `${Math.round((Math.random() - 0.5) * 120)}px`,
+      },
+    }));
+  }
+  setTimeout(() => layer.remove(), 4200);
+}

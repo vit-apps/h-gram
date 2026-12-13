@@ -49,8 +49,27 @@ test('crafting: a recipe that is not affordable does not start an exercise', asy
   await expect(page.locator(tid('exercise'))).toHaveCount(0);
 });
 
-test('crafting: locked biome recipes are marked locked', async ({ game, page }) => {
+test('crafting: recipes of later worlds are folded into one "next world" card', async ({ game, page }) => {
   await game.open();
   await game.go('crafting');
-  await expect(page.locator(`${tid('recipe-chest')} .recipe-lock`)).toBeVisible();
+  // no card per locked recipe any more, just one card with the count
+  await expect(page.locator(tid('recipe-chest'))).toHaveCount(0);
+  const folded = page.locator(tid('recipes-locked'));
+  await expect(folded).toBeVisible();
+  const n = Number(await folded.getAttribute('data-count'));
+  expect(n).toBeGreaterThan(0);
+  await expect(folded).toContainText(String(n));
+  // the open recipes of this world are still there
+  await expect(page.locator(tid('recipe-planks'))).toBeVisible();
+});
+
+test('crafting: a finished craft selects the new block, returns to the island and hints where to place it', async ({ game, page }) => {
+  await game.open();
+  await game.go('crafting');
+  await page.locator(tid('recipe-planks')).click();
+  await game.solveByTaps(false);
+  await game.overlayGone();
+  await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'world');
+  await expect(page.locator(tid('place-hint'))).toBeVisible();
+  await expect(page.locator(`${tid('hotbar')} .slot-selected`)).toHaveAttribute('data-block', 'planks');
 });

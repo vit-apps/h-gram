@@ -55,6 +55,8 @@ export const G = {
     tutorialBody: 'בואו ננסה תרגיל אחד קטן. כאן לא מאבדים כלום!',
     tutorialDone: 'כל הכבוד! עכשיו יוצאים להרפתקה',
     tutorialMiss: 'לא נורא! מתאמנים ומשתפרים. עכשיו יוצאים להרפתקה',
+    tutorialReward: 'המילה הראשונה הביאה לכם חומרים!',
+    firstGoalNote: 'המשימה הראשונה מחכה לכם באי',
     letsGo: 'יוצאים לדרך',
   },
 
@@ -74,13 +76,31 @@ export const G = {
     noBreakBottom: 'את רצפת האי לא שוברים!',
     hotbar: 'סרגל בלוקים',
     slot: (n: number) => `משבצת ${n}`,
-    mineHint: 'לחצו על כרייה כדי להתחיל',
     needRest: 'הדמות עייפה וצריכה לנוח',
     needRestBtn: 'לתפוח הזהב',
     nightBanner: (mobs: string) => `לילה: ${mobs}`,
     bossAppears: 'בוס הופיע באי!',
     villagerHere: 'תושב הכפר צריך עזרה',
+    /** Short labels for the compact chips under the HUD (the long texts above stay as aria-labels). */
+    chipNight: (mobs: string) => mobs,
+    chipBoss: 'הבוס הופיע',
+    chipVillager: 'תושב הכפר',
+    chipRest: 'לנוח',
+    heartRegen: 'קיבלתם לב בחזרה!',
+    placeHint: 'הקישו על האי כדי להניח',
     noMobsToFight: 'אין יצורים כרגע',
+  },
+
+  /** One short suggestion on the island (the goal chip). */
+  goal: {
+    rest: 'נחים ומחזירים כוח',
+    night: (mobs: string) => `מגרשים ${mobs}!`,
+    boss: 'הבוס מחכה לכם!',
+    craft: (name: string) => `בואו ניצור ${name}!`,
+    quest: 'תושב הכפר מחכה לעזרה שלכם',
+    collect: (n: number, material: string, recipe: string) =>
+      n === 1 ? `צריך עוד ${material} ל${recipe}` : `חסרים ${n} ${material} ל${recipe}`,
+    mine: 'בואו לכרות עוד מילים!',
   },
 
   mobs: (n: number): string => (n === 1 ? 'יצור אחד' : n === 2 ? 'שני יצורים' : `${n} יצורים`),
@@ -172,6 +192,10 @@ export const G = {
     again: 'עוד סבב',
     noDrops: 'הפעם לא נפלו חומרים. בסבב הבא ננסה שוב!',
     drops: 'מה אספתם',
+    combo: (n: number) => `${n} ברצף! 🔥`,
+    perfectBurst: 'מושלם!',
+    bossBarAria: (ready: number, needed: number) => `${ready} מתוך ${needed} מילים עד שהבוס מתעורר`,
+    bossAwake: 'הבוס מחכה לכם באי!',
   },
 
   apple: {
@@ -222,6 +246,16 @@ export const G = {
     loseBody: (c: number, n: number, need: number) => `עניתם נכון על ${c} מתוך ${n}. צריך ${need} כדי לנצח. אפשר לנסות שוב!`,
     retry: 'לנסות שוב',
     needRest: 'הלבבות נגמרו. נחים ואז חוזרים לבוס',
+    healthAria: (left: number, max: number) => `לבוס נשארו ${left} מתוך ${max} חיים`,
+    hit: ['בום!', 'פגיעה!', 'יפה!', 'עוד אחת!'],
+    stomp: 'הבוס רוקע ברגליו!',
+    defeated: 'הבוס נפל!',
+    /** "עוד N מילים עד שהבוס מתעורר". `feminine` picks מתעוררת. */
+    wordsToWake: (n: number, name: string, feminine: boolean): string => {
+      const verb = feminine ? 'מתעוררת' : 'מתעורר';
+      const more = n === 1 ? 'עוד מילה אחת' : n === 2 ? 'עוד שתי מילים' : `עוד ${n} מילים`;
+      return `${more} עד ש${name} ${verb}`;
+    },
   },
 
   quest: {
@@ -257,6 +291,8 @@ export const G = {
     empty: 'עוד אין מתכונים. צאו לכרות, והם יגיעו!',
     lockedBiome: 'ייפתח בעולם הבא',
     craftAria: 'מתכון',
+    nextWorld: (n: number) => `בעולם הבא: ${n}`,
+    goalMark: 'המתכון הבא',
   },
 
   inventory: {
@@ -450,6 +486,9 @@ export const BOSS_NAMES: Record<BossKind, string> = {
   'cave-dragon': 'דרקון המערה',
   'fire-king': 'מלך האש',
 };
+
+/** Bosses whose Hebrew name is grammatically feminine (verbs agree: מתעוררת). */
+export const BOSS_FEMININE: ReadonlySet<BossKind> = new Set<BossKind>(['sand-worm']);
 
 export const ACHIEVEMENTS: Record<AchievementId, { name: string; desc: string; icon: string }> = {
   'first-block': { name: 'הבלוק הראשון', desc: 'התחילו לבנות על האי', icon: '🧱' },

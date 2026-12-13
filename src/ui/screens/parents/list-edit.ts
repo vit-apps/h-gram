@@ -8,9 +8,6 @@ import { adoptItems, audioIdsOf, cleanTitle, recordingKey, reparseItem } from '.
 import { clear, confirmDialog, h, notice, parentScreen, topBar } from './parent-dom';
 import { createRecorder, recordingSupported, type Recorder, type RecorderError } from './recorder';
 
-/** TODO(lead): move to HE_PARENT.lists.reviewSpellingTitle (i18n is not owned by hebrew-expert). */
-const REVIEW_SPELLING_TITLE = 'כדאי לבדוק את האיות של:';
-
 const MAX_RECORD_MS = 20_000;
 const MIN_RECORD_MS = 400;
 
@@ -19,6 +16,8 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
   let alive = true;
   let openPanel: { itemId: string; dispose: () => void } | null = null;
   let editingId: string | null = null;
+  /** Items whose last edit was converted from nikud with an uncertain rule: show the spelling note. */
+  const reviewIds = new Set<string>();
   onCleanup(() => { alive = false; openPanel?.dispose(); });
 
   const getList = (): ParentList | undefined => ctx.store.get().parentLists.find((l) => l.id === listId);
@@ -91,6 +90,7 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
       if (!r.item) { clear(msg); msg.append(notice('error', T.listEdit.editRejected, 'edit-rejected')); return; }
       if (r.textChanged && item.audioId) { await removeRecording(item); ctx.toast(T.listEdit.recordingChangedWarn); }
       mutate((l) => { l.items = l.items.map((i) => (i.id === item.id ? r.item! : i)); });
+      if (r.review) reviewIds.add(item.id); else reviewIds.delete(item.id);
       editingId = null;
       if (alive) renderItems();
     };
@@ -122,6 +122,9 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
           iconBtn('✏️', T.common.edit, 'item-edit', () => { editingId = item.id; renderItems(); }),
           iconBtn('🗑', T.common.delete, 'item-delete', () => void deleteItem(item)),
         ),
+      reviewIds.has(item.id)
+        ? h('div', { class: 'pa-notice', 'data-testid': 'item-review' }, h('strong', null, T.lists.reviewSpellingTitle), ' ', item.text)
+        : null,
       panelHost,
     );
     return li;
@@ -297,7 +300,7 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
           // only words that were actually added (a skipped duplicate is already in the list)
           const added = new Set(items.map((i) => i.text));
           const toCheck = (parsed.review ?? []).filter((w) => added.has(w));
-          if (toCheck.length) bits.push(h('div', { class: 'pa-notice', 'data-testid': 'add-more-review' }, h('strong', null, REVIEW_SPELLING_TITLE), h('ul', { class: 'pa-rejected' }, ...toCheck.map((w: string) => h('li', null, w)))));
+          if (toCheck.length) bits.push(h('div', { class: 'pa-notice', 'data-testid': 'add-more-review' }, h('strong', null, T.lists.reviewSpellingTitle), h('ul', { class: 'pa-rejected' }, ...toCheck.map((w: string) => h('li', null, w)))));
           renderItems();
           renderAdd(h('div', null, ...bits));
         } }, T.listEdit.addMoreBtn)),

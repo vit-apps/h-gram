@@ -290,8 +290,9 @@ export class Game {
 
   /** The corrected word for a find-mob exercise (sentence word list with the wrong word replaced). */
   private async findMobCorrect(spec: any): Promise<string> {
-    // spec.answer is the full correct sentence; its word at wrongIndex is the fix.
-    return String(spec.answer).split(/\s+/)[spec.wrongIndex] ?? '';
+    // spec.answer is the corrected word itself (generate.ts); tolerate a full sentence too.
+    const answer = String(spec.answer).trim();
+    return /\s/.test(answer) ? (answer.split(/\s+/)[spec.wrongIndex] ?? '') : answer;
   }
 
   async typeOnKeyboard(text: string): Promise<void> {

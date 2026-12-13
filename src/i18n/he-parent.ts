@@ -80,6 +80,7 @@ export const HE_PARENT = {
     reviewTitle: 'בדיקה לפני יצירת הרשימה',
     reviewItems: (n: number): string => `נמצאו ${plural(n, 'פריט אחד', 'פריטים')}`,
     rejectedTitle: 'שורות שלא נכנסו (אפשר לתקן ולהוסיף אחר כך):',
+    reviewSpellingTitle: 'כדאי לבדוק את האיות של:',
     createList: 'יצירת הרשימה',
     backToEdit: 'חזרה לעריכת הטקסט',
     nothingParsed: 'לא נמצאו מילים בעברית. כתבו מילה בכל שורה.',

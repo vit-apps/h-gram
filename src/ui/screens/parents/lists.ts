@@ -7,9 +7,6 @@ import { deleteAudio } from '../../../data/audio-store';
 import { audioIdsOf, cleanTitle, newListId } from './list-logic';
 import { clear, confirmDialog, h, notice, parentScreen, topBar } from './parent-dom';
 
-/** TODO(lead): move to HE_PARENT.lists.reviewSpellingTitle (i18n is not owned by hebrew-expert). */
-const REVIEW_SPELLING_TITLE = 'כדאי לבדוק את האיות של:';
-
 export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
   // ───── draft of the "add list" form (kept across the edit/review steps) ─────
   let draftTitle = '';
@@ -165,7 +162,7 @@ export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
           h('strong', null, T.lists.rejectedTitle),
           h('ul', { class: 'pa-rejected' }, ...rejected.map((r: string) => h('li', null, r)))),
         toCheck.length > 0 && h('div', { class: 'pa-notice', 'data-testid': 'review-spelling' },
-          h('strong', null, REVIEW_SPELLING_TITLE),
+          h('strong', null, T.lists.reviewSpellingTitle),
           h('ul', { class: 'pa-rejected' }, ...toCheck.map((w: string) => h('li', null, w)))),
         h('div', { class: 'pa-row pa-row-wrap pa-row-end' },
           h('button', { class: 'pa-btn', type: 'button', 'data-testid': 'review-back', onclick: () => showEdit() }, T.lists.backToEdit),

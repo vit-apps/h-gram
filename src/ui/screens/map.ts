@@ -2,7 +2,7 @@
 import { BIOME_BLURB, BIOME_NAMES, G } from '../../i18n/he-game';
 import { h } from '../dom';
 import { screenHeader } from '../components/panel';
-import { biomeProgress } from '../format';
+import { biomeBossProgress } from '../format';
 import { BOSS_BY_BIOME } from '../flow';
 import { defineScreen } from '../screen-kit';
 
@@ -21,7 +21,7 @@ export const mapScreen = defineScreen({
         const unlocked = s.biomes.unlocked.includes(b.id);
         const current = s.biomes.current === b.id;
         const beaten = s.biomes.bossesBeaten.includes(b.id);
-        const prog = biomeProgress(ctx.content.all(), s, b.id);
+        const prog = biomeBossProgress(ctx.content.all(), s, ctx.content.biomes(), b.id);
         return h('button', {
           type: 'button',
           class: ['biome', `biome-${b.id}`, unlocked ? 'biome-open' : 'biome-closed', current && 'biome-current'],
@@ -42,10 +42,10 @@ export const mapScreen = defineScreen({
             h('div', { class: 'biome-name pixel' }, BIOME_NAMES[b.id]),
             h('div', { class: 'biome-blurb' }, BIOME_BLURB[b.id]),
             unlocked
-              ? h('div', { class: 'biome-bar', 'aria-label': G.map.words(prog.done, prog.total) },
+              ? h('div', { class: 'biome-bar', 'aria-label': G.map.words(prog.ready, prog.needed) },
                   h('i', { style: { width: `${Math.round(prog.pct * 100)}%` } }))
               : null,
-            unlocked ? h('div', { class: 'biome-words' }, G.map.words(prog.done, prog.total)) : null,
+            unlocked ? h('div', { class: 'biome-words' }, G.map.words(prog.ready, prog.needed)) : null,
           ),
           h('div', { class: 'biome-tag' },
             current ? h('span', { class: 'chip chip-good' }, G.map.current) : null,

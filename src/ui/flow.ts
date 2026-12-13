@@ -23,14 +23,19 @@ import { shouldStartNight, startNight } from '../core/scheduler';
 import { ACHIEVEMENTS, G } from '../i18n/he-game';
 import { itemIdOfMob, mobIdFor, mobKindFor, xpInfo } from './format';
 import { showDialog } from './components/dialog';
+import { session } from './session';
 
 // ───────────── per-round shield tracking ─────────────
 
-const round = { shieldUsed: false };
+const round = { shieldUsed: false, appleOffered: false };
+
+/** The golden apple is offered only when hearts are at or below this. */
+export const APPLE_MAX_HEARTS = 3;
 
 /** Call when a mining round / boss fight / quest / crafting attempt begins. */
 export function beginRound(): void {
   round.shieldUsed = false;
+  round.appleOffered = false;
 }
 
 /** Lose a heart (a shield absorbs the first mistake of a round). */
@@ -91,11 +96,18 @@ export function gainXp(ctx: AppCtx, n: number): void {
 export function settleOutcome(ctx: AppCtx, outcome: ExerciseOutcome, context: ExerciseContext): void {
   let earned: AchievementId[] = [];
   const before = ctx.store.get().xp;
+  const heartsBefore = ctx.store.get().hearts;
   ctx.store.update((s) => {
     recordExercise(s, outcome, ctx.now(), { context });
     earned = checkAchievements(s, ctx.now(), { outcome });
   });
   announceLevelUp(ctx, before);
+  if (ctx.store.get().hearts > heartsBefore) {
+    // every 5th correct answer gives a heart back: celebrate it (the next hearts row on screen pops)
+    session.heartGainAt = Date.now();
+    ctx.audio.sfx('heart-gain');
+    ctx.toast(G.hud.heartRegen);
+  }
   toastAchievements(ctx, earned);
 }
 
@@ -167,7 +179,10 @@ export async function runRecovery(ctx: AppCtx, item: ContentItem): Promise<boole
   return outcome.correct;
 }
 
+/** Offered only when hearts are low (≤ 3) and at most once per round. Returns true if a heart came back. */
 export async function offerGoldenApple(ctx: AppCtx, root: HTMLElement, item: ContentItem): Promise<boolean> {
+  if (ctx.store.get().hearts > APPLE_MAX_HEARTS || round.appleOffered) return false;
+  round.appleOffered = true;
   const choice = await showDialog(root, {
     title: G.apple.title,
     body: G.apple.body,

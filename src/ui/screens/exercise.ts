@@ -16,10 +16,14 @@ import { bgPatternCss, robotSvg } from '../../art/ui';
 import { G } from '../../i18n/he-game';
 import { h, markup, pulse, sleep } from '../dom';
 import { TextBuffer, TileTray, diffSegments, findMobCorrectWord, makeAnswerFor } from '../exercise-model';
-import { loseHeartNow } from '../flow';
+import { BOSS_BY_BIOME, loseHeartNow } from '../flow';
+import { mobKindFor } from '../format';
+import { session } from '../session';
 import { ensureTheme } from '../theme';
 import { stoneButton } from '../components/button';
 import { burstFrom, floatWord, pick, PARTICLE_PALETTES } from '../components/feedback';
+import { createFoe } from '../components/foe';
+import type { FoeView } from '../components/foe';
 import { createHearts } from '../components/hearts';
 import { flushToasts } from '../components/toast';
 import { createHebrewKeyboard, keyboardSetDisabled, keyboardSetSubmit } from '../components/keyboard';
@@ -456,6 +460,24 @@ export function runExerciseOverlay(
       h('span', { class: 'chip chip-context', testid: 'exercise-context' }, G.exercise.context[opts.context]),
     );
 
+    // mob / boss fights show the creature (the boss with its health) so the child knows who they face
+    const foe = makeFoe();
+    function makeFoe(): FoeView | null {
+      if (opts.context === 'mob') return createFoe({ mob: mobKindFor(spec.itemId) }, { size: 'sm' });
+      if (opts.context === 'boss') {
+        const fight = session.bossFight;
+        return createFoe({ boss: BOSS_BY_BIOME[ctx.store.get().biomes.current] }, {
+          size: 'sm', hp: fight ? { left: Math.max(0, fight.max - fight.hits), max: fight.max } : undefined,
+        });
+      }
+      return null;
+    }
+    // a heart that just came back by spelling pops once
+    if (opts.heartsAtStake && Date.now() - session.heartGainAt < 4000) {
+      session.heartGainAt = 0;
+      setTimeout(() => hearts.animateGain(), 300);
+    }
+
     const hint = 'hint' in spec && spec.hint
       ? h('div', { class: 'hint-card', testid: 'exercise-hint' }, h('span', { class: 'hint-ico', 'aria-hidden': 'true' }, '💡'), spec.hint)
       : null;
@@ -541,6 +563,7 @@ export function runExerciseOverlay(
       'data-item': spec.itemId,
     },
       topbar,
+      foe ? h('div', { class: 'ex-foe' }, foe.el) : null,
       promptEl,
       hint,
       hearBtn,
@@ -588,7 +611,14 @@ export function runExerciseOverlay(
         ? PARTICLE_PALETTES.grass.concat(PARTICLE_PALETTES.stone)
         : PARTICLE_PALETTES.stone.concat(PARTICLE_PALETTES.dirt, PARTICLE_PALETTES.grass);
       void burstFrom(overlay, stageHost, { count: 22, palette });
-      floatWord(overlay, pick(G.exercise.praise), 'float-good');
+      if (foe && opts.context === 'boss') {
+        setTimeout(() => ctx.audio.sfx('break'), 140);
+        foe.hit(overlay);
+        floatWord(overlay, pick(G.boss.hit), 'float-good');
+      } else {
+        if (foe) void foe.poof(overlay);
+        floatWord(overlay, pick(G.exercise.praise), 'float-good');
+      }
       const skip = new Promise<void>((r) => overlay.addEventListener('click', () => r(), { once: true }));
       await Promise.race([sleep(950), skip]);
       close();
@@ -599,6 +629,7 @@ export function runExerciseOverlay(
       ctx.audio.sfx('wrong');
       overlay.classList.add('is-wrong', 'has-feedback');
       pulse(stageHost, 'shake', 520);
+      foe?.stomp();
       ui.reveal?.();
       let shieldSaved = false;
       let heartLost = false;

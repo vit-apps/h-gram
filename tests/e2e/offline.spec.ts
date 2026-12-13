@@ -17,7 +17,8 @@ test('offline: after the first load the game still loads without a network', asy
   await context.setOffline(true);
   await page.reload();
   await page.waitForFunction(() => !!(window as any).__hgram, null, { timeout: 30_000 });
-  await page.waitForSelector('#ui .screen');
+  await page.waitForSelector("#ui .screen");
+  await game.tapSplashIfShown();
   expect(await game.screen()).toBe('world');
   expect((await game.state()).profile.onboarded).toBe(true);
   // and a round can be played offline

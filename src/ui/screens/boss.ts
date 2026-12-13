@@ -7,11 +7,14 @@ import { bossPortraitSvg, skinPreviewSvg } from '../../art/ui';
 import { BIOME_NAMES, BOSS_NAMES, G, SKIN_NAMES } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
 import { showDialog } from '../components/dialog';
+import { confettiRain, floatWord } from '../components/feedback';
+import { createFoe } from '../components/foe';
+import type { FoeView } from '../components/foe';
 import { screenHeader } from '../components/panel';
-import { h, markup } from '../dom';
+import { h, markup, pulse, sleep } from '../dom';
 import { awardAchievements, beginRound, BOSS_BY_BIOME, playItem } from '../flow';
-import { biomeProgress } from '../format';
 import { defineScreen } from '../screen-kit';
+import { session } from '../session';
 import type { ScreenEnv } from '../screen-kit';
 
 function check(ok: boolean, label: string, testid: string): HTMLElement {
@@ -19,7 +22,8 @@ function check(ok: boolean, label: string, testid: string): HTMLElement {
     h('span', { class: 'req-mark', 'aria-hidden': 'true' }, ok ? '✔' : '✖'), label);
 }
 
-async function fight(env: ScreenEnv): Promise<void> {
+/** The fight: one hit of the boss's health per right answer. It ends the moment the boss falls or can no longer be beaten. */
+async function fight(env: ScreenEnv, foe: FoeView): Promise<void> {
   const { ctx, el } = env;
   const state = ctx.store.get();
   const content = ctx.content.all();
@@ -28,21 +32,31 @@ async function fight(env: ScreenEnv): Promise<void> {
   ctx.audio.sfx('boss');
   ctx.audio.music('boss');
   const results: boolean[] = [];
-  for (let i = 0; i < plan.length; i += 1) {
-    if (!env.alive()) { ctx.audio.music('day'); return; }
-    const step = plan[i]!;
-    const item = ctx.content.get(step.itemId);
-    if (!item) continue;
-    // no golden-apple interruption mid-fight; the boss can be retried
-    const r = await playItem(ctx, el, item as ContentItem, {
-      context: 'boss', type: step.type, progress: { index: i, total: plan.length }, offerApple: false,
-    });
-    results.push(r.outcome.correct);
-    if (r.mustRest) {
-      ctx.audio.music('day');
-      void ctx.router.go('recovery', { itemId: item.id });
-      return;
+  const maxMisses = plan.length - BOSS.winAt;
+  session.bossFight = { hits: 0, max: BOSS.winAt };
+  try {
+    for (let i = 0; i < plan.length; i += 1) {
+      if (!env.alive()) { ctx.audio.music('day'); return; }
+      const step = plan[i]!;
+      const item = ctx.content.get(step.itemId);
+      if (!item) continue;
+      // no golden-apple interruption mid-fight; the boss can be retried
+      const r = await playItem(ctx, el, item as ContentItem, {
+        context: 'boss', type: step.type, progress: { index: i, total: plan.length }, offerApple: false,
+      });
+      results.push(r.outcome.correct);
+      const hits = results.filter(Boolean).length;
+      session.bossFight = { hits, max: BOSS.winAt };
+      foe.setHealth(BOSS.winAt - hits);
+      if (r.mustRest) {
+        ctx.audio.music('day');
+        void ctx.router.go('recovery', { itemId: item.id });
+        return;
+      }
+      if (hits >= BOSS.winAt || results.length - hits > maxMisses) break;
     }
+  } finally {
+    session.bossFight = null;
   }
   ctx.audio.music(ctx.store.get().night.active ? 'night' : 'day');
   if (!env.alive()) return;
@@ -54,24 +68,28 @@ async function fight(env: ScreenEnv): Promise<void> {
     ctx.store.update((s) => { res = winBoss(s, biomes); });
     if (res.unlocked) ctx.world.expandForBiome(res.unlocked);
     ctx.world.setBoss(null);
-    ctx.audio.sfx('victory');
-    awardAchievements(ctx);
+    await defeatAnimation(env, foe);
+    if (!env.alive()) return;
+    confettiRain(el, 44);
     await showDialog(el, {
       title: G.boss.winTitle,
-      cls: 'dialog-gold',
+      cls: 'dialog-gold dialog-epic',
       testid: 'boss-win',
       body: h('div', { class: 'summary' },
+        h('div', { class: 'win-trophy', 'aria-hidden': 'true' }, '🏆'),
         markup(bossPortraitSvg(BOSS_BY_BIOME[beforeBiome]), 'boss-art boss-defeated'),
-        res.unlocked ? h('div', { class: 'chip chip-good' }, `🗺 ${G.boss.winUnlocked(BIOME_NAMES[res.unlocked])}`) : null,
+        res.unlocked ? h('div', { class: 'chip chip-good chip-reveal' }, `🗺 ${G.boss.winUnlocked(BIOME_NAMES[res.unlocked])}`) : null,
         h('div', { class: 'feedback-label' }, G.boss.winSkin),
-        markup(skinPreviewSvg(res.skin), 'skin-art'),
+        markup(skinPreviewSvg(res.skin), 'skin-art skin-reveal'),
         h('div', { class: 'skin-name' }, SKIN_NAMES[res.skin]),
       ),
       buttons: [{ id: 'ok', label: G.common.toWorld, variant: 'green', testid: 'boss-done' }],
     });
+    awardAchievements(ctx); // after the celebration, so the toasts don't cover it
     if (env.alive()) void ctx.router.go('world');
     return;
   }
+  foe.stomp();
   ctx.audio.sfx('heart-lose');
   const choice = await showDialog(el, {
     title: G.boss.loseTitle,
@@ -86,6 +104,21 @@ async function fight(env: ScreenEnv): Promise<void> {
   void ctx.router.go(choice === 'retry' ? 'boss' : 'world');
 }
 
+/** The boss falls: a gold flash, a shake, the portrait crumbles in blasts, then the fanfare. */
+async function defeatAnimation(env: ScreenEnv, foe: FoeView): Promise<void> {
+  const { ctx, el } = env;
+  const flash = h('div', { class: 'boss-flash', 'aria-hidden': 'true' });
+  el.appendChild(flash);
+  ctx.audio.sfx('mob-defeat');
+  pulse(el, 'shake', 520);
+  floatWord(el, G.boss.defeated, 'float-perfect');
+  await foe.defeat(el);
+  ctx.audio.sfx('victory');
+  setTimeout(() => ctx.audio.sfx('level-up'), 500);
+  await sleep(350);
+  flash.remove();
+}
+
 export const bossScreen = defineScreen({
   name: 'boss',
   fullscreen: false,
@@ -97,30 +130,40 @@ export const bossScreen = defineScreen({
     const kind = BOSS_BY_BIOME[s.biomes.current];
     const ready = bossReady(s, content, biomes);
     const bp = bossProgress(s, content, biomes);
-    const prog = biomeProgress(content, s, s.biomes.current);
     const reqWords = bp.ratio >= bp.threshold;
-    const needed = Math.ceil(bp.threshold * prog.total);
+    const foe = createFoe({ boss: kind }, { size: 'lg', hp: { left: BOSS.winAt, max: BOSS.winAt } });
+    foe.el.hidden = true;
+    const portrait = markup(bossPortraitSvg(kind), ready ? 'boss-art' : 'boss-art boss-asleep');
+    const details = h('div', { class: 'boss-details' },
+      h('p', { class: 'lead', testid: 'boss-status' }, ready ? G.boss.ready : G.boss.locked),
+      h('ul', { class: 'reqs' },
+        check(reqWords, G.boss.reqWords(Math.min(bp.ready, bp.needed), bp.needed), 'req-words'),
+        check(!mobsWaiting(s), G.boss.reqMobs, 'req-mobs'),
+        check(s.hearts >= BOSS.minHearts, G.boss.reqHearts, 'req-hearts'),
+      ),
+      mustRest(s) ? h('p', { class: 'chip' }, G.boss.needRest) : null,
+    );
 
     const fightBtn = stoneButton({
       label: G.boss.fight, icon: '⚔', variant: 'red', big: true, testid: 'boss-fight', disabled: !ready,
       onClick: () => {
         fightBtn.disabled = true;
-        void fight(env).catch((e: unknown) => { console.error(e); ctx.toast(G.error); void ctx.router.go('world'); });
+        // the boss stays on screen for the whole fight, with its health
+        portrait.hidden = true;
+        details.hidden = true;
+        fightBtn.hidden = true;
+        foe.el.hidden = false;
+        void fight(env, foe).catch((e: unknown) => { console.error(e); ctx.toast(G.error); void ctx.router.go('world'); });
       },
     });
 
     el.append(
       screenHeader(G.boss.title, () => { void ctx.router.go('world'); }),
       h('section', { class: 'panel boss-panel' },
-        markup(bossPortraitSvg(kind), ready ? 'boss-art' : 'boss-art boss-asleep'),
+        portrait,
+        foe.el,
         h('h2', { class: 'pixel' }, BOSS_NAMES[kind]),
-        h('p', { class: 'lead', testid: 'boss-status' }, ready ? G.boss.ready : G.boss.locked),
-        h('ul', { class: 'reqs' },
-          check(reqWords, G.boss.reqWords(Math.min(prog.done, needed), needed), 'req-words'),
-          check(!mobsWaiting(s), G.boss.reqMobs, 'req-mobs'),
-          check(s.hearts >= BOSS.minHearts, G.boss.reqHearts, 'req-hearts'),
-        ),
-        mustRest(s) ? h('p', { class: 'chip' }, G.boss.needRest) : null,
+        details,
         fightBtn,
       ),
     );

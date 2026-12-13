@@ -32,7 +32,8 @@ test('boss: not ready at the start, ready after mastering the meadow, defeating 
   // the first one by real taps, then via the hook
   await game.solveByTaps(false);
   await game.overlayGone();
-  for (let i = 1; i < 6; i++) await game.answerAndClose(true);
+  // the boss has 4 health (BOSS.winAt): it falls on the 4th right answer, the fight ends there
+  for (let i = 1; i < 4; i++) await game.answerAndClose(true);
   await expect(page.locator(tid('boss-win'))).toBeVisible();
   await page.locator(tid('boss-done')).click();
   await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'world');
@@ -50,10 +51,8 @@ test('boss: losing (fewer than 4 of 6) offers a retry and keeps the boss', async
   await masterMeadow(game);
   await game.go('boss');
   await page.locator(tid('boss-fight')).click();
-  const answers = [false, false, false, true, true, true];
-  for (const a of answers) {
-    await game.answerAndClose(a);
-  }
+  // 4 of 6 are needed, so the third miss makes the fight unwinnable and it ends there (no wasted hearts)
+  for (let i = 0; i < 3; i++) await game.answerAndClose(false);
   await expect(page.locator(tid('boss-lose'))).toBeVisible();
   await expect(page.locator(tid('boss-retry'))).toBeVisible();
   const st = await game.state();

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../../../src/core/state';
 import type { ContentItem } from '../../../src/core/types';
 import {
-  HOTBAR_SIZE, biomeProgress, isPlaceable, itemIdOfMob, mergeDrops, mobIdFor, mobKindFor, pinToHotbar, syncHotbar, xpInfo,
+  HOTBAR_SIZE, biomeBossProgress, biomeProgress, blockForDrop, isPlaceable, paletteForBlock, itemIdOfMob, mergeDrops, mobIdFor, mobKindFor, pinToHotbar, syncHotbar, xpInfo,
 } from '../../../src/ui/format';
 
 describe('xpInfo', () => {
@@ -78,5 +78,41 @@ describe('biomeProgress', () => {
     state.progress.b = { level: 1, box: 1, due: 0, streak: 0, seen: 3, correct: 3, wrong: 0, lastSeen: 0 };
     expect(biomeProgress(content, state, 'meadow')).toEqual({ done: 1, total: 2, pct: 0.5 });
     expect(biomeProgress(content, state, 'forest').total).toBe(1);
+  });
+});
+
+describe('boss progress on one scale', () => {
+  const item = (i: number, biome: 'meadow' | 'forest' = 'meadow'): ContentItem =>
+    ({ kind: 'word', id: `w-${biome}-${i}`, text: 'שלום', grade: 2, biome, tags: ['basic'], source: 'builtin' }) as ContentItem;
+  const biomes = [
+    { id: 'meadow', bossThreshold: 0.5, order: 1 },
+    { id: 'forest', bossThreshold: 0.5, order: 2 },
+  ] as never;
+
+  it('counts learned words against the words needed, for any biome', () => {
+    const state = createInitialState(0, { size: [1, 1, 1], blocks: '', avatar: { x: 0, z: 0 } });
+    const content = [...Array.from({ length: 10 }, (_, i) => item(i)), ...Array.from({ length: 4 }, (_, i) => item(i, 'forest'))];
+    for (let i = 0; i < 3; i += 1) state.progress[`w-meadow-${i}`] = { level: 2, box: 1, due: 0, streak: 0, seen: 3, correct: 3, wrong: 0, lastSeen: 0 };
+    const meadow = biomeBossProgress(content, state, biomes, 'meadow');
+    expect(meadow).toMatchObject({ ready: 3, needed: 5, missing: 2 });
+    expect(meadow.pct).toBeCloseTo(0.6, 5);
+    expect(biomeBossProgress(content, state, biomes, 'forest')).toMatchObject({ ready: 0, needed: 2, missing: 2, pct: 0 });
+    expect(state.biomes.current).toBe('meadow'); // the probe never mutates the real state
+  });
+});
+
+describe('mining block cracking', () => {
+  it('breaks the block that matches the drop', () => {
+    expect(blockForDrop('coal')).toBe('coal-ore');
+    expect(blockForDrop('stick')).toBe('wood');
+    expect(blockForDrop('wood')).toBe('wood');
+    expect(blockForDrop('grass')).toBe('grass');
+    expect(blockForDrop('golden-apple')).toBe('leaves');
+  });
+  it('picks a particle palette for a block', () => {
+    expect(paletteForBlock('wood')).toBe('dirt');
+    expect(paletteForBlock('leaves')).toBe('grass');
+    expect(paletteForBlock('gold-ore')).toBe('gold');
+    expect(paletteForBlock('stone')).toBe('stone');
   });
 });

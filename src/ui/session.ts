@@ -6,4 +6,10 @@ export const session = {
   selected: null as BlockId | null,
   /** true after the first world mount of this page load (night "session start" check). */
   worldMounted: false,
+  /** Wall-clock time of the last regenerated heart; the next hearts row on screen animates it once. */
+  heartGainAt: 0,
+  /** Boss fight in progress: hits landed so far and hits needed (the overlay shows the foe's health). */
+  bossFight: null as { hits: number; max: number } | null,
+  /** After a craft: the world shows the "place it" hint until this time (or until a block is placed). */
+  placeHintUntil: 0,
 };
