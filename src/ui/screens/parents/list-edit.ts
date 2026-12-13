@@ -8,6 +8,9 @@ import { adoptItems, audioIdsOf, cleanTitle, recordingKey, reparseItem } from '.
 import { clear, confirmDialog, h, notice, parentScreen, topBar } from './parent-dom';
 import { createRecorder, recordingSupported, type Recorder, type RecorderError } from './recorder';
 
+/** TODO(lead): move to HE_PARENT.lists.reviewSpellingTitle (i18n is not owned by hebrew-expert). */
+const REVIEW_SPELLING_TITLE = 'כדאי לבדוק את האיות של:';
+
 const MAX_RECORD_MS = 20_000;
 const MIN_RECORD_MS = 400;
 
@@ -291,6 +294,10 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
           if (items.length) mutate((l) => { l.items.push(...items); });
           const bits: HTMLElement[] = [notice(items.length ? 'ok' : 'warn', items.length ? T.listEdit.addedCount(items.length, skippedDuplicates) : T.listEdit.addedNone, 'add-more-result')];
           if (parsed.rejected.length) bits.push(h('div', { class: 'pa-notice pa-notice-warn', 'data-testid': 'add-more-rejected' }, h('strong', null, T.lists.rejectedTitle), h('ul', { class: 'pa-rejected' }, ...parsed.rejected.map((r: string) => h('li', null, r)))));
+          // only words that were actually added (a skipped duplicate is already in the list)
+          const added = new Set(items.map((i) => i.text));
+          const toCheck = (parsed.review ?? []).filter((w) => added.has(w));
+          if (toCheck.length) bits.push(h('div', { class: 'pa-notice', 'data-testid': 'add-more-review' }, h('strong', null, REVIEW_SPELLING_TITLE), h('ul', { class: 'pa-rejected' }, ...toCheck.map((w: string) => h('li', null, w)))));
           renderItems();
           renderAdd(h('div', null, ...bits));
         } }, T.listEdit.addMoreBtn)),
