@@ -124,3 +124,6 @@ As in the plan. Up to 8 list items, split into two rounds of 4. Finishing gives 
 ## Crafting and building
 
 Crafting uses `hear-type` at level ≥ 4 and `hear-tiles` below that. `canCraft` also requires the recipe's biome to be unlocked. `payRecipe` does nothing if the cost can't be paid, so the game never crashes there. `breakBlock` refuses y = 0. `placeBlock` counts `blocksPlaced`.
+
+## Meadow trades (lead, 2026-12-13)
+`RARE_TRADE_BLOCKS` now starts with `torch`, `bed`, `door` (meadow blocks). Without them the villager's emerald trade was empty in the starting biome. A child who finishes the first parent-list quest would get an emerald with nothing to spend it on, which is demotivating at the exact moment we want to reward finishing a school list.

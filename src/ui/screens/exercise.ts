@@ -21,6 +21,7 @@ import { ensureTheme } from '../theme';
 import { stoneButton } from '../components/button';
 import { burstFrom, floatWord, pick, PARTICLE_PALETTES } from '../components/feedback';
 import { createHearts } from '../components/hearts';
+import { flushToasts } from '../components/toast';
 import { createHebrewKeyboard, keyboardSetDisabled, keyboardSetSubmit } from '../components/keyboard';
 import { createTextLine, tileButton, wordWithBlank } from '../components/tiles';
 
@@ -648,7 +649,7 @@ export function runExerciseOverlay(
       overlay.classList.add('ex-out');
       exerciseClosed();
       const out = result ?? { spec, correct: false, timeMs: Math.max(0, ctx.now() - startedAt), replayed };
-      setTimeout(() => overlay.remove(), 200);
+      setTimeout(() => { overlay.remove(); flushToasts(root); }, 200);
       resolve(out);
     }
 

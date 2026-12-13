@@ -87,8 +87,11 @@ export const questScreen = defineScreen({
       const skins = TRADE_SKINS.filter((id) => !s.skins.includes(id));
       return h('div', { class: 'trade' },
         h('div', { class: 'chip chip-good', testid: 'emerald-count' }, itemIcon('emerald'), ' ', G.quest.emeralds(emeralds)),
-        h('h3', null, G.quest.tradeTitle),
-        h('div', { class: 'trade-grid' }, blocks.map((b) =>
+        blocks.length > 0 ? h('h3', null, G.quest.tradeTitle) : null,
+        blocks.length === 0 && skins.length === 0
+          ? h('p', { class: 'lead trade-empty', testid: 'trade-empty' }, G.quest.tradeNothing)
+          : null,
+        blocks.length > 0 ? h('div', { class: 'trade-grid' }, blocks.map((b) =>
           h('button', {
             type: 'button', class: 'trade-card', testid: `trade-block-${b}`, disabled: emeralds < 1, 'aria-label': itemName(b),
             onclick: () => {
@@ -99,9 +102,9 @@ export const questScreen = defineScreen({
               renderAll();
             },
           }, itemIcon(b), h('span', { class: 'trade-name' }, itemName(b)), h('span', { class: 'chip num' }, `×${TRADE.blocksPerEmerald}`)),
-        )),
+        )) : null,
         skins.length > 0 ? h('h3', null, G.quest.tradeSkinTitle) : null,
-        h('div', { class: 'trade-grid' }, skins.map((id) =>
+        skins.length > 0 ? h('div', { class: 'trade-grid' }, skins.map((id) =>
           h('button', {
             type: 'button', class: 'trade-card', testid: `trade-skin-${id}`, disabled: emeralds < TRADE.skinCost, 'aria-label': SKIN_NAMES[id],
             onclick: () => {
@@ -112,7 +115,7 @@ export const questScreen = defineScreen({
               renderAll();
             },
           }, markup(skinPreviewSvg(id), 'skin-art'), h('span', { class: 'trade-name' }, SKIN_NAMES[id]), h('span', { class: 'chip num' }, `${TRADE.skinCost} 💚`)),
-        )),
+        )) : null,
       );
     };
 

@@ -32,7 +32,9 @@ export const G = {
   },
 
   splash: {
-    tap: 'לחצו כדי להתחיל',
+    tap: 'לשחק',
+    hint: 'לחצו כדי להתחיל',
+    streak: (n: number) => `${n} ימים ברצף`,
   },
 
   onboarding: {
@@ -237,6 +239,7 @@ export const G = {
     emeralds: (n: number) => `${n} אזמרגדים`,
     tradeTitle: 'אזמרגד אחד תמורת 4 בלוקים',
     tradeSkinTitle: 'דמויות מיוחדות ב-5 אזמרגדים',
+    tradeNothing: 'עוד אין לי מה להציע לכם. חזרו אליי אחרי העולם הבא!',
     needEmerald: 'אין מספיק אזמרגדים',
     traded: 'העסקה בוצעה!',
     buy: 'לקנות',

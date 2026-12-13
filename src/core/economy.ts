@@ -222,6 +222,8 @@ export const TRADE = { blocksPerEmerald: 4, skinCost: 5 } as const;
 export const TRADE_SKINS: readonly SkinId[] = ['ninja', 'astronaut'];
 /** Rare blocks the villager offers (only those of unlocked biomes are tradeable). */
 export const RARE_TRADE_BLOCKS: readonly BlockId[] = [
+  // Meadow: so the first emerald from the villager already buys something fun (lead, 2026-12-13).
+  'torch', 'bed', 'door',
   'glass', 'brick', 'bookshelf', 'lantern', 'iron-block', 'glow-stone', 'gold-block', 'diamond-block', 'emerald-block',
 ];
 

@@ -94,9 +94,10 @@ export const settingsScreen = parentScreen(({ el, ctx, onCleanup }) => {
     try {
       await ctx.store.flush();
       const blob = await exportBackup(await getDb(), ctx.store.get());
-      const name = T.settings.exportFileName(dayKey(ctx.now()));
+      // the extension is a technical detail, not a user-visible string; the name is never displayed
+      const name = `${T.settings.exportFileName(dayKey(ctx.now()))}.json`;
       downloadBlob(blob, name);
-      say('ok', `${T.settings.exportDone}: ${name}`);
+      say('ok', T.settings.exportDone);
     } catch {
       say('error', T.settings.exportFail);
     }

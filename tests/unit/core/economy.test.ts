@@ -183,7 +183,10 @@ describe('economy: building and trades', () => {
   it('emerald trades', () => {
     const s = empty();
     s.biomes.unlocked = ['meadow', 'forest'];
-    expect(tradeableBlocks(s, BIOMES)).toEqual(['bookshelf']);
+    expect(tradeableBlocks(s, BIOMES)).toEqual(['torch', 'bed', 'door', 'bookshelf']);
+    s.biomes.unlocked = ['meadow'];
+    expect(tradeableBlocks(s, BIOMES)).toEqual(['torch', 'bed', 'door']); // the first emerald always buys something
+    s.biomes.unlocked = ['meadow', 'forest'];
     expect(tradeEmeraldForBlocks(s, 'bookshelf', BIOMES)).toBe(false); // no emerald
     addInv(s, 'emerald', 6);
     expect(tradeEmeraldForBlocks(s, 'gold-block', BIOMES)).toBe(false); // locked

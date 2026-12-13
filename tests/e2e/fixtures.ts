@@ -121,6 +121,16 @@ export class Game {
     await this.page.goto(`${path}?testhooks=1&seed=${seed}`);
     await this.page.waitForFunction(() => !!(window as unknown as { __hgram?: unknown }).__hgram, null, { timeout: 30_000 });
     await this.page.waitForSelector('#ui .screen', { timeout: 30_000 });
+    await this.tapSplashIfShown();
+  }
+
+  /** Returning players land on the splash first: tap it (also unlocks audio) to reach the world. */
+  async tapSplashIfShown(): Promise<void> {
+    const splash = this.page.locator(tid('splash-start'));
+    if (await splash.count()) {
+      await splash.click();
+      await expect(this.page.locator('#ui')).not.toHaveAttribute('data-screen', 'splash');
+    }
   }
 
   state(): Promise<any> {
