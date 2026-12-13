@@ -313,7 +313,7 @@ for (const vp of VIEWPORTS) {
       await takeChest(game);
       const after = await game.state();
       expect(missed(after, puzzle.itemId)).toBe(true);
-      expect(inv(after, 'emerald'), 'unsolved: no emerald').toBe(inv(before, 'emerald'));
+      expect(inv(after, 'emerald'), 'unsolved: the emerald is still given (ADR-0042)').toBe(inv(before, 'emerald') + 1);
       expect(after.hearts).toBe(5);
     });
 

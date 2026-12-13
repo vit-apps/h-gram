@@ -262,7 +262,7 @@ test.describe('test hooks for events', () => {
       await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'world');
       const after = await game.state();
       expect(after.night.pendingMisses.length + after.night.mobs.length, `${kind}/${mode}: something comes back at night`).toBeGreaterThan(0);
-      if (kind === 'secret-word') expect(inv(after, 'emerald'), 'unsolved secret word gives no emerald').toBe(inv(before, 'emerald'));
+      if (kind === 'secret-word') expect(inv(after, 'emerald'), 'even an unsolved secret word gives the emerald (ADR-0042)').toBe(inv(before, 'emerald') + 1);
       else expect(inv(after, 'emerald') - inv(before, 'emerald')).toBe(1);
       expect(after.hearts, 'hearts are never at stake').toBe(5);
     }
