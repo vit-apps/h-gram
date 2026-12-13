@@ -49,8 +49,13 @@ export function buildModel(model: VoxelModel, opts: { opacity?: number } = {}): 
     return [x, y, w, h];
   });
   const texture = pixelTexture(canvas);
+  const glowMap = pixelTexture(buildGlowCanvas(canvas, model, idx, rects));
   const transparent = (opts.opacity ?? 1) < 1;
-  const material = new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.5, transparent, opacity: opts.opacity ?? 1 });
+  // Emissive is off by day (intensity 0); the night treatment raises it (see setModelGlow).
+  const material = new THREE.MeshLambertMaterial({
+    map: texture, alphaTest: 0.5, transparent, opacity: opts.opacity ?? 1,
+    emissive: 0xffffff, emissiveMap: glowMap, emissiveIntensity: 0,
+  });
 
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -99,8 +104,46 @@ export function buildModel(model: VoxelModel, opts: { opacity?: number } = {}): 
 
   return {
     root, body, material, height, radius, swingers,
-    dispose() { for (const g of geoms) g.dispose(); material.dispose(); texture.dispose(); },
+    dispose() { for (const g of geoms) g.dispose(); material.dispose(); texture.dispose(); glowMap.dispose(); },
   };
+}
+
+/** Night glow strength 0..1 (0 = plain day look). */
+export function setModelGlow(m: ModelInstance, k: number): void {
+  m.material.emissiveIntensity = k;
+}
+
+/**
+ * Emissive map for the night treatment: the whole skin at low brightness (a soft
+ * self-lit tint, so dark mobs separate from dark grass) plus near-white pixels on
+ * front faces at full brightness, so eyes glow.
+ */
+function buildGlowCanvas(src: HTMLCanvasElement, model: VoxelModel, idx: Map<Pattern, number>, rects: [number, number, number, number][]): HTMLCanvasElement {
+  const W = src.width, H = src.height;
+  const out = makeCanvas(W, H);
+  const sctx = src.getContext('2d')!;
+  const octx = out.getContext('2d')!;
+  const s = sctx.getImageData(0, 0, W, H);
+  const d = octx.createImageData(W, H);
+  const BODY = 0.32;
+  for (let i = 0; i < s.data.length; i += 4) {
+    d.data[i] = s.data[i]! * BODY; d.data[i + 1] = s.data[i + 1]! * BODY; d.data[i + 2] = s.data[i + 2]! * BODY; d.data[i + 3] = 255;
+  }
+  const fronts = new Set<number>();
+  for (const part of model.parts) fronts.add(idx.get(facePattern(part, 4))!);
+  for (const r of fronts) {
+    const [rx, ry, rw, rh] = rects[r]!;
+    for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) {
+      const i = (y * W + x) * 4;
+      const R = s.data[i]!, G = s.data[i + 1]!, B = s.data[i + 2]!, A = s.data[i + 3]!;
+      if (A > 128 && R > 235 && G > 235 && B > 235) {
+        // Eyes: warm, bright.
+        d.data[i] = 255; d.data[i + 1] = 246; d.data[i + 2] = 190;
+      }
+    }
+  }
+  octx.putImageData(d, 0, 0);
+  return out;
 }
 
 /**

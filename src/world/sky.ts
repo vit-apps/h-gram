@@ -16,6 +16,12 @@ export class Sky {
   private clouds: THREE.InstancedMesh;
   private cloudMat: THREE.MeshLambertMaterial;
   private orbit = new THREE.Group();
+  private nightT = 0;
+  private vw = 360;
+  private vh = 640;
+  private top = 96;
+  private offX = 0;
+  private offY = 0;
   /** Current fog / horizon color (read by the view). */
   readonly horizon = new THREE.Color();
 
@@ -52,9 +58,7 @@ export class Sky {
     this.dome.add(this.stars);
 
     this.sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTexture('sun'), fog: false, depthWrite: false }));
-    this.sun.scale.setScalar(24);
     this.moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTexture('moon'), fog: false, depthWrite: false }));
-    this.moon.scale.setScalar(19);
     this.sun.renderOrder = -9;
     this.moon.renderOrder = -9;
     this.orbit.add(this.sun, this.moon);
@@ -91,12 +95,41 @@ export class Sky {
   /** Clouds circle around the island center (cx, cz). */
   setCenter(x: number, y: number, z: number): void { this.clouds.position.set(x, y, z); }
 
-  update(dt: number, camera: THREE.Camera): void {
+  /**
+   * Viewport size in CSS px, the height of the top HUD band to keep clear, and the
+   * camera's view offset (px) so the discs stay put on screen when the view is shifted.
+   */
+  setViewport(w: number, h: number, topInset: number, offX = 0, offY = 0): void {
+    this.vw = w; this.vh = h; this.top = topInset; this.offX = offX; this.offY = offY;
+  }
+
+  update(dt: number, camera: THREE.PerspectiveCamera): void {
     this.dome.position.copy(camera.position);
     // Sun and moon live in the upper corner of the view (the camera always looks down
     // at the diorama, so a world-fixed sun would rarely be on screen).
     this.orbit.quaternion.copy(camera.quaternion);
+    this.placeDiscs(camera);
     this.clouds.rotation.y += dt * 0.012;
+  }
+
+  /**
+   * Places sun and moon in screen pixels, just below the top HUD: sun on the left,
+   * moon on the right (clear of the centered banners). They travel vertically and
+   * cross-fade with the night blend.
+   */
+  private placeDiscs(camera: THREE.PerspectiveCamera): void {
+    const D = 300;
+    const halfH = D * Math.tan((camera.fov * Math.PI) / 360);
+    const pxToWorld = (2 * halfH) / this.vh;
+    const at = (s: THREE.Sprite, px: number, py: number, size: number) => {
+      s.position.set((px + this.offX - this.vw / 2) * pxToWorld, (this.vh / 2 - py - this.offY) * pxToWorld, -D);
+      s.scale.setScalar(size * pxToWorld);
+    };
+    const t = this.nightT;
+    const sunPx = Math.min(56, this.vw * 0.14), moonPx = Math.min(46, this.vw * 0.12);
+    const y0 = this.top + 14;
+    at(this.sun, 14 + sunPx / 2, y0 + sunPx / 2 + t * this.vh * 0.35, sunPx);
+    at(this.moon, this.vw - 14 - moonPx / 2, y0 + moonPx / 2 + (1 - t) * this.vh * 0.35, moonPx);
   }
 
   /** t: 0 = day, 1 = night. */
@@ -105,9 +138,14 @@ export class Sky {
     this.uniforms.mid.value.copy(DAY.mid).lerp(NIGHT.mid, t).lerp(DUSK, 4 * t * (1 - t) * 0.55);
     this.uniforms.bottom.value.copy(DAY.bottom).lerp(NIGHT.bottom, t).lerp(DUSK, 4 * t * (1 - t) * 0.3);
     this.horizon.copy(this.uniforms.mid.value);
-    // Sun sets out of view, moon rises into it.
-    this.sun.position.set(-0.11, 0.36 - t * 0.95, -1).multiplyScalar(300);
-    this.moon.position.set(0.1, -0.6 + t * 0.95, -1).multiplyScalar(300);
+    // Sun sets and fades, moon rises and fades in (positions: placeDiscs).
+    this.nightT = t;
+    const sm = this.sun.material as THREE.SpriteMaterial, mm = this.moon.material as THREE.SpriteMaterial;
+    sm.transparent = mm.transparent = true;
+    sm.opacity = Math.max(0, 1 - t * 1.6);
+    mm.opacity = Math.max(0, t * 1.6 - 0.6);
+    this.sun.visible = sm.opacity > 0.01;
+    this.moon.visible = mm.opacity > 0.01;
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, t * 1.2 - 0.2);
     this.cloudMat.emissiveIntensity = 0.55 * (1 - t);
     this.cloudMat.color.setRGB(1 - t * 0.88, 1 - t * 0.86, 1 - t * 0.74);

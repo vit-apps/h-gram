@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { ArtLibrary } from '../art/types';
 import type { BossKind, MobKind, MobView } from '../app/contracts';
-import { animateModel, buildModel, type ModelInstance } from './models';
+import { animateModel, buildModel, setModelGlow, type ModelInstance } from './models';
 import type { Terrain } from './terrain';
 
 export interface Actor {
@@ -16,6 +16,8 @@ export interface Actor {
   dying: number;
   float: number;
   scale: number;
+  /** Night ground glow under mobs (null for villager / boss). */
+  halo: THREE.Mesh | null;
 }
 
 const GHOSTLY: MobKind[] = ['ghost'];
@@ -28,8 +30,14 @@ function fitScale(height: number, kind: Actor['kind']): number {
   return 1;
 }
 
+/** Night treatment strengths (scaled by the night blend 0..1). */
+const MOB_GLOW = 1, BOSS_GLOW = 0.35, HALO_OPACITY = 0.6;
+
 export class Actors {
   readonly group = new THREE.Group();
+  private night = 0;
+  private haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private haloTex = haloTexture();
   readonly mobs = new Map<string, Actor>();
   villager: Actor | null = null;
   boss: Actor | null = null;
@@ -51,7 +59,7 @@ export class Actors {
     let i = this.mobs.size;
     for (const m of fresh) {
       const model = buildModel(this.art.mobs[m.kind], { opacity: GHOSTLY.includes(m.kind) ? 0.78 : 1 });
-      const a: Actor = { id: m.id, kind: 'mob', model, pos: new THREE.Vector3(), phase: i * 1.7, dying: -1, float: GHOSTLY.includes(m.kind) ? 0.6 : 0, scale: fitScale(model.height, 'mob') };
+      const a: Actor = { id: m.id, kind: 'mob', model, pos: new THREE.Vector3(), phase: i * 1.7, dying: -1, float: GHOSTLY.includes(m.kind) ? 0.6 : 0, scale: fitScale(model.height, 'mob'), halo: this.makeHalo(model) };
       // Spread mobs on an arc facing the camera so the child sees them all;
       // nudge each one sideways until it is not hidden behind trees or hills.
       const spread = Math.min(Math.PI * 1.6, 0.55 * n);
@@ -63,6 +71,8 @@ export class Actors {
         if (!crowded && this.visible(a.pos.x, a.pos.y + model.height * a.scale * 0.6, a.pos.z)) break;
       }
       this.group.add(model.root);
+      if (a.halo) this.group.add(a.halo);
+      setModelGlow(model, this.night * MOB_GLOW);
       this.mobs.set(m.id, a);
       i++;
     }
@@ -72,7 +82,7 @@ export class Actors {
     if (!visible) { if (this.villager) this.remove(this.villager); this.villager = null; return; }
     if (this.villager) return;
     const model = buildModel(this.art.villager);
-    const a: Actor = { id: 'villager', kind: 'villager', model, pos: new THREE.Vector3(), phase: 0.3, dying: -1, float: 0, scale: 1 };
+    const a: Actor = { id: 'villager', kind: 'villager', model, pos: new THREE.Vector3(), phase: 0.3, dying: -1, float: 0, scale: 1, halo: null };
     // A visible spot a few blocks from the center, on the ground.
     const cx = Math.floor(this.center.x), cz = Math.floor(this.center.z);
     for (const [dx, dz] of [[-3, 2], [2, -3], [3, 1], [-2, -3], [1, 3], [-3, -1], [3, -2]] as const) {
@@ -90,9 +100,10 @@ export class Actors {
     if (this.boss) { this.remove(this.boss); this.boss = null; }
     if (!kind) return;
     const model = buildModel(this.art.bosses[kind]);
-    const a: Actor = { id: 'boss', kind: 'boss', model, pos: new THREE.Vector3(), phase: 0, dying: -1, float: 0, scale: fitScale(model.height, 'boss') };
+    const a: Actor = { id: 'boss', kind: 'boss', model, pos: new THREE.Vector3(), phase: 0, dying: -1, float: 0, scale: fitScale(model.height, 'boss'), halo: null };
     this.edgeSpot(frontYaw, a.pos, 2.5);
     this.group.add(model.root);
+    setModelGlow(model, this.night * BOSS_GLOW);
     this.boss = a;
   }
 
@@ -123,8 +134,29 @@ export class Actors {
     if (a) this.remove(a);
   }
 
+  /** A soft warm disc on the ground under a mob; visible only at night. */
+  private makeHalo(model: ModelInstance): THREE.Mesh {
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.haloTex, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    const m = new THREE.Mesh(this.haloGeo, mat);
+    m.renderOrder = 2;
+    m.visible = false;
+    m.userData.size = Math.max(1.6, model.radius * 2.6 + 0.8);
+    return m;
+  }
+
+  /** t: 0 = day, 1 = night. Mobs get a self-lit tint, glowing eyes and a ground glow. */
+  setNight(t: number): void {
+    this.night = t;
+    for (const a of this.mobs.values()) setModelGlow(a.model, t * MOB_GLOW);
+    if (this.boss) setModelGlow(this.boss.model, t * BOSS_GLOW);
+  }
+
   private remove(a: Actor): void {
     this.group.remove(a.model.root);
+    if (a.halo) { this.group.remove(a.halo); (a.halo.material as THREE.Material).dispose(); }
     a.model.dispose();
     if (a.kind === 'mob') this.mobs.delete(a.id);
     if (a === this.boss) this.boss = null;
@@ -149,6 +181,19 @@ export class Actors {
         // Squash and stretch for life.
         const sq = a.kind === 'mob' ? Math.sin(t * 6 + a.phase) * 0.04 : Math.sin(t * 1.5) * 0.02;
         r.scale.set(a.scale * (1 + sq), a.scale * (1 - sq), a.scale * (1 + sq));
+      }
+      const h = a.halo;
+      if (h) {
+        h.visible = this.night > 0.01;
+        if (h.visible) {
+          // Gentle pulse, so the child's eye is drawn to each mob.
+          const pulse = 0.5 + 0.5 * Math.sin(t * 3.2 + a.phase * 1.3);
+          const fade = a.dying >= 0 ? Math.max(0, 1 - a.dying) : 1;
+          (h.material as THREE.MeshBasicMaterial).opacity = this.night * HALO_OPACITY * (0.65 + 0.35 * pulse) * fade;
+          const s = (h.userData.size as number) * a.scale * (0.92 + 0.12 * pulse);
+          h.scale.set(s, 1, s);
+          h.position.set(a.pos.x, a.pos.y + 0.03, a.pos.z);
+        }
       }
     };
     for (const a of this.mobs.values()) each(a);
@@ -190,5 +235,24 @@ export class Actors {
     for (const a of [...this.mobs.values()]) this.remove(a);
     if (this.villager) this.remove(this.villager);
     if (this.boss) this.remove(this.boss);
+    this.haloGeo.dispose();
+    this.haloTex.dispose();
   }
+}
+
+/** Radial soft disc (bright core, smooth falloff). Generated once. */
+function haloTexture(): THREE.Texture {
+  const N = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, N, N);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

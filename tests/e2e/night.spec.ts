@@ -3,6 +3,13 @@ import { test, expect, tid } from './fixtures';
 /** Misses become night mobs; spelling the word defeats the mob; the last one brings the day. */
 test('night: five missed words summon mobs; fighting them brings the day back', async ({ game, page }) => {
   await game.open();
+  // Not the very first night (that one comes at 3 misses, see game-rules-tuning.md).
+  await page.evaluate(() => {
+    const hg = (window as any).__hgram;
+    const s = hg.state();
+    s.night.lastNightDay = '2026-01-01';
+    hg.setState({ night: s.night });
+  });
   // real misses: wrong answers in a round (golden apple declined)
   await page.locator(tid('btn-mining')).click();
   for (let i = 0; i < 3; i++) {

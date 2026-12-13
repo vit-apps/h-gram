@@ -24,7 +24,12 @@ const NIGHT_MS = 1500;
 const DEG = Math.PI / 180;
 
 const DAY_LIGHT = { hemiSky: new THREE.Color('#dff1ff'), hemiGround: new THREE.Color('#8a7a5a'), hemi: 1.9, sun: new THREE.Color('#fff1d6'), sunI: 2.4 };
-const NIGHT_LIGHT = { hemiSky: new THREE.Color('#7088d8'), hemiGround: new THREE.Color('#3a3460'), hemi: 1.35, sun: new THREE.Color('#a8bcff'), sunI: 1.1 };
+// Cosy-dark, not black: enough moonlight that the island and its edges still read.
+const NIGHT_LIGHT = { hemiSky: new THREE.Color('#8ea4f0'), hemiGround: new THREE.Color('#4e4884'), hemi: 1.9, sun: new THREE.Color('#b8c8ff'), sunI: 1.45 };
+/** World HUD bands (CSS px) owned by the UI: top status bar, bottom mode buttons + hotbar. */
+const HUD_TOP = 96, HUD_BOTTOM = 156;
+/** Blocks should be at least this many CSS px wide at the default zoom (finger-friendly). */
+const MIN_BLOCK_PX = 15;
 
 export function createWorldView(art: ArtLibrary): WorldView {
   return new IslandView(art);
@@ -73,6 +78,8 @@ class IslandView implements WorldView {
   private ndc = new THREE.Vector2();
   private lookAt = new THREE.Vector3();
   private center = new THREE.Vector3(16, 6, 16);
+  private fitCam = new THREE.PerspectiveCamera();
+  private fitDist = 0;
 
   constructor(private art: ArtLibrary) {
     this.atlas = buildBlockAtlas(art);
@@ -272,6 +279,7 @@ class IslandView implements WorldView {
     this.sun.intensity = DAY_LIGHT.sunI + (NIGHT_LIGHT.sunI - DAY_LIGHT.sunI) * t;
     (this.scene.fog as THREE.Fog).color.copy(this.sky.horizon);
     this.terrain.setNightGlow(t);
+    this.actors.setNight(t);
   }
 
   // ───────────── camera framing ─────────────
@@ -286,7 +294,6 @@ class IslandView implements WorldView {
     }
     if (!any) { minX = 0; maxX = g.sx; minZ = 0; maxZ = g.sz; }
     const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
-    const radius = Math.max(maxX - minX, maxZ - minZ) / 2 + 1.5;
     this.center.set(cx, 6, cz);
     this.actors.setCenter(new THREE.Vector3(cx, 8, cz));
     this.sky.setCenter(cx, 0, cz);
@@ -294,17 +301,97 @@ class IslandView implements WorldView {
     this.sun.target.position.set(cx, 4, cz);
     // From the upper left of the default camera view, so shadows fall visibly to the right.
     this.sun.position.set(cx - 10, 32, cz + 22);
-    const vfov = this.camera.fov * DEG;
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
-    const fit = radius / Math.sin(Math.min(vfov, hfov) / 2) * 1.02;
     const c = this.controls;
-    if (!c) return;
+    const el = this.container;
+    if (!c || !el) return;
+    const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
+    const top = Math.min(HUD_TOP, h * 0.16), bottom = Math.min(HUD_BOTTOM, h * 0.25);
     const first = c.minDist === 14 && c.maxDist === 70;
     c.target.copy(this.center);
-    c.minDist = Math.max(8, fit * 0.4);
-    c.maxDist = fit * 1.35;
-    if (resetZoom || first) c.dist = fit;
+    const fit = this.fitIsland(c.yaw, c.pitch, w, h, top, bottom);
+    const prevFit = this.fitDist;
+    this.fitDist = fit.dist;
+    // Pinch limits: close enough for detail, far enough to see the whole archipelago.
+    c.minDist = Math.max(6, fit.dist * 0.35);
+    c.maxDist = Math.max(fit.wholeDist * 1.3, fit.dist * 1.2);
+    if (resetZoom || first || prevFit <= 0) c.dist = fit.dist;
+    else c.dist *= fit.dist / prevFit; // keep the child's zoom level across resizes
     c.dist = Math.min(c.maxDist, Math.max(c.minDist, c.dist));
+    this.camera.setViewOffset(w, h, fit.offX, fit.offY, w, h);
+    this.camera.updateProjectionMatrix();
+    this.sky.setViewport(w, h, top, fit.offX, fit.offY);
+  }
+
+  /**
+   * Fits the island's projected silhouette into the free band between the HUD bars,
+   * for the given orbit angles. Returns the camera distance, the distance at which the
+   * whole island fits, and a view offset (px) that centres the island in the band.
+   */
+  private fitIsland(yaw: number, pitch: number, w: number, h: number, top: number, bottom: number) {
+    const g = this.terrain.grid;
+    // Silhouette points: top corners of every column, bottom corners of rim columns.
+    const pts: number[] = [];
+    for (let x = 0; x < g.sx; x++) for (let z = 0; z < g.sz; z++) {
+      const ty = g.topY(x, z);
+      if (ty < 0) continue;
+      pts.push(x, ty + 1, z, x + 1, ty + 1, z, x, ty + 1, z + 1, x + 1, ty + 1, z + 1);
+      const rim = g.topY(x - 1, z) < 0 || g.topY(x + 1, z) < 0 || g.topY(x, z - 1) < 0 || g.topY(x, z + 1) < 0;
+      if (!rim) continue;
+      let by = 0;
+      while (by < ty && g.get(x, by, z) === 0) by++;
+      pts.push(x, by, z, x + 1, by, z, x, by, z + 1, x + 1, by, z + 1);
+    }
+    if (!pts.length) pts.push(this.center.x, this.center.y, this.center.z);
+    const cam = this.fitCam;
+    cam.fov = this.camera.fov; cam.aspect = w / h; cam.near = this.camera.near; cam.far = this.camera.far;
+    cam.clearViewOffset();
+    cam.updateProjectionMatrix();
+    const vp = new THREE.Matrix4(), v = new THREE.Vector3();
+    const t = this.center;
+    const box = { x0: 0, x1: 0, y0: 0, y1: 0 };
+    const project = (dist: number): boolean => {
+      cam.position.set(t.x + Math.sin(yaw) * Math.cos(pitch) * dist, t.y + Math.sin(pitch) * dist, t.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+      cam.lookAt(t);
+      cam.updateMatrixWorld();
+      vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      box.x0 = box.y0 = Infinity; box.x1 = box.y1 = -Infinity;
+      const e = vp.elements;
+      for (let i = 0; i < pts.length; i += 3) {
+        v.set(pts[i]!, pts[i + 1]!, pts[i + 2]!);
+        const wc = e[3]! * v.x + e[7]! * v.y + e[11]! * v.z + e[15]!;
+        if (wc <= 0.1) return false; // behind the camera
+        v.applyMatrix4(vp);
+        const px = (v.x + 1) * 0.5 * w, py = (1 - v.y) * 0.5 * h;
+        if (px < box.x0) box.x0 = px; if (px > box.x1) box.x1 = px;
+        if (py < box.y0) box.y0 = py; if (py > box.y1) box.y1 = py;
+      }
+      return true;
+    };
+    const availW = w - 16, availH = h - top - bottom - 12;
+    const solve = (maxW: number, maxH: number): number => {
+      let lo = 2, hi = 2000;
+      for (let k = 0; k < 32; k++) {
+        const mid = (lo + hi) / 2;
+        if (project(mid) && box.x1 - box.x0 <= maxW && box.y1 - box.y0 <= maxH) hi = mid; else lo = mid;
+      }
+      return hi;
+    };
+    const wholeDist = solve(availW, availH);
+    // Tall phones: the island is width-limited and leaves empty sky, so let its rim run
+    // a little past the sides (up to 14%) to use the band's height.
+    const tall = Math.min(1, Math.max(0, (availH / availW - 1.2) / 0.6));
+    let dist = tall > 0 ? solve(availW * (1 + 0.14 * tall), availH) : wholeDist;
+    // Finger-friendly default: if blocks are still too small, zoom in further
+    // (orbit and pinch reveal the rest).
+    const halfH = Math.tan((cam.fov * DEG) / 2);
+    const blockPx = (d: number) => h / (2 * d * halfH);
+    if (blockPx(dist) < MIN_BLOCK_PX) dist = Math.max(solve(availW * 1.25, availH * 1.12), h / (2 * MIN_BLOCK_PX * halfH));
+    project(dist);
+    // Slightly below the band's middle: transient banners sit under the top HUD.
+    const bandCy = top + (h - top - bottom) * 0.54;
+    const offX = (box.x0 + box.x1) / 2 - w / 2;
+    const offY = (box.y0 + box.y1) / 2 - bandCy;
+    return { dist, wholeDist, offX, offY };
   }
 
   // ───────────── input ─────────────
