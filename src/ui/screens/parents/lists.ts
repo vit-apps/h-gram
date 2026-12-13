@@ -4,8 +4,9 @@ import { HE_PARENT as T } from '../../../i18n/he-parent';
 import { parseParentText } from '../../../content/parse';
 import { getDb } from '../../../app/db-handle';
 import { deleteAudio } from '../../../data/audio-store';
-import { audioIdsOf, cleanTitle, newListId } from './list-logic';
-import { clear, confirmDialog, h, notice, parentScreen, topBar } from './parent-dom';
+import { pruneNightNow } from '../../flow';
+import { audioIdsOf, cleanTitle, newListId, stripLatin } from './list-logic';
+import { clear, confirmDialog, h, notice, parentScreen, rejectedNotice, topBar } from './parent-dom';
 
 export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
   // ───── draft of the "add list" form (kept across the edit/review steps) ─────
@@ -21,6 +22,7 @@ export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
   const toggleActive = (id: string, on: boolean) => {
     ctx.store.update((s) => { const l = s.parentLists.find((x) => x.id === id); if (l) l.active = on; });
     ctx.content.refreshParentItems(ctx.store.get());
+    pruneNightNow(ctx); // mobs of a list that just left the pool must not strand the night
     renderLists();
   };
 
@@ -41,6 +43,7 @@ export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
     } catch { /* recordings are best effort */ }
     ctx.store.update((s) => { s.parentLists = s.parentLists.filter((x) => x.id !== list.id); });
     ctx.content.refreshParentItems(ctx.store.get());
+    pruneNightNow(ctx);
     if (alive) renderLists();
   };
 
@@ -108,7 +111,8 @@ export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
       try {
         // Tesseract is heavy: loaded only here, only when a photo is chosen.
         const { recognizeHebrew } = await import('../../../platform/ocr');
-        const text = (await recognizeHebrew(file, setPct)).trim();
+        // only Hebrew goes into the textarea: Latin words and Latin-only lines are dropped first
+        const text = stripLatin(await recognizeHebrew(file, setPct)).trim();
         if (!alive) return;
         clear(status);
         if (!text) { status.append(notice('warn', T.lists.ocrEmpty, 'ocr-empty')); return; }
@@ -158,9 +162,7 @@ export const listsScreen = parentScreen(({ el, ctx, onCleanup }) => {
         h('p', { class: 'pa-text', 'data-testid': 'review-count' }, T.lists.reviewItems(items.length)),
         h('ul', { class: 'pa-chips' }, ...items.map((it: ContentItem) =>
           h('li', { class: `pa-chip-item ${it.kind === 'sentence' ? 'is-sentence' : ''}` }, it.text))),
-        rejected.length > 0 && h('div', { class: 'pa-notice pa-notice-warn', 'data-testid': 'review-rejected' },
-          h('strong', null, T.lists.rejectedTitle),
-          h('ul', { class: 'pa-rejected' }, ...rejected.map((r: string) => h('li', null, r)))),
+        rejected.length > 0 && rejectedNotice(rejected, 'review-rejected'),
         toCheck.length > 0 && h('div', { class: 'pa-notice', 'data-testid': 'review-spelling' },
           h('strong', null, T.lists.reviewSpellingTitle),
           h('ul', { class: 'pa-rejected' }, ...toCheck.map((w: string) => h('li', null, w)))),

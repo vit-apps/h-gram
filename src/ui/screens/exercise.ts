@@ -59,6 +59,9 @@ interface Env {
 
 const AUTOPLAY: ReadonlySet<ExerciseType> = new Set(['sound-alike', 'hear-tiles', 'hear-type', 'missing-word', 'dictation']);
 
+/** Longest sentence the child can type (dictation, broken-ai): parent sentences can be long (review R4). */
+const SENTENCE_MAX_CHARS = 160;
+
 function setBuffer(buffer: TextBuffer, value: string): void {
   buffer.clear();
   for (const ch of Array.from(value)) buffer.insert(ch);
@@ -213,7 +216,7 @@ function buildTiles(env: Env, spec: Extract<ExerciseSpec, { type: 'scramble' | '
 
 /** Text entry with our keyboard: used by hear-type, dictation and (partly) others. */
 function buildTyping(env: Env, opts: { sentence: boolean; testid: string }): { ui: TypeUi; buffer: TextBuffer; kb: HTMLElement } {
-  const buffer = new TextBuffer('', opts.sentence ? 90 : 24);
+  const buffer = new TextBuffer('', opts.sentence ? SENTENCE_MAX_CHARS : 24);
   const kb = createHebrewKeyboard({
     onKey: (ch) => { if (buffer.insert(ch)) { textLine.render(); env.changed(); } },
     onBackspace: () => { if (buffer.backspace()) { textLine.render(); env.changed(); } },
@@ -313,7 +316,7 @@ function buildBrokenAi(env: Env, spec: Extract<ExerciseSpec, { type: 'broken-ai'
   const { ctx } = env;
   let phase: 'listen' | 'typing' | 'fix' = 'listen';
   let disposed = false;
-  const buffer = new TextBuffer('', 90);
+  const buffer = new TextBuffer('', SENTENCE_MAX_CHARS);
   const robot = h('div', { class: 'robot', testid: 'robot' });
   const setMood = (mood: 'idle' | 'talk' | 'broken') => robot.replaceChildren(markup(robotSvg(mood), 'robot-art'));
   setMood('talk');

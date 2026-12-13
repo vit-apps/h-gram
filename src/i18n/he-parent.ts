@@ -79,7 +79,9 @@ export const HE_PARENT = {
     review: 'בדיקה והוספה',
     reviewTitle: 'בדיקה לפני יצירת הרשימה',
     reviewItems: (n: number): string => `נמצאו ${plural(n, 'פריט אחד', 'פריטים')}`,
-    rejectedTitle: 'שורות שלא נכנסו (אפשר לתקן ולהוסיף אחר כך):',
+    rejectedCount: (n: number): string =>
+      n === 1 ? 'שורה אחת הושמטה: היא לא בעברית או ארוכה מדי' : `${n} שורות הושמטו: הן לא בעברית או ארוכות מדי`,
+    rejectedFixable: 'אפשר לתקן ולהוסיף אחר כך:',
     reviewSpellingTitle: 'כדאי לבדוק את האיות של:',
     createList: 'יצירת הרשימה',
     backToEdit: 'חזרה לעריכת הטקסט',

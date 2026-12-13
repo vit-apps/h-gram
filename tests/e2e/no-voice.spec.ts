@@ -50,6 +50,26 @@ test.describe('no Hebrew voice', () => {
     expect(await game.spoken()).toEqual([]);
   });
 
+  test('voices that arrive late hide the onboarding notice (review R11)', async ({ page }) => {
+    await stubSpeech(page, false);
+    // a voice list that fills later and announces it through `voiceschanged`, like Chrome on Android
+    await page.addInitScript(() => {
+      const w = window as any;
+      const handlers: Array<() => void> = [];
+      w.speechSynthesis.addEventListener = (type: string, cb: () => void) => { if (type === 'voiceschanged') handlers.push(cb); };
+      w.speechSynthesis.getVoices = () => w.__lateVoices ?? [];
+      w.__voicesArrive = () => {
+        w.__lateVoices = [{ name: 'Late Hebrew', lang: 'he-IL', localService: true, default: true, voiceURI: 'late-he' }];
+        handlers.forEach((f) => f());
+      };
+    });
+    const game = new Game(page);
+    await game.open({ onboarded: false });
+    await expect(page.locator(tid('onboarding-novoice'))).toBeVisible();
+    await page.evaluate(() => (window as any).__voicesArrive());
+    await expect(page.locator(tid('onboarding-novoice'))).toHaveCount(0);
+  });
+
   test('crafting still works without a voice (the hear-tiles recipe becomes visual)', async ({ page }) => {
     await stubSpeech(page, false);
     const game = new Game(page);

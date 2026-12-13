@@ -1,6 +1,7 @@
 /** Small DOM helpers private to the parents' area (so it doesn't depend on src/ui/dom.ts). */
 import type { AppCtx, Screen, ScreenFactory } from '../../../app/contracts';
 import { HE_PARENT } from '../../../i18n/he-parent';
+import { showableRejected } from './list-logic';
 
 type Child = Node | string | number | null | undefined | false | Child[];
 type AttrValue = string | number | boolean | null | undefined | ((ev: Event) => void);
@@ -140,4 +141,13 @@ export function downloadBlob(blob: Blob, fileName: string): void {
 export function formatDate(ms: number): string {
   const d = new Date(ms);
   return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
+}
+
+/** A Hebrew count of the lines that didn't make it; only Hebrew-only lines (e.g. abbreviations) are listed, never Latin. */
+export function rejectedNotice(rejected: readonly string[], testid: string): HTMLElement {
+  const fixable = showableRejected(rejected);
+  return h('div', { class: 'pa-notice pa-notice-warn', 'data-testid': testid },
+    h('strong', { 'data-testid': `${testid}-count` }, HE_PARENT.lists.rejectedCount(rejected.length)),
+    fixable.length > 0 && h('p', { class: 'pa-hint' }, HE_PARENT.lists.rejectedFixable),
+    fixable.length > 0 && h('ul', { class: 'pa-rejected' }, ...fixable.map((r) => h('li', null, r))));
 }

@@ -8,7 +8,7 @@ import { G, MOB_NAMES } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
 import { screenHeader, panel } from '../components/panel';
 import { h, markup, setChildren } from '../dom';
-import { announceDay, awardAchievements, beginRound, gainXp, mobViews, playItem, syncNightWorld } from '../flow';
+import { announceDay, awardAchievements, beginRound, gainXp, mobViews, playItem, pruneNightNow, syncNightWorld } from '../flow';
 import { mobIdFor, mobKindFor } from '../format';
 import { defineScreen } from '../screen-kit';
 
@@ -18,7 +18,12 @@ export type FightResult = 'defeated' | 'failed' | 'rest' | 'none';
 export async function fightMob(ctx: AppCtx, root: HTMLElement, itemId: string): Promise<FightResult> {
   const state = ctx.store.get();
   const item = ctx.content.get(itemId);
-  if (!item || !state.night.mobs.includes(itemId)) return 'none';
+  if (!state.night.mobs.includes(itemId)) return 'none';
+  if (!item) {
+    // the item left the content pool (its parent list was switched off or deleted): the mob can't be fought
+    pruneNightNow(ctx);
+    return 'none';
+  }
   if (!canFight(state)) {
     ctx.toast(G.night.resting);
     void ctx.router.go('recovery');
@@ -55,6 +60,7 @@ export const nightScreen = defineScreen({
   fullscreen: false,
   build(env) {
     const { ctx, el } = env;
+    pruneNightNow(ctx); // mobs of a deactivated or deleted parent list are gone
     const list = h('div', { class: 'mob-list', testid: 'mob-list' });
 
     const render = () => {
@@ -72,7 +78,7 @@ export const nightScreen = defineScreen({
             onClick: async () => {
               const res = await fightMob(ctx, el, m.itemId);
               if (!env.alive()) return;
-              if (res === 'defeated') render();
+              if (res === 'defeated' || res === 'none') render();
             },
           }),
         ),

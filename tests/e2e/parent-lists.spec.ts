@@ -60,7 +60,10 @@ test('parent lists: messy pasted text becomes clean Hebrew items', async ({ game
   const rej = page.locator(tid('review-rejected'));
   await expect(rej).toBeVisible();
   const rejText = await rej.innerText();
-  expect(rejText).toContain('hello');
+  // a Hebrew count; the Latin lines themselves are never echoed back (review R7)
+  expect(rejText).toMatch(/[א-ת]/);
+  expect(rejText).not.toMatch(/[A-Za-z]/);
+  await expect(page.locator(tid('review-rejected-count'))).toContainText('2');
   expect(await latinLeaks(page).then((l) => l.filter((x) => !/hello|English/.test(x)))).toEqual([]);
 
   await page.locator(tid('review-create')).click();

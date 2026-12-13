@@ -4,8 +4,9 @@ import { HE_PARENT as T } from '../../../i18n/he-parent';
 import { parseParentText } from '../../../content/parse';
 import { getDb } from '../../../app/db-handle';
 import { deleteAudio, putAudio } from '../../../data/audio-store';
+import { pruneNightNow } from '../../flow';
 import { adoptItems, audioIdsOf, cleanTitle, recordingKey, reparseItem } from './list-logic';
-import { clear, confirmDialog, h, notice, parentScreen, topBar } from './parent-dom';
+import { clear, confirmDialog, h, notice, parentScreen, rejectedNotice, topBar } from './parent-dom';
 import { createRecorder, recordingSupported, type Recorder, type RecorderError } from './recorder';
 
 const MAX_RECORD_MS = 20_000;
@@ -24,6 +25,7 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
   const mutate = (fn: (l: ParentList) => void) => {
     ctx.store.update((s) => { const l = s.parentLists.find((x) => x.id === listId); if (l) fn(l); });
     ctx.content.refreshParentItems(ctx.store.get());
+    pruneNightNow(ctx); // toggle, item delete or edit may drop an item that is tonight's mob
   };
 
   const back = () => void ctx.router.go('parent-lists');
@@ -296,7 +298,7 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
           const { items, skippedDuplicates } = adoptItems(listId, list.items, parsed.items);
           if (items.length) mutate((l) => { l.items.push(...items); });
           const bits: HTMLElement[] = [notice(items.length ? 'ok' : 'warn', items.length ? T.listEdit.addedCount(items.length, skippedDuplicates) : T.listEdit.addedNone, 'add-more-result')];
-          if (parsed.rejected.length) bits.push(h('div', { class: 'pa-notice pa-notice-warn', 'data-testid': 'add-more-rejected' }, h('strong', null, T.lists.rejectedTitle), h('ul', { class: 'pa-rejected' }, ...parsed.rejected.map((r: string) => h('li', null, r)))));
+          if (parsed.rejected.length) bits.push(rejectedNotice(parsed.rejected, 'add-more-rejected'));
           // only words that were actually added (a skipped duplicate is already in the list)
           const added = new Set(items.map((i) => i.text));
           const toCheck = (parsed.review ?? []).filter((w) => added.has(w));
@@ -321,6 +323,7 @@ export const listEditScreen = parentScreen(({ el, ctx, params, onCleanup }) => {
       } catch { /* best effort */ }
       ctx.store.update((s) => { s.parentLists = s.parentLists.filter((x) => x.id !== listId); });
       ctx.content.refreshParentItems(ctx.store.get());
+      pruneNightNow(ctx);
       back();
     } }, T.lists.remove));
   };

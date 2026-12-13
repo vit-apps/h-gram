@@ -84,3 +84,24 @@ export function cleanTitle(title: string, fallback: string): string {
   const t = title.replace(/\s+/g, ' ').trim();
   return t || fallback;
 }
+
+const HEBREW_RE = /[\u05D0-\u05EA]/;
+const LATIN_RE = /[A-Za-z]/;
+const LATIN_TOKEN_RE = /\S*[A-Za-z]\S*/g;
+
+/**
+ * Cleans OCR output before it goes into the textarea: removes Latin words, then drops lines that no
+ * longer contain a Hebrew letter (Latin-only lines, page numbers, symbols). No Latin ever reaches the screen.
+ */
+export function stripLatin(text: string): string {
+  return text
+    .split(/\r?\n|\r/)
+    .map((line) => line.replace(LATIN_TOKEN_RE, ' ').replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => HEBREW_RE.test(line))
+    .join('\n');
+}
+
+/** Rejected lines that may be shown to the parent: Hebrew, never Latin (e.g. abbreviations). */
+export function showableRejected(rejected: readonly string[]): string[] {
+  return rejected.filter((r) => HEBREW_RE.test(r) && !LATIN_RE.test(r));
+}

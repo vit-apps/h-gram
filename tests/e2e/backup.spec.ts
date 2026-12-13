@@ -76,3 +76,24 @@ test('backup: a broken file is rejected in Hebrew and changes nothing', async ({
   expect(await page.locator(tid('settings-error')).innerText()).toMatch(/[א-ת]/);
   expect((await game.state()).inventory.diamond).toBe(3);
 });
+
+test('backup: restoring a backup whose world is all air regrows the island', async ({ game, page }) => {
+  await game.open();
+  await passGate(game);
+  await page.locator(tid('home-settings')).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator(tid('backup-export')).click()]);
+  const dir = mkdtempSync(join(tmpdir(), 'hgram-air-'));
+  const file = join(dir, 'air.json');
+  await download.saveAs(file);
+  const json = JSON.parse(readFileSync(file, 'utf8'));
+  json.state.world.blocks = Buffer.alloc(Buffer.from(json.state.world.blocks, 'base64').length).toString('base64'); // all air
+  writeFileSync(file, JSON.stringify(json));
+
+  await page.locator(tid('restore-input')).setInputFiles(file);
+  await page.locator(tid('pa-confirm-ok')).click();
+  await expect(page.locator(tid('settings-ok')).first()).toBeVisible();
+  await game.go('world');
+  expect((await page.evaluate(() => (window as any).__hgram.world())).blocks).toBeGreaterThan(100);
+  const blocks = (await game.state()).world.blocks as string;
+  expect(Buffer.from(blocks, 'base64').some((b) => b !== 0)).toBe(true);
+});

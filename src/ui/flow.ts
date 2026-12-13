@@ -19,7 +19,7 @@ import { gainHeart, loseHeart, mustRest } from '../core/hearts';
 import { checkAchievements, recordExercise } from '../core/progression';
 import type { AchievementHints } from '../core/progression';
 import { heartsAtStake } from '../core/hearts';
-import { shouldStartNight, startNight } from '../core/scheduler';
+import { pruneNight, shouldStartNight, startNight } from '../core/scheduler';
 import { ACHIEVEMENTS, G } from '../i18n/he-game';
 import { itemIdOfMob, mobIdFor, mobKindFor, xpInfo } from './format';
 import { showDialog } from './components/dialog';
@@ -214,14 +214,35 @@ export function syncNightWorld(ctx: AppCtx, animate = false): void {
   ctx.world.setMobs(mobViews(ctx));
 }
 
+/**
+ * Drops mobs and misses whose item is no longer in the content pool (a parent list was switched off
+ * or deleted, an item was deleted or edited), syncs the world's mobs, and when that ended the night
+ * runs the same "day returns" path as defeating the last mob. Cheap no-op when nothing is orphaned.
+ * Returns true if the night just ended.
+ */
+export function pruneNightNow(ctx: AppCtx): boolean {
+  const pool = ctx.content.all();
+  const known = new Set(pool.map((c) => c.id));
+  const n0 = ctx.store.get().night;
+  const orphaned = [...n0.mobs, ...n0.pendingMisses].some((id) => !known.has(id));
+  if (!orphaned && !(n0.active && n0.mobs.length === 0)) return false;
+  const wasActive = n0.active;
+  ctx.store.update((s) => { pruneNight(s, pool); });
+  const dayReturned = wasActive && !ctx.store.get().night.active;
+  if (dayReturned) announceDay(ctx);
+  else syncNightWorld(ctx, false);
+  return dayReturned;
+}
+
 /** Start a night if the rules say so. Returns true if a night just began. */
 export function maybeStartNight(ctx: AppCtx, sessionStart: boolean): boolean {
+  if (pruneNightNow(ctx)) return false;
   const s = ctx.store.get();
   if (s.night.active && s.night.mobs.length > 0) {
     syncNightWorld(ctx, false);
     return false;
   }
-  if (!shouldStartNight(s, ctx.now(), sessionStart)) {
+  if (!shouldStartNight(s, ctx.now(), sessionStart, ctx.content.all())) {
     syncNightWorld(ctx, false);
     return false;
   }

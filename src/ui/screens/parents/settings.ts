@@ -4,14 +4,29 @@ import type { SaveState } from '../../../core/types';
 import { HE_PARENT as T } from '../../../i18n/he-parent';
 import { getDb } from '../../../app/db-handle';
 import { deleteAudio } from '../../../data/audio-store';
+import { createInitialState } from '../../../core/state';
+import { generateIsland } from '../../../world/gen';
 import { exportBackup, importBackup } from '../../../data/backup';
 import { BackupError } from '../../../data/errors';
 import { audioIdsOf } from './list-logic';
 import { dayKey } from './progress-logic';
 import { confirmDialog, downloadBlob, h, notice, parentScreen, topBar } from './parent-dom';
 
+/** True when every block byte is air (or the base64 is unreadable). Same rule as boot (src/app/boot.ts worldIsEmpty), kept here so the settings screen doesn't import the boot module. */
+function worldIsEmpty(b64: string): boolean {
+  try {
+    const bin = atob(b64);
+    for (let i = 0; i < bin.length; i++) if (bin.charCodeAt(i) !== 0) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 /** Replaces the whole save state in place, then refreshes everything that derives from it. */
 async function replaceState(ctx: AppCtx, next: SaveState): Promise<void> {
+  // a backup whose world was damaged comes back all air (migrate): regrow the island, as boot does
+  if (worldIsEmpty(next.world.blocks)) next.world = generateIsland(ctx.now() % 2_147_483_647);
   ctx.store.update((s) => {
     const rec = s as unknown as Record<string, unknown>;
     for (const k of Object.keys(rec)) delete rec[k];
@@ -134,7 +149,6 @@ export const settingsScreen = parentScreen(({ el, ctx, onCleanup }) => {
       const old = ctx.store.get();
       const db = await getDb();
       await Promise.all(old.parentLists.flatMap((l) => audioIdsOf(l.items)).map((a) => deleteAudio(db, a).catch(() => undefined)));
-      const [{ createInitialState }, { generateIsland }] = await Promise.all([import('../../../core/state'), import('../../../world/gen')]);
       const now = ctx.now();
       const fresh = createInitialState(now, generateIsland(now % 2_147_483_647));
       await replaceState(ctx, fresh);

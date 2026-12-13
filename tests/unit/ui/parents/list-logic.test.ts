@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentItem, ParentList } from '../../../../src/core/types';
-import { adoptItems, audioIdsOf, cleanTitle, newListId, nextItemNumber, recordingKey, reparseItem, type ParseFn } from '../../../../src/ui/screens/parents/list-logic';
+import { adoptItems, audioIdsOf, cleanTitle, newListId, showableRejected, stripLatin, nextItemNumber, recordingKey, reparseItem, type ParseFn } from '../../../../src/ui/screens/parents/list-logic';
 
 const mk = (id: string, text: string, extra: Partial<ContentItem> = {}): ContentItem =>
   ({ id, kind: 'word', text, grade: 3, biome: 'meadow', tags: ['basic'], source: 'parent', listId: 'l1', ...extra }) as ContentItem;
@@ -70,5 +70,23 @@ describe('misc', () => {
   it('cleanTitle', () => {
     expect(cleanTitle('  מילים   לשבוע 3 ', 'רשימה')).toBe('מילים לשבוע 3');
     expect(cleanTitle('   ', 'רשימה')).toBe('רשימה');
+  });
+});
+
+describe('stripLatin (OCR text before it reaches the textarea)', () => {
+  it('drops Latin-only lines and Latin words, keeps Hebrew lines', () => {
+    expect(stripLatin('שולחן\nhello world\nספר book\n  \nמחברת')).toBe('שולחן\nספר\nמחברת');
+  });
+  it('drops lines with no Hebrew letters at all (page numbers, symbols)', () => {
+    expect(stripLatin('12\n---\nכיסא')).toBe('כיסא');
+  });
+  it('leaves nikud and punctuation of Hebrew lines alone', () => {
+    expect(stripLatin('שֻׁלְחָן, כיסא.')).toBe('שֻׁלְחָן, כיסא.');
+  });
+});
+
+describe('showableRejected', () => {
+  it('keeps only rejected lines that are Hebrew and contain no Latin', () => {
+    expect(showableRejected(['hello', 'צה״ל', 'ספר hello', '12'])).toEqual(['צה״ל']);
   });
 });

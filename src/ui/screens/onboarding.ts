@@ -12,6 +12,7 @@ import { createHebrewKeyboard } from '../components/keyboard';
 import { createTextLine } from '../components/tiles';
 import { h, markup } from '../dom';
 import { TextBuffer } from '../exercise-model';
+import type { VoiceAwareTts } from '../../platform/tts';
 import { defineScreen } from '../screen-kit';
 
 /** The tutorial word's reward: a real drop, so the first thing in the bag is already useful (planks come from wood). */
@@ -39,7 +40,16 @@ export const onboardingScreen = defineScreen({
       );
     };
 
+    let unsubVoices: (() => void) | undefined;
+    env.onCleanup(() => { unsubVoices?.(); unsubVoices = undefined; });
+
     const step1 = () => {
+      // Chrome on Android often has no voices yet at the first call: hide the notice when they arrive (R11)
+      const noVoice = ctx.tts.available() ? null : h('p', { class: 'note', testid: 'onboarding-novoice' }, G.onboarding.noVoice);
+      unsubVoices?.();
+      unsubVoices = noVoice
+        ? (ctx.tts as Partial<VoiceAwareTts>).onVoicesChanged?.(() => { if (ctx.tts.available()) noVoice.remove(); })
+        : undefined;
       frame(1,
         markup(logoSvg(), 'onb-logo'),
         h('h1', { class: 'pixel' }, G.onboarding.welcomeTitle),
@@ -52,7 +62,7 @@ export const onboardingScreen = defineScreen({
             if (ctx.tts.available()) void ctx.tts.say(G.onboarding.soundSpeech);
           },
         }),
-        ctx.tts.available() ? null : h('p', { class: 'note', testid: 'onboarding-novoice' }, G.onboarding.noVoice),
+        noVoice,
         stoneButton({ label: G.onboarding.heard, variant: 'green', big: true, testid: 'onboarding-next', onClick: step2 }),
       );
     };
