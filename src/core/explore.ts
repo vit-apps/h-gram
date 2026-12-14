@@ -274,7 +274,15 @@ export function pruneExplore(state: SaveState, probe: BlockProbe): { oresRemoved
   const keep: GroundDrop[] = [];
   for (const d of ex.drops) {
     if (!inBounds(state, d.x, d.y, d.z)) { addInv(state, d.item, d.count); dropsMerged++; continue; }
-    if (probe(d.x, d.y, d.z) === null) { keep.push(d); continue; }
+    if (probe(d.x, d.y, d.z) === null) {
+      // gravity: a drop never floats (it fell from a broken block up high), so it
+      // stays where the figure can walk to it (review finding)
+      let y = d.y;
+      while (y > 0 && probe(d.x, y - 1, d.z) === null) y--;
+      if (y !== d.y) { d.y = y; dropsMoved++; }
+      keep.push(d);
+      continue;
+    }
     let y = d.y + 1;
     while (y < state.world.size[1] && probe(d.x, y, d.z) !== null) y++;
     if (y < state.world.size[1]) { d.y = y; keep.push(d); dropsMoved++; }

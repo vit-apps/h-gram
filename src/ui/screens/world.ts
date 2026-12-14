@@ -311,6 +311,7 @@ export const worldScreen = defineScreen({
       ctx.world.setBlock(t.x, t.y, t.z, null);
       ctx.world.burst(t.x, t.y, t.z, t.block);
       ctx.audio.sfx('break');
+      pruneExploreNow(ctx); // drops above the broken block fall down onto the ground
       ctx.world.setDrops(exploreOf(ctx.store.get()).drops);
       ringUsed();
       closeRing();
@@ -325,6 +326,8 @@ export const worldScreen = defineScreen({
       if (!ok) { ring?.setPlace(placeInfo(t)); return; }
       session.placeHintUntil = 0;
       ctx.world.setBlock(at.x, at.y, at.z, block);
+      pruneExploreNow(ctx); // a drop under the new block is lifted on top of it, never buried
+      ctx.world.setDrops(exploreOf(ctx.store.get()).drops);
       ctx.audio.sfx('place');
       awardAchievements(ctx);
       ringUsed();

@@ -352,7 +352,7 @@ describe('explore: pruneExplore', () => {
       { id: 5, item: 'sand', count: 1, x: 5, y: 3, z: 5 },   // fine
       { id: 6, item: 'stone', count: 1, x: 9, y: 2, z: 9 },  // buried all the way up
     );
-    const world: Record<string, BlockId> = { '2,3,2': 'coal-ore', '8,3,8': 'stone', '4,2,4': 'dirt', '4,3,4': 'dirt' };
+    const world: Record<string, BlockId> = { '2,3,2': 'coal-ore', '8,3,8': 'stone', '4,2,4': 'dirt', '4,3,4': 'dirt', '5,2,5': 'sand' }; // (5,2,5) is the ground under the fine drop
     for (let y = 2; y < 8; y++) world[`9,${y},9`] = 'stone';
     const probe: BlockProbe = (x, y, z) => world[`${x},${y},${z}`] ?? null;
     const r = pruneExplore(s, probe);
@@ -406,5 +406,19 @@ describe('explore: saves made before explore existed', () => {
       drops: [], ores: [], nextId: 1, oreDay: null, oreSpawnsToday: 0, miningRoundsDone: 0,
       tutorial: { walk: false, ring: false, skipped: false },
     });
+  });
+});
+
+describe('pruneExplore gravity (review finding)', () => {
+  it('a drop in the air falls onto the ground below it', async () => {
+    const { pruneExplore, exploreOf } = await import('../../../src/core/explore');
+    const { createInitialState } = await import('../../../src/core/state');
+    const { generateIsland } = await import('../../../src/world/gen');
+    const s = createInitialState(0, generateIsland(1));
+    exploreOf(s).drops = [{ x: 5, y: 9, z: 5, item: 'wood', count: 1 } as never];
+    // solid ground up to y=3 in this column, air above
+    const probe = (x: number, y: number, z: number) => (x === 5 && z === 5 && y <= 3 ? 'dirt' : null);
+    pruneExplore(s, probe as never);
+    expect(exploreOf(s).drops[0]!.y).toBe(4);
   });
 });
