@@ -58,3 +58,4 @@ ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisio
 | [ADR-0050](ADR-0050-economy-across-two-islands.md) | Economy across two islands: recipes, drops, XP, heart points, ore caps, the builder's daily order | CALL (lead, game designer) | Accepted |
 | [ADR-0051](ADR-0051-math-biomes-fork-boss-names.md) | Math biomes: the fork after the third boss, boss readiness and fight, final Hebrew names | CALL (game designer, Hebrew expert); the user can override | Accepted |
 | [ADR-0052](ADR-0052-parents-math-screens-no-math-lists.md) | Parents' math screens, no math lists in phase 1, the timer switch default on | CALL (lead) | Accepted |
+| [ADR-0053](ADR-0053-rename-to-ei-habonim.md) | Game renamed "אי הבונים" (URL unchanged) | USER | Accepted |

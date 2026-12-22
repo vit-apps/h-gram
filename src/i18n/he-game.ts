@@ -13,7 +13,7 @@ import { MATH_COMMON } from './math/common';
 export * from './math/index';
 
 export const G = {
-  appName: 'בונים מילים',
+  appName: 'אי הבונים',
   tagline: 'כותבים נכון, בונים עולם',
 
   common: {

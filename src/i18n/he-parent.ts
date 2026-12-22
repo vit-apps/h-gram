@@ -181,7 +181,7 @@ export const HE_PARENT = {
     export: 'שמירת גיבוי לקובץ',
     exportDone: 'הגיבוי נשמר בתיקיית ההורדות',
     exportFail: 'שמירת הגיבוי נכשלה.',
-    exportFileName: (date: string): string => `גיבוי-בונים-מילים-${date}`,
+    exportFileName: (date: string): string => `גיבוי-אי-הבונים-${date}`,
     restore: 'שחזור מקובץ',
     restoreConfirmTitle: 'לשחזר מהגיבוי?',
     restoreConfirmBody: 'ההתקדמות הנוכחית בטלפון תוחלף בתוכן הקובץ.',

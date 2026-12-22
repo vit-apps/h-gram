@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "בונים מילים – משחק בלוקים ללימוד כתיב נכון",
+  "description": "אי הבונים – משחק בלוקים ללימוד כתיב וחשבון",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

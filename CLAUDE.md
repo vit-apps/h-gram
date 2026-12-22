@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-**בונים מילים** (h-gram) is a Minecraft-inspired 3D block game that teaches correct Hebrew spelling to children at a 2nd–4th grade level. It is a client-only PWA for Chrome on Android, served by GitHub Pages from `/docs` of `vit-apps/h-gram`.
+**אי הבונים** (h-gram; until 2026-12-22 "בונים מילים") is a Minecraft-inspired 3D block game that teaches correct Hebrew spelling and 4th-grade math to children at a 2nd–4th grade level. It is a client-only PWA for Chrome on Android, served by GitHub Pages from `/docs` of `vit-apps/h-gram`.
 
 It has two islands: **אי המילים** (spelling, the original game) and **אי המספרים** (4th-grade math, phase 1: vertical add/sub up to 100,000, multiplication facts 2–9, vertical multiplication, fraction comparison and same-denominator fraction addition). The child switches islands on the map screen.
 

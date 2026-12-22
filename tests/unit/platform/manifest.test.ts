@@ -6,8 +6,8 @@ const manifest = JSON.parse(readFileSync(join(__dirname, '../../../public/manife
 
 describe('manifest.webmanifest', () => {
   it('is Hebrew, RTL, fullscreen portrait, relative to its own directory', () => {
-    expect(manifest.name).toBe('בונים מילים');
-    expect(manifest.short_name).toBe('בונים מילים');
+    expect(manifest.name).toBe('אי הבונים');
+    expect(manifest.short_name).toBe('אי הבונים');
     expect(manifest.lang).toBe('he');
     expect(manifest.dir).toBe('rtl');
     expect(manifest.display).toBe('fullscreen');
