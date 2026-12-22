@@ -13,7 +13,7 @@
 .ex-math[data-type="fact"] .cart-track { flex: 1 1 96px; min-block-size: 96px; max-block-size: 380px; block-size: auto; }
 
 /* math rows read left to right, as in a notebook, inside the right-to-left screen */
-.mx-stage { direction: ltr; }
+.mx-stage { direction: ltr; flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; justify-content: center; } /* the board sits in the middle of the free space */
 .mx-stage.is-locked { pointer-events: none; }
 .mx-shake { animation: mx-shake 0.6s both; }
 @keyframes mx-shake {
@@ -98,7 +98,8 @@
 /* ───────── the scene strip above the board ───────── */
 
 .mx-scene {
-  position: relative; flex: 1 1 0; min-block-size: 0; margin-block-start: -6px; overflow: hidden; border-radius: 6px;
+  /* a slim decorative strip, never a big empty panel: the board keeps the space (lead review of the screenshots) */
+  position: relative; flex: 0 1 clamp(48px, 13dvh, 112px); max-block-size: 112px; min-block-size: 0; margin-block-start: -6px; overflow: hidden; border-radius: 6px;
   box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.1), inset -3px -3px 0 rgba(0, 0, 0, 0.35);
 }
 .mx-scene > i { position: absolute; display: block; }
