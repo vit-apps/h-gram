@@ -94,9 +94,9 @@ describe('boss', () => {
     const c = meadow();
     levelUp(s, c.map((x) => x.id), 3);
     expect(bossReady(s, c, BIOMES)).toBe(true);
-    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     expect(bossReady(s, c, BIOMES)).toBe(false);
-    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     s.hearts = 2;
     expect(bossReady(s, c, BIOMES)).toBe(false);
     s.hearts = 3;
@@ -167,7 +167,7 @@ describe('recordExercise', () => {
 
   it('a wrong answer on a current mob does not re-queue it', () => {
     const s = state();
-    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     recordExercise(s, out(hearType('w-1'), false), NOW);
     expect(s.night.pendingMisses).toEqual([]);
   });
@@ -268,6 +268,8 @@ describe('recordEventWord (special events) shares recordExercise\'s bookkeeping'
     const s = state();
     s.progress['w-1'] = { ...newProgress(NOW - DAY), seen: 3, correct: 2, wrong: 1, level: 2, streak: 1, box: 1, due: NOW - 1, lastSeen: NOW - DAY };
     s.stats.totalCorrect = HEARTS_REGEN.everyCorrect - 1;
+    // heart regen counts points now (gameplay §3.3): one more correct word completes the heart
+    s.heartPoints = HEARTS_REGEN.pointsPerHeart - HEARTS_REGEN.points;
     s.hearts = 3;
     return s;
   }

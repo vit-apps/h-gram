@@ -129,7 +129,7 @@ describe('economy: drops', () => {
 
   it('rare drops are halved while night mobs wait', () => {
     const s = empty();
-    s.night = { active: true, mobs: ['x'], lastNightDay: null, pendingMisses: [] };
+    s.night = { active: true, mobs: ['x'], lastNightDay: null, pendingMisses: [], fast: [] };
     const t5 = sample(5, 4, s);
     expect(t5.diamond! / 2000).toBeGreaterThan(0.09);
     expect(t5.diamond! / 2000).toBeLessThan(0.16);

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { pickClipMimeType, shareOrSave, recordClip, CLIP_MIME_CANDIDATES } from '../../../src/platform/share';
+import { pickClipMimeType, shareOrSave, recordClip, audioStalled, CLIP_MIME_CANDIDATES } from '../../../src/platform/share';
 import { requestPersistence } from '../../../src/platform/persist';
 import { registerSw } from '../../../src/platform/pwa';
 
@@ -160,5 +160,174 @@ describe('recordClip repackaging', () => {
   it('still rejects an empty recording', async () => {
     const canvas = stubRecorder(new Uint8Array(0), 'video/mp4');
     await expect(recordClip(canvas, null, 5)).rejects.toThrow('empty clip');
+  });
+});
+
+/**
+ * A Web Audio stream whose context clock does not advance (no audio device, audio focus lost)
+ * yields no samples. Chrome's MP4 muxer then holds the video back waiting for audio and the
+ * clip comes out ~1-2 s instead of 6 s. audioStalled() detects that so the clip goes video-only.
+ */
+describe('audioStalled', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  interface ProbeLog { started: number; stopped: number; timeslice?: number; mime?: string; tracks: unknown[] }
+
+  /**
+   * A MediaRecorder stand-in. `chunkSize(i)` is the size of the i-th timeslice chunk
+   * (0 = a stalled source). `supported` decides isTypeSupported.
+   */
+  function stubProbeRecorder(opts: {
+    chunkSize: (i: number) => number;
+    supported?: (m: string) => boolean;
+    throwOnStart?: boolean;
+    throwOnCreate?: boolean;
+  }): ProbeLog {
+    const log: ProbeLog = { started: 0, stopped: 0, tracks: [] };
+    class FakeRecorder {
+      static isTypeSupported(m: string) { return (opts.supported ?? ((x) => x.startsWith('audio/webm')))(m); }
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private timer: ReturnType<typeof setInterval> | null = null;
+      private i = 0;
+      constructor(s: { tracks: unknown[] }, o: { mimeType?: string }) {
+        if (opts.throwOnCreate) throw new Error('NotSupportedError');
+        log.mime = o.mimeType;
+        log.tracks = s.tracks;
+      }
+      start(ts?: number) {
+        if (opts.throwOnStart) throw new Error('InvalidStateError');
+        log.started++;
+        log.timeslice = ts;
+        this.state = 'recording';
+        this.timer = setInterval(() => {
+          this.ondataavailable?.({ data: new Blob([new Uint8Array(opts.chunkSize(this.i++))]) });
+        }, ts ?? 50);
+      }
+      stop() {
+        if (this.state === 'inactive') return;
+        log.stopped++;
+        this.state = 'inactive';
+        if (this.timer) clearInterval(this.timer);
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(opts.chunkSize(this.i++))]) });
+        setTimeout(() => this.onstop?.(), 0);
+      }
+    }
+    class FakeStream { constructor(public tracks: unknown[]) {} }
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    vi.stubGlobal('MediaStream', FakeStream);
+    return log;
+  }
+
+  const audioTrack = () => ({ kind: 'audio', stop: vi.fn(), readyState: 'live' });
+  const streamOf = (...tracks: ReturnType<typeof audioTrack>[]) =>
+    ({ getAudioTracks: () => tracks }) as unknown as MediaStream;
+
+  it('a stream whose recorder never yields a byte is stalled', async () => {
+    const log = stubProbeRecorder({ chunkSize: () => 0 });
+    expect(await audioStalled(streamOf(audioTrack()), 120)).toBe(true);
+    expect(log.started).toBe(1);
+    expect(log.stopped).toBe(1);
+    expect(log.mime).toMatch(/^audio\/webm/);
+    expect(log.timeslice).toBeGreaterThan(0);
+    expect(log.timeslice).toBeLessThan(120);
+  });
+
+  it('a stream that yields audio bytes is not stalled', async () => {
+    const log = stubProbeRecorder({ chunkSize: () => 200 });
+    expect(await audioStalled(streamOf(audioTrack()), 300)).toBe(false);
+    expect(log.stopped).toBe(1);
+  });
+
+  it('stops early on the first audio bytes (does not wait the whole window)', async () => {
+    stubProbeRecorder({ chunkSize: () => 200 });
+    const t0 = Date.now();
+    expect(await audioStalled(streamOf(audioTrack()), 5000)).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(1500);
+  });
+
+  it('bytes that arrive only late in the window still count as live', async () => {
+    stubProbeRecorder({ chunkSize: (i) => (i >= 3 ? 50 : 0) });
+    expect(await audioStalled(streamOf(audioTrack()), 400)).toBe(false);
+  });
+
+  it('bytes only in the flush at stop() count as live (a slow encoder, not a dead source)', async () => {
+    stubProbeRecorder({ chunkSize: () => 0 });
+    // every timeslice chunk is empty, but the final flush at stop() carries data
+    const R = (globalThis as any).MediaRecorder;
+    const origStop = R.prototype.stop;
+    R.prototype.stop = function (this: any) {
+      this.ondataavailable = ((orig) => (e: { data: Blob }) => orig?.({ data: new Blob([new Uint8Array(30)]) }))(this.ondataavailable);
+      origStop.call(this);
+    };
+    expect(await audioStalled(streamOf(audioTrack()), 150)).toBe(false);
+  });
+
+  it('never stops the game audio tracks', async () => {
+    stubProbeRecorder({ chunkSize: () => 0 });
+    const t = audioTrack();
+    await audioStalled(streamOf(t), 100);
+    expect(t.stop).not.toHaveBeenCalled();
+  });
+
+  it('records only the audio tracks of the stream', async () => {
+    const log = stubProbeRecorder({ chunkSize: () => 10 });
+    const a = audioTrack();
+    await audioStalled(streamOf(a), 200);
+    expect(log.tracks).toEqual([a]);
+  });
+
+  it('no stream or no audio track: not stalled (nothing to drop) and no recorder made', async () => {
+    const log = stubProbeRecorder({ chunkSize: () => 0 });
+    expect(await audioStalled(null, 100)).toBe(false);
+    expect(await audioStalled(streamOf(), 100)).toBe(false);
+    expect(log.started).toBe(0);
+  });
+
+  it('unknown when the browser cannot record audio-only webm: keeps the audio (not stalled)', async () => {
+    // MP4 audio recorders may buffer until stop(), so an empty timeslice there proves nothing
+    const log = stubProbeRecorder({ chunkSize: () => 0, supported: (m) => m.startsWith('audio/mp4') || m.startsWith('video/') });
+    expect(await audioStalled(streamOf(audioTrack()), 100)).toBe(false);
+    expect(log.started).toBe(0);
+  });
+
+  it('unknown when MediaRecorder is missing: not stalled', async () => {
+    vi.stubGlobal('MediaRecorder', undefined);
+    expect(await audioStalled(streamOf(audioTrack()), 100)).toBe(false);
+  });
+
+  it('isTypeSupported throwing: not stalled', async () => {
+    stubProbeRecorder({ chunkSize: () => 0, supported: () => { throw new Error('boom'); } });
+    expect(await audioStalled(streamOf(audioTrack()), 100)).toBe(false);
+  });
+
+  it('a recorder that throws on create or start: not stalled, no throw', async () => {
+    stubProbeRecorder({ chunkSize: () => 0, throwOnCreate: true });
+    expect(await audioStalled(streamOf(audioTrack()), 100)).toBe(false);
+    const log = stubProbeRecorder({ chunkSize: () => 0, throwOnStart: true });
+    expect(await audioStalled(streamOf(audioTrack()), 100)).toBe(false);
+    expect(log.started).toBe(0);
+  });
+
+  it('a recorder error during the probe: not stalled', async () => {
+    stubProbeRecorder({ chunkSize: () => 0 });
+    const R = (globalThis as any).MediaRecorder;
+    const origStart = R.prototype.start;
+    R.prototype.start = function (this: any, ts?: number) {
+      origStart.call(this, ts);
+      setTimeout(() => this.onerror?.(), 10);
+    };
+    expect(await audioStalled(streamOf(audioTrack()), 2000)).toBe(false);
+  });
+
+  it('a recorder whose onstop never fires still resolves (stalled verdict from the window)', async () => {
+    stubProbeRecorder({ chunkSize: () => 0 });
+    const R = (globalThis as any).MediaRecorder;
+    R.prototype.stop = function (this: any) { this.state = 'inactive'; clearInterval(this.timer); };
+    const t0 = Date.now();
+    expect(await audioStalled(streamOf(audioTrack()), 100)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(1500);
   });
 });

@@ -1,0 +1,283 @@
+/*
+ * בניית המגדל (tower math game, vertical multiplication). The whole tower is left to right (dir="ltr" in the
+ * markup, as in a math notebook) inside the RTL UI: logical properties only, no left/right/top/bottom
+ * anywhere. Digits use the clear font at 40 px. Row height and gap are mirrored by towerLayoutHeight()
+ * in tower.ts (the unit test compares them), so a change here needs the same change there.
+ */
+
+.tw-game {
+  --tw-h: 42px;
+  --tw-gap: 6px;
+  --tw-w: min(52px, calc((var(--stage-w, 100vw) - 56px - (var(--tw-cols, 6) - 1) * 4px) / var(--tw-cols, 6)));
+  --tw-brick: #b5654a;
+  --tw-brick-hi: #d98b6b;
+  --tw-brick-lo: #7a3b27;
+  --tw-roof: #5f78a8;
+  --tw-roof-hi: #8aa2d0;
+  --tw-roof-lo: #3a4a6e;
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tw-gap);
+  inline-size: 100%;
+  margin-block: auto;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tw-game *, .tw-game *::before, .tw-game *::after { box-sizing: border-box; }
+
+.tw-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tw-gap);
+}
+
+.tw-row {
+  display: grid;
+  grid-template-columns: repeat(var(--tw-cols, 6), var(--tw-w));
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+.tw-row[data-current="true"] {
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px rgba(255, 226, 122, 0.45);
+}
+
+/* ───────── every digit ───────── */
+
+.tw-digit {
+  font-family: var(--font-clear);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #f6eedc;
+  text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
+}
+
+/* the two numbers being multiplied: stone number blocks */
+.tw-op, .tw-sign {
+  display: grid;
+  place-items: center;
+  block-size: var(--tw-h);
+  inline-size: 100%;
+}
+.tw-op {
+  background: linear-gradient(180deg, var(--stone-hi, #bcbec4) 0 12%, var(--stone, #8b8d93) 12% 88%, var(--stone-lo, #55575d) 88%);
+  border: 2px solid var(--edge, #0e0b08);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.28), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 3px 0 var(--edge, #0e0b08);
+}
+.tw-sign .tw-digit { color: var(--gold-hi, #ffe27a); }
+.tw-blank { block-size: var(--tw-h); }
+
+.tw-bar {
+  block-size: 4px;
+  inline-size: calc(var(--tw-cols, 6) * var(--tw-w) + (var(--tw-cols, 6) - 1) * 4px);
+  background: var(--ink, #f6eedc);
+  border: 1px solid var(--edge, #0e0b08);
+  border-radius: 2px;
+}
+
+/* ───────── the bricks the child fills ───────── */
+
+.tw-slot { position: relative; }
+.tw-cell {
+  display: grid;
+  place-items: center;
+  block-size: var(--tw-h);
+  inline-size: 100%;
+  border: 3px solid var(--edge, #0e0b08);
+  border-radius: 4px;
+  background: #2a2620;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5);
+  transition: background-color 0.08s;
+}
+.tw-cell[data-state="pending"] { outline: 2px dashed rgba(246, 238, 220, 0.22); outline-offset: -5px; }
+.tw-cell[data-state="active"] {
+  background: #3a342a;
+  outline: 3px solid var(--gold-hi, #ffe27a);
+  outline-offset: 1px;
+  animation: tw-glow 0.9s ease-in-out infinite alternate;
+}
+.tw-cell[data-state="done"] {
+  background: linear-gradient(180deg, var(--tw-brick-hi) 0 14%, var(--tw-brick) 14% 86%, var(--tw-brick-lo) 86%);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.25), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 3px 0 var(--edge, #0e0b08);
+}
+.tw-roofrow .tw-cell[data-state="done"] {
+  background: linear-gradient(180deg, var(--tw-roof-hi) 0 14%, var(--tw-roof) 14% 86%, var(--tw-roof-lo) 86%);
+}
+.tw-cell[data-state="wrong"] {
+  background: var(--red-lo, #78271a);
+  outline: 3px solid var(--bad, #ff7a64);
+  outline-offset: 1px;
+}
+.tw-cell[data-state="wrong"] .tw-digit { color: var(--bad, #ff7a64); }
+.tw-cell[data-state="revealed"] {
+  background: #4a3a10;
+  outline: 3px dashed var(--gold-hi, #ffe27a);
+  outline-offset: 1px;
+}
+.tw-cell[data-state="revealed"] .tw-digit { color: var(--gold-hi, #ffe27a); }
+
+/* the grey foundation block that holds the place of the zero: already laid, never typed */
+.tw-placeholder {
+  display: grid;
+  place-items: center;
+  block-size: var(--tw-h);
+  inline-size: 100%;
+  border: 3px solid var(--edge, #0e0b08);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #6b6d73 0 14%, #4a4c52 14% 86%, #35373c 86%);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.16), inset -3px -3px 0 rgba(0, 0, 0, 0.35), 0 3px 0 var(--edge, #0e0b08);
+  animation: tw-laid 0.5s ease-out both;
+}
+.tw-placeholder .tw-digit { color: #a3a5ab; }
+
+/* ───────── carry blocks: small blocks sitting on the corner of the next brick ───────── */
+
+.tw-carry {
+  position: absolute;
+  inset-block-start: -9px;
+  inset-inline-start: -3px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 2px solid var(--edge, #0e0b08);
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--gold-hi, #ffe27a) 0 18%, var(--gold, #e8b93a) 18% 82%, var(--gold-lo, #a06f10) 82%);
+  color: #2b1d00;
+  font-family: var(--font-clear);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.tw-carry[data-state="none"] { display: none; }
+.tw-carry[data-state="slot"] {
+  background: transparent;
+  border: 2px dashed rgba(255, 226, 122, 0.6);
+  color: transparent;
+}
+.tw-carry-drop { animation: tw-carry-drop 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+
+/* ───────── juice ───────── */
+
+.tw-brick-in { animation: tw-brick-in 0.3s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.tw-shake { animation: tw-shake 0.5s both; }
+.tw-pulse { animation: tw-pulse 0.4s both; }
+.tw-floor-done { animation: tw-clunk 0.34s ease-out both; }
+
+@keyframes tw-glow { from { box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(255, 226, 122, 0.55); } to { box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 0 0 6px rgba(255, 226, 122, 0); } }
+@keyframes tw-brick-in { 0% { transform: translateX(46px) scale(0.7); opacity: 0; } 70% { transform: translateX(-3px) scale(1.06); opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes tw-shake { 10%, 90% { transform: translateX(-2px); } 20%, 80% { transform: translateX(5px); } 30%, 50%, 70% { transform: translateX(-8px); } 40%, 60% { transform: translateX(8px); } }
+@keyframes tw-pulse { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.14); } }
+@keyframes tw-clunk { 0% { transform: translateY(-8px); } 55% { transform: translateY(3px) scale(1.03, 0.94); } 100% { transform: none; } }
+@keyframes tw-carry-drop { 0% { transform: translateY(-30px) scale(0.6); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes tw-laid { 0% { transform: translateY(-14px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+/* ───────── the foot: hint line and the help button ───────── */
+
+.tw-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding-inline: 8px;
+  direction: rtl;
+}
+.tw-hint {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-dim, #c1b8a2);
+  text-align: start;
+}
+.tw-hint[hidden] { display: none; }
+/* the math-ladders §7 line after a wrong digit that looks like a known slip (takes the hint's place) */
+.tw-slip {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink, #f6eedc);
+  text-align: start;
+}
+.tw-slip[hidden] { display: none; }
+.tw-help { flex: none; min-width: 48px; min-height: 48px; }
+.tw-help[hidden] { display: none; }
+
+.tw-bubble {
+  position: absolute;
+  inset-inline: 8px;
+  inset-block-end: 54px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 3px solid var(--gold, #e8b93a);
+  border-radius: 6px;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  box-shadow: 0 4px 0 var(--edge, #0e0b08);
+  direction: rtl;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+.tw-bubble[hidden] { display: none; }
+.tw-eq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  direction: ltr;
+  font-family: var(--font-clear);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.tw-eq-s { color: var(--gold-hi, #ffe27a); }
+.tw-eq-n { color: var(--ink, #f6eedc); }
+.tw-bubble-text { font-size: 17px; line-height: 1.3; }
+
+/* ───────── round summary: finished towers side by side ───────── */
+
+.tw-skyline {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  direction: ltr;
+  min-block-size: 80px;
+}
+.tw-mini { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; position: relative; padding-block-start: 22px; }
+.tw-mini-floor {
+  inline-size: 34px;
+  block-size: 16px;
+  border: 2px solid var(--edge, #0e0b08);
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--tw-brick-hi, #d98b6b) 0 20%, var(--tw-brick, #b5654a) 20% 80%, var(--tw-brick-lo, #7a3b27) 80%);
+}
+.tw-mini-floor.tw-mini-top { background: linear-gradient(180deg, #8aa2d0 0 20%, #5f78a8 20% 80%, #3a4a6e 80%); }
+.tw-mini-flag { position: absolute; inset-block-start: 0; inline-size: 22px; block-size: 20px; }
+.tw-mini-flag::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 2px; inline-size: 3px; background: #6b4a22; }
+.tw-mini-flag::after { content: ""; position: absolute; inset-block-start: 1px; inset-inline-start: 5px; inline-size: 14px; block-size: 10px; background: var(--red, #c4513b); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tw-cell[data-state="active"], .tw-placeholder { animation: none; }
+  .tw-brick-in, .tw-shake, .tw-pulse, .tw-floor-done, .tw-carry-drop { animation: none; }
+}

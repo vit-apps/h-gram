@@ -6,9 +6,12 @@
  * region with the strongest "inside-ness"; expandWorld only fills air cells in
  * columns owned by the new biome, so user builds are never touched.
  */
-import type { BiomeId, BlockId, WorldSave } from '../core/types';
+import type { AnyBiomeId, BiomeId, BlockId, WorldSave } from '../core/types';
 import { blockToByte } from './blocks-index';
 import { VoxelGrid } from './grid';
+import { expandMathWorld, isMathBiome, mathBiomeCenter } from './math-gen';
+
+export { MATH_BIOME_PALETTE, generateMathIsland } from './math-gen';
 
 export const WORLD_SIZE: [number, number, number] = [32, 16, 32];
 const CX = 16, CZ = 16;
@@ -256,8 +259,12 @@ export function generateIsland(seed: number): WorldSave {
   return g.toSave({ x: CX, z: CZ });
 }
 
-/** Grows the island with a biome lobe. Only fills air; existing blocks (user builds) are kept. */
-export function expandWorld(world: WorldSave, biome: BiomeId, seed: number): WorldSave {
+/**
+ * Grows the island with a biome lobe. Only fills air; existing blocks (user builds) are kept.
+ * Math biomes are grown by the math island generator (math-gen.ts).
+ */
+export function expandWorld(world: WorldSave, biome: AnyBiomeId, seed: number): WorldSave {
+  if (isMathBiome(biome)) return expandMathWorld(world, biome, seed);
   const g0 = VoxelGrid.fromSave(world);
   if (g0.sx !== WORLD_SIZE[0] || g0.sy !== WORLD_SIZE[1] || g0.sz !== WORLD_SIZE[2]) {
     // Unknown size: copy into a standard grid first.
@@ -272,8 +279,9 @@ export function expandWorld(world: WorldSave, biome: BiomeId, seed: number): Wor
   return build(seed, g0, biome).toSave(world.avatar);
 }
 
-/** Center of a biome's region (for camera framing / boss placement). */
-export function biomeCenter(biome: BiomeId): { x: number; z: number } {
+/** Center of a biome's region on its island (for camera framing / boss placement). */
+export function biomeCenter(biome: AnyBiomeId): { x: number; z: number } {
+  if (isMathBiome(biome)) return mathBiomeCenter(biome);
   const r = REGIONS.find((q) => q.biome === biome)!;
   return { x: r.cx, z: r.cz };
 }

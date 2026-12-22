@@ -4,31 +4,31 @@ import { invCount, placeBlock } from '../../core/economy';
 import { liveOffers } from '../../core/events';
 import {
   breakToDrop, collectDrops, approachReady, exploreOf, inReach, markRingUsed, markWalked, NIGHT_APPROACH, REACH,
-  skipTutorial, tutorialStep,
+  skipTutorial,
 } from '../../core/explore';
 import type { GroundDrop, OreSpot } from '../../core/explore';
 import { mustRest } from '../../core/hearts';
-import { nextGoal } from '../../core/goals';
-import { bossReady } from '../../core/progression';
 import { isSessionStart } from '../../core/scheduler';
-import { villagerList } from '../../core/quests';
 import type { BlockId, SaveState } from '../../core/types';
-import { G } from '../../i18n/he-game';
+import { BIOME_NAMES, G, MATH_COMMON, MATH_NAV } from '../../i18n/he-game';
+import { islandTabSvg } from '../../art/ui';
 import { createActionRing } from '../components/action-ring';
 import type { ActionRing, RingPlace } from '../components/action-ring';
 import { stoneButton } from '../components/button';
 import { createHotbar } from '../components/hotbar';
 import { createHud } from '../components/hud';
+import { installDigitHint, hasMathProgress } from '../components/portal';
 import { createTutorialHint } from '../components/tutorial-hint';
-import { h, pulse } from '../dom';
+import { h, markup, pulse } from '../dom';
 import { awardAchievements, currentBossKind, maybeStartNight, pruneExploreNow, spawnOreNow, syncExploreWorld } from '../flow';
-import { describeGoal } from '../goal-view';
 import type { GoalTarget } from '../goal-view';
+import { FAST_APPROACH_SPEED, bossIsReady, goalFor, navData, routesOf, tutorialFor, villagerHere } from '../island-nav';
 import { itemIdOfMob, syncHotbar } from '../format';
 import { defineScreen } from '../screen-kit';
 import { session } from '../session';
 import { fightMob } from './night';
 import { EVENT_EMOJI, MARKER_OF, eventName } from './event-kit';
+import '../island-nav.css';
 
 type BlockTap = Extract<WorldTap, { kind: 'block' }>;
 type AvatarPos = ReturnType<WorldView['avatarPos']>;
@@ -97,7 +97,28 @@ export const worldScreen = defineScreen({
     }
     env.onCleanup(() => { if (holdTimer) clearTimeout(holdTimer); });
 
-    const top = h('div', { class: 'world-top' }, hud.el, gear);
+    // ── the island chip: which island and biome this is; a tap opens the map (U6) ──
+    const chipIcon = h('span', { class: 'island-chip-slot', 'aria-hidden': 'true' });
+    const chipName = h('span', { class: 'island-chip-name' });
+    const islandChip = h('button', {
+      type: 'button', class: 'island-chip', testid: 'island-chip',
+      onclick: () => { ctx.audio.sfx('tap'); void ctx.router.go('map'); },
+    }, chipIcon, chipName);
+    let chipSig = '';
+    function syncChip(s: SaveState): void {
+      const sig = `${s.currentIsland}|${s.biomes.current}`;
+      if (sig === chipSig) return;
+      chipSig = sig;
+      const island = MATH_COMMON.islands[s.currentIsland];
+      const biome = BIOME_NAMES[s.biomes.current];
+      chipIcon.replaceChildren(markup(islandTabSvg(s.currentIsland), 'island-chip-ico'));
+      chipName.textContent = biome;
+      islandChip.dataset.island = s.currentIsland;
+      islandChip.setAttribute('aria-label', MATH_NAV.chipAria(island, biome));
+    }
+    syncChip(state0);
+
+    const top = h('div', { class: 'world-top' }, hud.el, islandChip, gear);
 
     // ── banners ──
     const banners = h('div', { class: 'banners' });
@@ -105,7 +126,10 @@ export const worldScreen = defineScreen({
     // ── mode buttons ──
     const mineBtn = stoneButton({
       label: G.hud.mine, icon: '⛏', variant: 'green', stacked: true, testid: 'btn-mining',
-      onClick: () => { void ctx.router.go(mustRest(ctx.store.get()) ? 'recovery' : 'mining'); },
+      onClick: () => {
+        const s = ctx.store.get();
+        void ctx.router.go(mustRest(s) ? 'recovery' : routesOf(s).mine);
+      },
     });
     const craftBtn = stoneButton({ label: G.hud.craft, icon: '🧰', stacked: true, testid: 'btn-crafting', onClick: () => { void ctx.router.go('crafting'); } });
     const bagBtn = stoneButton({ label: G.hud.bag, icon: '🎒', stacked: true, testid: 'btn-inventory', onClick: () => { void ctx.router.go('inventory'); } });
@@ -135,12 +159,14 @@ export const worldScreen = defineScreen({
     let bannerSig = '';
     let goalSigPrev = '';
     const placeHint = (): boolean => Date.now() < session.placeHintUntil;
-    let bossIsReady = false;
+    let bossAwake = false;
     let markerSig = '';
+    let islandSeen = state0.currentIsland;
 
     /** The event that waits for the child, or null while a night or a rest comes first (events never interrupt them). */
     function waitingEvent(s: SaveState): { offer: ReturnType<typeof liveOffers>[number]; index: number } | null {
-      if (mustRest(s) || (s.night.active && s.night.mobs.length > 0)) return null;
+      // the math island has no events in phase 1
+      if (s.currentIsland === 'math' || mustRest(s) || (s.night.active && s.night.mobs.length > 0)) return null;
       const offers = liveOffers(s, ctx.now());
       const offer = offers[0];
       return offer ? { offer, index: 0 } : null;
@@ -156,18 +182,23 @@ export const worldScreen = defineScreen({
 
     function refresh(s: SaveState): void {
       hud.update(s);
+      syncChip(s);
+      if (s.currentIsland !== islandSeen) {
+        // the island was switched while this screen is up (the map's portal remounts it, a test hook does not)
+        islandSeen = s.currentIsland;
+        closeRing();
+        syncScene();
+      }
       syncEventMarker(s);
       session.hotbar = syncHotbar(session.hotbar, s.inventory as Record<string, number>);
       if (!session.selected || !session.hotbar.includes(session.selected)) session.selected = session.hotbar[0] ?? null;
       hotbar.update(session.hotbar, (id) => invCount(s, id), session.selected);
-      tutorial.set(tutorialStep(s));
+      tutorial.set(tutorialFor(s));
       if (ring && ringTap) ring.setPlace(placeInfo(ringTap));
       syncApproach(s);
 
-      const goal = describeGoal(
-        nextGoal(s, ctx.content.all(), ctx.content.biomes(), ctx.content.recipes(), ctx.now()),
-        currentBossKind(ctx),
-      );
+      const routes = routesOf(s);
+      const goal = goalFor(s, navData(ctx), ctx.content.recipes(), ctx.now(), currentBossKind(ctx));
       const pulses = (t: GoalTarget) => (goal.target === t ? ' banner-pulse' : '');
 
       // compact chips in ONE row under the HUD; each keeps its full text as the aria-label
@@ -182,8 +213,8 @@ export const worldScreen = defineScreen({
         const mobs = G.mobs(s.night.mobs.length);
         rows.push(chip('banner-night', 'night-banner', '🌙', G.hud.chipNight(mobs), G.hud.nightBanner(mobs), 'night', 'night'));
       }
-      if (bossIsReady) {
-        rows.push(chip('banner-boss', 'boss-banner', '🐉', G.hud.chipBoss, G.hud.bossAppears, 'boss', 'boss'));
+      if (bossAwake) {
+        rows.push(chip('banner-boss', 'boss-banner', '🐉', G.hud.chipBoss, G.hud.bossAppears, routes.boss, 'boss'));
       }
       const waiting = waitingEvent(s);
       if (waiting) {
@@ -192,11 +223,13 @@ export const worldScreen = defineScreen({
         rows[rows.length - 1]!.dataset.event = offer.kind;
         rows[rows.length - 1]!.onclick = () => { void ctx.router.go('event', { source: offer.source, index: String(index) }); };
       }
-      if (villagerList(s)) {
-        rows.push(chip('banner-villager', 'quest-banner', '🧑‍🌾', G.hud.chipVillager, G.hud.villagerHere, 'quest', 'quest'));
+      if (villagerHere(s, ctx.now())) {
+        rows.push(s.currentIsland === 'math'
+          ? chip('banner-villager', 'quest-banner', '📜', MATH_COMMON.builder, MATH_NAV.builderHere, routes.villager, 'quest')
+          : chip('banner-villager', 'quest-banner', '🧑‍🌾', G.hud.chipVillager, G.hud.villagerHere, routes.villager, 'quest'));
       }
       // rebuild only when something changed, so a tap is never swallowed by a re-render
-      const sig = rows.map((r) => r.dataset.testid ?? r.getAttribute('data-testid')).join('|') + `:${s.night.mobs.length}:${goal.target}:${waiting?.offer.kind ?? ''}`;
+      const sig = rows.map((r) => r.dataset.testid ?? r.getAttribute('data-testid')).join('|') + `:${s.night.mobs.length}:${goal.target}:${waiting?.offer.kind ?? ''}:${s.currentIsland}`;
       if (sig !== bannerSig) {
         bannerSig = sig;
         banners.replaceChildren(...rows);
@@ -207,7 +240,7 @@ export const worldScreen = defineScreen({
 
       // one tappable goal: "what do I do next?"
       // while a first-steps tutorial chip is up, the goal chip stays hidden so two chips never compete
-      const tutorialOn = tutorialStep(s) !== null;
+      const tutorialOn = tutorialFor(s) !== null;
       const goalSig = tutorialOn && !placeHint() ? 'tutorial' : placeHint() ? 'place' : `${goal.kind}|${goal.text}|${goal.route}|${goal.recipe ?? ''}`;
       if (goalSig !== goalSigPrev) {
         goalSigPrev = goalSig;
@@ -230,9 +263,9 @@ export const worldScreen = defineScreen({
     function syncScene(): void {
       const s = ctx.store.get();
       ctx.world.setAvatarSkin(s.profile.skin);
-      ctx.world.setVillager(villagerList(s) !== null);
-      bossIsReady = bossReady(s, ctx.content.all(), ctx.content.biomes());
-      ctx.world.setBoss(bossIsReady ? currentBossKind(ctx) : null);
+      ctx.world.setVillager(villagerHere(s, ctx.now()));
+      bossAwake = bossIsReady(s, navData(ctx));
+      ctx.world.setBoss(bossAwake ? currentBossKind(ctx) : null);
       markerSig = '?';
       syncEventMarker(s);
     }
@@ -290,12 +323,14 @@ export const worldScreen = defineScreen({
     }
 
     function ringUsed(): void {
-      if (tutorialStep(ctx.store.get()) !== null) ctx.store.update((st) => { markRingUsed(st); });
+      if (tutorialFor(ctx.store.get()) !== null) ctx.store.update((st) => { markRingUsed(st); });
     }
 
     function startOreRound(ore: OreSpot): void {
       closeRing();
-      void ctx.router.go(mustRest(ctx.store.get()) ? 'recovery' : 'mining', mustRest(ctx.store.get()) ? undefined : { ore: String(ore.id) });
+      const s = ctx.store.get();
+      // the math island's glowing rock is the minecart ride; the word island's a 3-word mini round
+      void ctx.router.go(mustRest(s) ? 'recovery' : routesOf(s).ore, mustRest(s) ? undefined : { ore: String(ore.id) });
     }
 
     function breakFromRing(t: BlockTap): void {
@@ -347,7 +382,7 @@ export const worldScreen = defineScreen({
       const result = await ctx.world.walkTo(target, stopWithin);
       if (!env.alive()) return 'cancelled';
       const to = ctx.world.avatarPos();
-      if (Math.hypot(to.x - from.x, to.z - from.z) >= 1 && tutorialStep(ctx.store.get()) === 'walk') {
+      if (Math.hypot(to.x - from.x, to.z - from.z) >= 1 && tutorialFor(ctx.store.get()) === 'walk') {
         ctx.store.update((st) => { markWalked(st); });
       }
       return result;
@@ -385,7 +420,9 @@ export const worldScreen = defineScreen({
         return;
       }
       approachOn = true;
-      ctx.world.setMobApproach({ speed: NIGHT_APPROACH.speed, contactDist: NIGHT_APPROACH.contactDist });
+      // timed (fast) creatures drift in quicker, unless the parent turned the timers off
+      const fastSpeed = ctx.store.get().settings.timers ? FAST_APPROACH_SPEED : undefined;
+      ctx.world.setMobApproach({ speed: NIGHT_APPROACH.speed, ...(fastSpeed === undefined ? {} : { fastSpeed }), contactDist: NIGHT_APPROACH.contactDist });
       ctx.toast(G.night.mobNear);
     }
 
@@ -447,10 +484,10 @@ export const worldScreen = defineScreen({
           void approach({ mobId: t.mobId }, () => startFight(t.mobId));
           return;
         case 'villager':
-          void approach({ actor: 'villager' }, () => { void ctx.router.go('quest'); });
+          void approach({ actor: 'villager' }, () => { void ctx.router.go(routesOf(ctx.store.get()).villager); });
           return;
         case 'boss':
-          void approach({ actor: 'boss' }, () => { void ctx.router.go('boss'); });
+          void approach({ actor: 'boss' }, () => { void ctx.router.go(routesOf(ctx.store.get()).boss); });
           return;
         case 'event':
           void approach({ actor: 'event' }, () => {
@@ -505,6 +542,8 @@ export const worldScreen = defineScreen({
 
     // ── mount-time scene sync ──
     session.worldMounted = true;
+    // the very first math exercise gets a pulsing finger under the ones column
+    if (state0.currentIsland === 'math' && !hasMathProgress(state0)) installDigitHint(ctx);
     maybeStartNight(ctx, isSessionStart(ctx.store.get(), ctx.now()));
     syncScene();
     // walking, drops and glowing rocks (ADR-0043): the reach circle and the soft camera are on only here

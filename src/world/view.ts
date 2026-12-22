@@ -5,33 +5,47 @@
  */
 import * as THREE from 'three';
 import type { ArtLibrary } from '../art/types';
-import type { BossKind, MobView, WorldView } from '../app/contracts';
-import type { BiomeId, BlockId, SaveState, SkinId } from '../core/types';
+import type { BossKind, MathBossKind, MobView, WorldView } from '../app/contracts';
+import type { BiomeId, BlockId, IslandId, MathBiomeId, SaveState, SkinId } from '../core/types';
 import { Avatar } from './avatar';
 import { OrbitControls } from './controls';
 import { raycastVoxels } from './dda';
 import { DropsView, type DropLike } from './drops';
 import { EventMarker, type EventMarkerKind, type MarkerEnv } from './event-marker';
-import { expandWorld, generateIsland } from './gen';
+import { biomeCenter, expandWorld, generateIsland } from './gen';
 import { VoxelGrid } from './grid';
 import { Actors } from './mobs';
 import { MAX_ORES, OresView, oreCandidateCells, type OreLike } from './ores';
 import { Particles } from './particles';
 import { findPath, type PathGrid, type PathTarget } from './path';
 import { DEFAULT_REACH, ReachRing, inReachCell, placeCellFor, type Reach } from './reach';
-import { Sky } from './sky';
+import { MATH_BIOME_ORDER, isMathBiome } from './math-gen';
+import { Sky, islandLook, type IslandLook } from './sky';
 import { Terrain } from './terrain';
 import { buildBlockAtlas, tileUV, type BlockAtlas } from './textures';
 import type { WalkResult, WalkTarget, WorldDebug, WorldTapNext, WorldViewNext } from './world-api';
 
 const BIOME_ORDER: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
 const EXPAND_SEED = 0x51ed;
+/** Expansion seeds of the math island (its own base, so the two islands never look alike). */
+const MATH_EXPAND_SEED = 0x3a71;
+/** Where each math boss lives: a lobe boss stands at its own lobe's rim when visible (the quarry's at the front). */
+const MATH_BOSS_BIOME: Record<MathBossKind, MathBiomeId> = {
+  'digit-golem': 'quarry', 'borrow-crow': 'canyon', 'thunder-engine': 'valley', 'tower-warden': 'towers', 'well-spirit': 'wells',
+};
 const NIGHT_MS = 1500;
 const DEG = Math.PI / 180;
 
 const DAY_LIGHT = { hemiSky: new THREE.Color('#dff1ff'), hemiGround: new THREE.Color('#8a7a5a'), hemi: 1.9, sun: new THREE.Color('#fff1d6'), sunI: 2.4 };
 // Cosy-dark, not black: enough moonlight that the island and its edges still read.
 const NIGHT_LIGHT = { hemiSky: new THREE.Color('#8ea4f0'), hemiGround: new THREE.Color('#4e4884'), hemi: 1.9, sun: new THREE.Color('#b8c8ff'), sunI: 1.45 };
+/** Share of the island's night shift that also tints the moonlight (the sky takes all of it). */
+const MOON_TINT = 0.5;
+
+/** An island from its biome ids when load() is called without one: any math biome → math. */
+export function inferIsland(biomeIds: readonly string[]): IslandId {
+  return biomeIds.some(isMathBiome) ? 'math' : 'word';
+}
 /** World HUD bands (CSS px) owned by the UI: top status bar, bottom mode buttons + hotbar. */
 const HUD_TOP = 96, HUD_BOTTOM = 156;
 /** Blocks should be at least this many CSS px wide at the default zoom (finger-friendly). */
@@ -57,18 +71,32 @@ const CONTACT_REPEAT_S = 1;
 /** Camera follow (ADR-0043): deadzone, lerp rate, pause after a manual drag. */
 const FOLLOW_DEADZONE = 2.5, FOLLOW_RATE = 1.5, FOLLOW_PAUSE_MS = 1500;
 
-/**
- * Returns the island view. It implements the ADR-0043 WorldView shape (see
- * world-api.ts); the cast bridges to the current contract until the lead lands
- * the contract change, after which it is a no-op.
- */
+/** Returns the island view behind the shared WorldView contract. */
 export function createWorldView(art: ArtLibrary): WorldView {
-  return new IslandView(art) as unknown as WorldView;
+  return new IslandView(art);
 }
 
-/** Same view, typed with the ADR-0043 shape (dev harness, tests). */
+/** Same view (dev harness, tests). */
 export function createIslandView(art: ArtLibrary): WorldViewNext {
   return new IslandView(art);
+}
+
+/** Test/debug window into the view's look and actors (null for any other WorldView). */
+export interface WorldViewInspect {
+  /** Current colors as 0xRRGGBB (sky top/bottom at the current blend, fog, clouds, island night mid, bounce light). */
+  look(): { skyTop: number; skyBottom: number; fog: number; cloud: number; nightMid: number; ground: number };
+  mobs(): { id: string; fast: boolean; badge: string | null; fuse: boolean; glow: boolean; badgeSprite: boolean }[];
+  mobBodies(): { id: string; y: number }[];
+  badgeSprites(): number;
+  /** Fuse spark particles emitted so far. */
+  sparks(): number;
+  boss(): { x: number; y: number; z: number } | null;
+  /** Advance one frame by dt seconds without a renderer. */
+  step(dt: number): void;
+}
+
+export function inspectWorldView(v: WorldView): WorldViewInspect | null {
+  return v instanceof IslandView ? v.inspect() : null;
 }
 
 interface Walk { resolve: (r: WalkResult) => void; status: 'arrived' | 'nearest'; elapsed: number }
@@ -103,7 +131,7 @@ class IslandView implements WorldViewNext {
   private moveT = 0;
   private wasMoving = false;
   private contactCbs: ((mobId: string) => void)[] = [];
-  private approachOpts: { speed: number; contactDist: number } | null = null;
+  private approachOpts: { speed: number; fastSpeed: number; contactDist: number } | null = null;
   private contactT = 0;
   private follow = false;
   private pathGrid: PathGrid;
@@ -116,6 +144,11 @@ class IslandView implements WorldViewNext {
   private projV = new THREE.Vector3();
   private planeHit = new THREE.Vector3();
   private biomes: string[] = ['meadow'];
+  private island: IslandId = 'word';
+  private look: IslandLook;
+  private dayGround = new THREE.Color();
+  private nightSky = new THREE.Color();
+  private nightGround = new THREE.Color();
   private marker = new EventMarker();
   private markerMesh: THREE.Mesh;
   private markerMat: THREE.MeshLambertMaterial;
@@ -148,11 +181,13 @@ class IslandView implements WorldViewNext {
 
   constructor(private art: ArtLibrary) {
     this.atlas = buildBlockAtlas(art);
+    this.look = this.lookFor('word');
     this.terrain = new Terrain(this.atlas);
     this.avatar = new Avatar(art, this.terrain);
     this.actors = new Actors(art, this.terrain);
     this.avatar.setSkin('classic');
     this.actors.visible = (x, y, z) => this.visibleFromCamera(x, y, z);
+    this.actors.spark = this.sparkFn;
     this.dropsView = new DropsView(this.atlas);
     this.oresView = new OresView(this.atlas);
     this.reachRing.setRadius(this.reach.radius);
@@ -191,8 +226,8 @@ class IslandView implements WorldViewNext {
     this.markerMesh.visible = false;
     this.scene.add(this.markerMesh);
 
-    this.applyNight(0);
-    this.load(generateIsland(1), ['meadow']);
+    this.setIslandLook('word');
+    this.load(generateIsland(1), ['meadow'], 'word');
   }
 
   // ───────────── lifecycle ─────────────
@@ -370,14 +405,53 @@ class IslandView implements WorldViewNext {
   private applyNight(t: number): void {
     this.nightT = t;
     this.sky.setNight(t);
-    this.hemi.color.copy(DAY_LIGHT.hemiSky).lerp(NIGHT_LIGHT.hemiSky, t);
-    this.hemi.groundColor.copy(DAY_LIGHT.hemiGround).lerp(NIGHT_LIGHT.hemiGround, t);
+    this.hemi.color.copy(DAY_LIGHT.hemiSky).lerp(this.nightSky, t);
+    this.hemi.groundColor.copy(this.dayGround).lerp(this.nightGround, t);
     this.hemi.intensity = DAY_LIGHT.hemi + (NIGHT_LIGHT.hemi - DAY_LIGHT.hemi) * t;
     this.sun.color.copy(DAY_LIGHT.sun).lerp(NIGHT_LIGHT.sun, t);
     this.sun.intensity = DAY_LIGHT.sunI + (NIGHT_LIGHT.sunI - DAY_LIGHT.sunI) * t;
     (this.scene.fog as THREE.Fog).color.copy(this.sky.horizon);
     this.terrain.setNightGlow(t);
     this.actors.setNight(t);
+  }
+
+  // ───────────── island look ─────────────
+
+  private lookFor(island: IslandId): IslandLook {
+    const p = this.art.islandPalette(island);
+    const cs = this.atlas.colors.get(p.rim);
+    return islandLook(p, cs?.length ? averageColor(cs) : undefined);
+  }
+
+  /** Palette, sky, fog, clouds and light tint of an island (keeps the day/night blend). */
+  private setIslandLook(island: IslandId): void {
+    this.island = island;
+    const l = this.look = this.lookFor(island);
+    this.dayGround.copy(l.groundDay);
+    const k = MOON_TINT, d = l.nightShift;
+    const tinted = (out: THREE.Color, base: THREE.Color) => out.setRGB(
+      Math.min(1, Math.max(0, base.r + d.r * k)), Math.min(1, Math.max(0, base.g + d.g * k)), Math.min(1, Math.max(0, base.b + d.b * k)));
+    tinted(this.nightSky, NIGHT_LIGHT.hemiSky);
+    tinted(this.nightGround, NIGHT_LIGHT.hemiGround);
+    this.sky.setLook(l);
+    this.applyNight(this.nightT);
+  }
+
+  inspect(): WorldViewInspect {
+    return {
+      look: () => {
+        const c = this.sky.colors();
+        return { skyTop: c.top, skyBottom: c.bottom, fog: (this.scene.fog as THREE.Fog).color.getHex(), cloud: c.cloud, nightMid: this.look.night.mid.getHex(), ground: this.hemi.groundColor.getHex() };
+      },
+      mobs: () => [...this.actors.mobs.values()].filter((a) => a.dying < 0).map((a) => ({
+        id: a.id, fast: a.fast, badge: a.badge, fuse: !!a.fuse, glow: !!a.shell, badgeSprite: !!a.badgeSprite,
+      })),
+      mobBodies: () => [...this.actors.mobs.values()].filter((a) => a.dying < 0).map((a) => ({ id: a.id, y: a.model.root.position.y })),
+      badgeSprites: () => this.actors.group.children.filter((o) => o instanceof THREE.Sprite).length,
+      sparks: () => this.actors.sparks,
+      boss: () => { const b = this.actors.boss; return b ? { x: b.pos.x, y: b.pos.y, z: b.pos.z } : null; },
+      step: (dt) => { this.time += dt; this.frame(false, dt, performance.now()); },
+    };
   }
 
   // ───────────── camera framing ─────────────
@@ -739,8 +813,8 @@ class IslandView implements WorldViewNext {
 
   // ───────────── night approach ─────────────
 
-  setMobApproach(opts: { speed: number; contactDist: number } | null): void {
-    this.approachOpts = opts ? { speed: opts.speed, contactDist: opts.contactDist } : null;
+  setMobApproach(opts: { speed: number; fastSpeed?: number; contactDist: number } | null): void {
+    this.approachOpts = opts ? { speed: opts.speed, fastSpeed: opts.fastSpeed ?? opts.speed, contactDist: opts.contactDist } : null;
     this.contactT = 0;
     if (!opts) this.actors.stopApproach();
   }
@@ -749,7 +823,7 @@ class IslandView implements WorldViewNext {
 
   private updateApproach(dt: number): void {
     const o = this.approachOpts!;
-    const d = this.actors.approach(dt, this.avatar.pos, o.speed, o.contactDist, this.planApproach);
+    const d = this.actors.approach(dt, this.avatar.pos, o.speed, o.contactDist, this.planApproach, o.fastSpeed);
     this.contactT -= dt;
     const id = this.actors.approachId;
     if (d < 0 || !id || d > o.contactDist || this.contactT > 0) return;
@@ -759,8 +833,10 @@ class IslandView implements WorldViewNext {
 
   // ───────────── world data ─────────────
 
-  load(world: SaveState['world'], biomeIds: string[]): void {
+  load(world: SaveState['world'], biomeIds: string[], island?: IslandId): void {
     this.endWalk('cancelled');
+    const isl = island ?? inferIsland(biomeIds);
+    if (isl !== this.island) this.setIslandLook(isl);
     const grid = VoxelGrid.fromSave(world);
     this.biomes = biomeIds.slice();
     this.terrain.load(grid);
@@ -785,9 +861,11 @@ class IslandView implements WorldViewNext {
   }
 
   expandForBiome(biome: string): void {
-    const order = BIOME_ORDER.indexOf(biome as BiomeId);
+    // Only the loaded island's own biomes grow it (a stray word unlock never paints the math island).
+    const math = this.island === 'math';
+    const order = math ? MATH_BIOME_ORDER.indexOf(biome as MathBiomeId) : BIOME_ORDER.indexOf(biome as BiomeId);
     if (order < 0) return;
-    const next = expandWorld(this.save(), biome as BiomeId, EXPAND_SEED + order);
+    const next = expandWorld(this.save(), biome as BiomeId | MathBiomeId, (math ? MATH_EXPAND_SEED : EXPAND_SEED) + order);
     if (!this.biomes.includes(biome)) this.biomes.push(biome);
     this.terrain.load(VoxelGrid.fromSave(next));
     this.frameCamera(true);
@@ -817,7 +895,19 @@ class IslandView implements WorldViewNext {
 
   setVillager(visible: boolean): void { this.actors.setVillager(visible); this.relayoutMarkerIfCrowded(); }
 
-  setBoss(kind: BossKind | null): void { this.actors.setBoss(kind, this.controls?.currentYaw() ?? Math.PI / 4); this.relayoutMarkerIfCrowded(); }
+  setBoss(kind: BossKind | null): void {
+    this.actors.setBoss(kind, this.controls?.currentYaw() ?? Math.PI / 4, kind ? this.bossLobeYaw(kind) : null);
+    this.relayoutMarkerIfCrowded();
+  }
+
+  /** A math lobe boss's direction from the island center (edgeSpot yaw), when its lobe is grown. */
+  private bossLobeYaw(kind: BossKind): number | null {
+    if (this.island !== 'math' || !(kind in MATH_BOSS_BIOME)) return null;
+    const biome = MATH_BOSS_BIOME[kind as MathBossKind];
+    if (biome === 'quarry' || !this.biomes.includes(biome)) return null;
+    const c = biomeCenter(biome);
+    return Math.atan2(c.x - this.center.x, c.z - this.center.z);
+  }
 
   // ───────────── event marker ─────────────
 
@@ -898,8 +988,17 @@ class IslandView implements WorldViewNext {
       approaching: !!this.approachOpts && this.actors.approachId !== null,
       event: this.marker.debugInfo(),
       mobList: this.mobList(),
+      island: this.island, fastMobs: this.actors.fastCount(),
     };
   }
+}
+
+/** Mean of 0xRRGGBB colors (the rim block's texture → one bounce-light tint). */
+function averageColor(cs: readonly number[]): number {
+  let r = 0, g = 0, b = 0;
+  for (const c of cs) { r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; }
+  const n = cs.length;
+  return (Math.round(r / n) << 16) | (Math.round(g / n) << 8) | Math.round(b / n);
 }
 
 /** A 0.9-block chest box with the chest's top / side / bottom atlas tiles. */

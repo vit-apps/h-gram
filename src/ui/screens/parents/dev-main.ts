@@ -7,6 +7,9 @@ import type { AppCtx, Router, ScreenId, Screen } from '../../../app/contracts';
 import type { ContentItem, ItemProgress, SaveState } from '../../../core/types';
 import { defaultExploreState } from '../../../core/explore';
 import { PARENT_SCREENS } from './index';
+import { createMathRegistry } from '../../../math/index';
+import { createRealClock } from '../../../app/clock';
+import { switchIsland as coreSwitchIsland } from '../../../core/islands';
 
 const q = new URLSearchParams(location.search);
 const empty = q.has('empty');
@@ -47,7 +50,8 @@ function makeState(): SaveState {
     return { day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, exercises: ex, correct: Math.round(ex * 0.78), minutes: Math.round(ex / 3) };
   });
   return {
-    version: 1, createdAt: NOW - 20 * dayMs, profile: { name: 'נועם', skin: 'classic', onboarded: true }, hearts: 4, xp: 320, inventory: {},
+    version: 2, currentIsland: 'word', parked: {}, orderDay: null, heartPoints: 0, timers: {},
+    createdAt: NOW - 20 * dayMs, profile: { name: 'נועם', skin: 'classic', onboarded: true }, hearts: 4, xp: 320, inventory: {},
     world: { size: [32, 16, 32], blocks: '', avatar: { x: 16, z: 16 } },
     progress: empty ? {} : {
       'w-shulchan': prog(5, 9, 5), 'w-kise': prog(2, 6, 4), 'w-tapuach': prog(4, 8, 1), 'w-chavera': prog(1, 5, 4), 'w-ayin': prog(3, 7, 3),
@@ -55,9 +59,9 @@ function makeState(): SaveState {
       'w-mitbach': prog(1, 4, 3), 'w-lishon': prog(3, 6, 2), 's-1': prog(2, 5, 1), 's-2': prog(0, 3, 2),
     },
     biomes: { unlocked: ['meadow'], current: 'meadow', bossesBeaten: [] },
-    night: { active: false, mobs: [], lastNightDay: null, pendingMisses: [] }, achievements: {}, skins: ['classic'],
+    night: { active: false, mobs: [], lastNightDay: null, pendingMisses: [], fast: [] }, achievements: {}, skins: ['classic'],
     stats: { daily, streakDays: empty ? 0 : 5, lastPlayDay: null, blocksPlaced: 40, totalExercises: empty ? 0 : 173, totalCorrect: empty ? 0 : 131 },
-    settings: { sfxVolume: 0.8, musicVolume: 0.4, voiceInput: true, speechRate: 0.9 },
+    settings: { sfxVolume: 0.8, musicVolume: 0.4, voiceInput: true, speechRate: 0.9, timers: true },
     events: { lastDailyDay: null, pending: [], done: {} },
     explore: defaultExploreState(),
     parentLists: empty ? [] : [
@@ -103,6 +107,15 @@ const ctx: AppCtx = {
   now: () => NOW,
   router,
   runExercise: async () => { throw new Error('not in dev'); },
+  math: createMathRegistry(),
+  clock: createRealClock(),
+  // the parents' area never runs an exercise (same as runExercise above)
+  runMath: async () => { throw new Error('not in dev'); },
+  // store-only switch (no 3D world here): lets the parents' per-island rows be checked while parked
+  switchIsland: async (to) => {
+    ctx.store.update((s) => { coreSwitchIsland(s, to, () => ({ ...s.world, avatar: { ...s.world.avatar } })); });
+    log('switchIsland', to);
+  },
   toast(text) {
     const t = document.createElement('div');
     t.textContent = text;

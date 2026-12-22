@@ -1,9 +1,52 @@
-/** Gradient sky dome, pixel sun/moon, stars and drifting blocky clouds. */
+/** Gradient sky dome, pixel sun/moon, stars and drifting blocky clouds, in each island's palette. */
 import * as THREE from 'three';
+import type { IslandPalette } from '../art/types';
 
-const DAY = { top: new THREE.Color('#4aa3f0'), mid: new THREE.Color('#a9dcff'), bottom: new THREE.Color('#e9f6ff') };
+interface Gradient { top: THREE.Color; mid: THREE.Color; bottom: THREE.Color }
+
 const DUSK = new THREE.Color('#ff9a5c');
-const NIGHT = { top: new THREE.Color('#0a1035'), mid: new THREE.Color('#25356e'), bottom: new THREE.Color('#1c2150') };
+/**
+ * The tuned night gradient. An island's `nightTint` shifts all three stops by the same
+ * amount so that its mid becomes the tint ('#25356e' = this gradient unchanged).
+ */
+export const NIGHT_SKY: Readonly<Gradient> = { top: new THREE.Color('#0a1035'), mid: new THREE.Color('#25356e'), bottom: new THREE.Color('#1c2150') };
+/** Ground (bounce) light by day before the rim tint. */
+export const BASE_GROUND = new THREE.Color('#8a7a5a');
+/** How far the bounce light leans toward the island's rim block color. */
+const RIM_TINT = 0.35;
+
+/** Everything the view needs to paint one island's sky and light. Built once per island load. */
+export interface IslandLook {
+  day: Gradient;
+  night: Gradient;
+  cloud: THREE.Color;
+  /** Hemisphere ground color by day (bounce light tinted by the rim). */
+  groundDay: THREE.Color;
+  /** RGB offset applied to the night (nightTint − the tuned night mid); the view tints moonlight with it. */
+  nightShift: THREE.Color;
+}
+
+const clamp01 = (c: THREE.Color) => c.setRGB(Math.min(1, Math.max(0, c.r)), Math.min(1, Math.max(0, c.g)), Math.min(1, Math.max(0, c.b)));
+
+/**
+ * Pure: an island palette → its look. Day gradient = skyTop / fog (horizon, also the fog) /
+ * skyBottom; night = the tuned night shifted to nightTint; `rimColor` (0xRRGGBB, average of
+ * the rim block's texture) tints the day bounce light.
+ */
+export function islandLook(p: IslandPalette, rimColor?: number): IslandLook {
+  const tint = new THREE.Color(p.nightTint);
+  const shift = new THREE.Color(tint.r - NIGHT_SKY.mid.r, tint.g - NIGHT_SKY.mid.g, tint.b - NIGHT_SKY.mid.b);
+  const shifted = (c: THREE.Color) => clamp01(new THREE.Color(c.r + shift.r, c.g + shift.g, c.b + shift.b));
+  return {
+    day: { top: new THREE.Color(p.skyTop), mid: new THREE.Color(p.fog), bottom: new THREE.Color(p.skyBottom) },
+    night: { top: shifted(NIGHT_SKY.top), mid: tint.clone(), bottom: shifted(NIGHT_SKY.bottom) },
+    cloud: new THREE.Color(p.cloud),
+    groundDay: rimColor === undefined ? BASE_GROUND.clone() : BASE_GROUND.clone().lerp(new THREE.Color(rimColor), RIM_TINT),
+    nightShift: shift,
+  };
+}
+
+const DEFAULT_LOOK = islandLook({ skyTop: '#4aa3f0', skyBottom: '#e9f6ff', fog: '#a9dcff', cloud: '#ffffff', nightTint: '#25356e', rim: 'dirt' });
 
 export class Sky {
   readonly group = new THREE.Group();
@@ -24,6 +67,7 @@ export class Sky {
   private offY = 0;
   /** Current fog / horizon color (read by the view). */
   readonly horizon = new THREE.Color();
+  private look: IslandLook = DEFAULT_LOOK;
 
   constructor() {
     const sphere = new THREE.Mesh(
@@ -132,11 +176,23 @@ export class Sky {
     at(this.moon, this.vw - 14 - moonPx / 2, y0 + moonPx / 2 + (1 - t) * this.vh * 0.35, moonPx);
   }
 
+  /** Paint with another island's look (keeps the current day/night blend). */
+  setLook(look: IslandLook): void {
+    this.look = look;
+    this.setNight(this.nightT);
+  }
+
+  /** Current colors, for tests and debug (no allocation beyond the returned object). */
+  colors(): { top: number; bottom: number; horizon: number; cloud: number } {
+    return { top: this.uniforms.top.value.getHex(), bottom: this.uniforms.bottom.value.getHex(), horizon: this.horizon.getHex(), cloud: this.cloudMat.color.getHex() };
+  }
+
   /** t: 0 = day, 1 = night. */
   setNight(t: number): void {
-    this.uniforms.top.value.copy(DAY.top).lerp(NIGHT.top, t);
-    this.uniforms.mid.value.copy(DAY.mid).lerp(NIGHT.mid, t).lerp(DUSK, 4 * t * (1 - t) * 0.55);
-    this.uniforms.bottom.value.copy(DAY.bottom).lerp(NIGHT.bottom, t).lerp(DUSK, 4 * t * (1 - t) * 0.3);
+    const { day, night, cloud } = this.look;
+    this.uniforms.top.value.copy(day.top).lerp(night.top, t);
+    this.uniforms.mid.value.copy(day.mid).lerp(night.mid, t).lerp(DUSK, 4 * t * (1 - t) * 0.55);
+    this.uniforms.bottom.value.copy(day.bottom).lerp(night.bottom, t).lerp(DUSK, 4 * t * (1 - t) * 0.3);
     this.horizon.copy(this.uniforms.mid.value);
     // Sun sets and fades, moon rises and fades in (positions: placeDiscs).
     this.nightT = t;
@@ -148,7 +204,8 @@ export class Sky {
     this.moon.visible = mm.opacity > 0.01;
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, t * 1.2 - 0.2);
     this.cloudMat.emissiveIntensity = 0.55 * (1 - t);
-    this.cloudMat.color.setRGB(1 - t * 0.88, 1 - t * 0.86, 1 - t * 0.74);
+    this.cloudMat.color.setRGB(cloud.r * (1 - t * 0.88), cloud.g * (1 - t * 0.86), cloud.b * (1 - t * 0.74));
+    this.cloudMat.emissive.copy(cloud);
   }
 
   dispose(): void {

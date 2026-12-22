@@ -10,6 +10,8 @@ export const BLOCK_IDS: readonly BlockId[] = [
   'iron-block', 'gold-block', 'diamond-block', 'emerald-block', 'lava-rock', 'glow-stone',
   'wool-red', 'wool-blue', 'wool-yellow', 'wool-white', 'flower', 'torch', 'door', 'bed',
   'chest', 'lantern', 'fence', 'bookshelf', 'crafting-table',
+  // math island (bytes 37..44)
+  'number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass',
 ];
 
 const BYTE_OF = new Map<BlockId, number>(BLOCK_IDS.map((id, i) => [id, i + 1]));

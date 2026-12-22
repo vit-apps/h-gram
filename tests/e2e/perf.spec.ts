@@ -75,6 +75,177 @@ test('perf: 30 fps at 4x throttle with 24 drops, 3 ores and 6 mobs approaching a
     await page.waitForTimeout(600);
   }
   console.log('busy island fps samples under 4x throttle:', samples.join(', '), 'approaching:', w0.approaching);
-  expect(samples[samples.length - 1]!, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+  // The median of the window, not the last single sample: one slow frame batch on a loaded CI box must not fail a 34 fps scene.
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
   expect(Math.max(...samples)).toBeGreaterThanOrEqual(30);
+});
+
+// ───────────── the math island (plan E2): 30 fps at 4x CPU throttle on BOTH islands ─────────────
+
+import { biomeLevelIds, mathRef } from './math-helpers';
+
+const throttle = async (context: import('@playwright/test').BrowserContext, page: import('@playwright/test').Page, rate = 4) => {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+};
+
+/** Frames per second measured with requestAnimationFrame over `ms` (what the child's eye sees, overlays included). */
+const rafFps = (page: import('@playwright/test').Page, ms: number): Promise<number> =>
+  page.evaluate((span) => new Promise<number>((res) => {
+    let n = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      n++;
+      if (performance.now() - t0 < span) requestAnimationFrame(tick);
+      else res(n / ((performance.now() - t0) / 1000));
+    };
+    requestAnimationFrame(tick);
+  }), ms);
+
+test('perf: the math island renders at >= 30 fps with 4x CPU throttling (arrival and idle)', async ({ game, page, context }) => {
+  test.setTimeout(90_000);
+  await throttle(context, page);
+  await game.open();
+  await game.switchIsland('math');
+  await page.waitForTimeout(3000);
+  const samples: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    samples.push(await page.evaluate(() => (window as any).__hgram.world().fps));
+    await page.waitForTimeout(500);
+  }
+  console.log('math island fps samples under 4x throttle:', samples.join(', '));
+  expect((await game.world()).island).toBe('math');
+  // The median of the window, not the last single sample: one slow frame batch on a loaded CI box must not fail a 34 fps scene.
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+  expect(Math.max(...samples)).toBeGreaterThanOrEqual(30);
+});
+
+test('perf: the math island is not heavier than the word island (block count budget)', async ({ game, page }) => {
+  await game.open();
+  const word = (await game.world()).blocks;
+  await game.switchIsland('math');
+  await page.waitForTimeout(800);
+  const math = (await game.world()).blocks;
+  console.log('rendered blocks: word', word, 'math', math);
+  expect(math).toBeGreaterThan(0);
+  expect(math, 'the math island fits the word island budget').toBeLessThanOrEqual(Math.max(word, 1) * 1.15);
+});
+
+test('perf: 30 fps at 4x throttle on the math island at night, 6 creatures approaching (2 of them fast), drops and rocks', async ({ game, page, context }) => {
+  test.setTimeout(120_000);
+  await throttle(context, page);
+  await game.open();
+  await game.switchIsland('math');
+  const ids = ['m-add.1', 'm-add.2', 'm-sub.1', 'f-2x5', 'f-3x7', 'f-4x6'];
+  await game.learnMath(ids, 1);
+  await game.setState((st) => { st.hearts = 5; st.explore.tutorial = { walk: true, ring: true, skipped: true }; });
+  await game.forceNight(ids, ['f-2x5', 'f-4x6']);
+  await game.go('night');
+  await game.go('world');
+  await page.waitForTimeout(1000);
+  const placed = await page.evaluate(() => {
+    const hg = (window as any).__hgram;
+    let drops = 0;
+    const items = ['number-stone', 'terracotta', 'wood', 'stone', 'sand', 'planks'];
+    for (let i = 0; i < 24; i++) {
+      const x = 10 + (i % 6) * 2, z = 10 + Math.floor(i / 6) * 3;
+      if (hg.dropAt(x, z, items[i % items.length])) drops++;
+    }
+    let ores = 0;
+    for (const k of ['coal-ore', 'iron-ore', 'gold-ore']) if (hg.spawnOre(k)) ores++;
+    hg.forceNightApproach(0);
+    return { drops, ores };
+  });
+  expect(placed.drops).toBe(24);
+  expect(placed.ores).toBe(3);
+  await page.waitForTimeout(3500);
+  const w0 = await game.world();
+  expect(w0.island).toBe('math');
+  expect(w0.mobs).toBe(6);
+  expect(w0.fastMobs).toBe(2);
+  const samples: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    samples.push(await page.evaluate(() => (window as any).__hgram.world().fps));
+    await page.waitForTimeout(600);
+  }
+  console.log('math night fps samples under 4x throttle:', samples.join(', '), 'approaching:', w0.approaching);
+  // The median of the window, not the last single sample: one slow frame batch on a loaded CI box must not fail a 34 fps scene.
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+  expect(Math.max(...samples)).toBeGreaterThanOrEqual(30);
+});
+
+test('perf: 30 fps at 4x throttle on the word island at night with fast creatures (glow, fuse, quicker bob)', async ({ game, page, context }) => {
+  test.setTimeout(120_000);
+  await throttle(context, page);
+  await game.open();
+  const mobs = REGISTRY.byBiome('meadow').filter((i) => i.source === 'builtin' && i.kind === 'word').slice(0, 6).map((i) => i.id);
+  await game.setState((st) => { st.hearts = 5; st.explore.tutorial = { walk: true, ring: true, skipped: true }; });
+  await game.forceNight(mobs, [mobs[1]!, mobs[4]!]);
+  await game.go('night');
+  await game.go('world');
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => (window as any).__hgram.forceNightApproach(0));
+  await page.waitForTimeout(3500);
+  const w0 = await game.world();
+  expect(w0.mobs).toBe(6);
+  expect(w0.fastMobs).toBe(2);
+  const samples: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    samples.push(await page.evaluate(() => (window as any).__hgram.world().fps));
+    await page.waitForTimeout(600);
+  }
+  console.log('word night with fast creatures fps under 4x throttle:', samples.join(', '));
+  // The median of the window, not the last single sample: one slow frame batch on a loaded CI box must not fail a 34 fps scene.
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+  expect(Math.max(...samples)).toBeGreaterThanOrEqual(30);
+});
+
+test('perf: a math exercise with a burning fuse keeps >= 30 fps at 4x throttle while the child taps', async ({ game, page, context }) => {
+  test.setTimeout(120_000);
+  await throttle(context, page);
+  await game.open();
+  await game.switchIsland('math');
+  await game.learnMath(biomeLevelIds('quarry'));
+  await game.setState((st) => { st.hearts = 5; });
+  const idle: number[] = [];
+  const busy: number[] = [];
+  for (const ref of [mathRef('m-add.4', { step: 'plain', seed: 9 }), mathRef('m-mul.4', { step: 'plain', seed: 1 }), mathRef('m-fadd.3', { step: 'plain', seed: 13 })]) {
+    await game.openMath(ref, { context: 'boss', timed: true });
+    await game.waitFuse();
+    idle.push(await rafFps(page, 1500));
+    // tap digits while measuring
+    const measuring = rafFps(page, 2500);
+    await game.tapSolution({ upTo: 5 });
+    busy.push(await measuring);
+    await game.answer(true);
+    await game.overlayGone();
+  }
+  console.log('exercise rAF fps (fuse burning), idle:', idle.map((x) => x.toFixed(0)).join(', '), 'while tapping:', busy.map((x) => x.toFixed(0)).join(', '));
+  for (const f of [...idle, ...busy]) expect(f).toBeGreaterThanOrEqual(30);
+});
+
+test('perf: switching islands and booting on the math island stay quick under throttling', async ({ game, page, context }) => {
+  test.setTimeout(90_000);
+  await throttle(context, page);
+  await game.open();
+  const t0 = Date.now();
+  await game.switchIsland('math');
+  const toMath = Date.now() - t0;
+  const t1 = Date.now();
+  await game.switchIsland('word');
+  const toWord = Date.now() - t1;
+  console.log('switch island under 4x throttle: to math', toMath, 'ms, to word', toWord, 'ms');
+  expect(toMath).toBeLessThan(8000);
+  expect(toWord).toBeLessThan(8000);
+  // reopening while the child is on the math island
+  await game.switchIsland('math');
+  await page.evaluate(() => (window as any).__hgram.flush());
+  const t2 = Date.now();
+  await game.reopen();
+  expect(await game.island()).toBe('math');
+  expect(Date.now() - t2).toBeLessThan(12_000);
 });

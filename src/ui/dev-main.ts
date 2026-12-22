@@ -25,6 +25,10 @@ import { bossScreen } from './screens/boss';
 import { craftingScreen } from './screens/crafting';
 import { eventScreen } from './screens/event';
 import { runExerciseOverlay } from './screens/exercise';
+import { createMathRegistry } from '../math/index';
+import { pickClock } from '../app/clock';
+import { switchIsland as coreSwitchIsland } from '../core/islands';
+import { runMathOverlay } from './screens/math/overlay';
 import { inventoryScreen } from './screens/inventory';
 import { mapScreen } from './screens/map';
 import { miningScreen } from './screens/mining';
@@ -94,7 +98,7 @@ if (q.has('rich')) {
 }
 if (q.has('noshield')) delete (state.inventory as Record<string, number>).shield;
 if (q.has('night')) {
-  state.night = { active: true, mobs: ['w-shulchan', 'w-tapuach', 'w-kise'], lastNightDay: null, pendingMisses: [] };
+  state.night = { active: true, mobs: ['w-shulchan', 'w-tapuach', 'w-kise'], lastNightDay: null, pendingMisses: [], fast: [] };
 }
 
 const sfxLog: SfxName[] = [];
@@ -164,6 +168,15 @@ const ctx: AppCtx = {
   router,
   runExercise: (spec, opts) => runExerciseOverlay(overlayEl, ctx, spec, opts),
   toast: (t) => showToast(overlayEl, t),
+  math: createMathRegistry(),
+  // real clock, or manual under ?testhooks=1&fakeclock=1 (same rule as boot, ADR-0048)
+  clock: pickClock(location.search),
+  runMath: (spec, opts) => runMathOverlay(overlayEl, ctx, spec, opts),
+  // store-only switch: the dev page has no 3D world, so each island gets a copy of the tiny dev world
+  switchIsland: async (to) => {
+    ctx.store.update((s) => { coreSwitchIsland(s, to, () => ({ ...world, avatar: { ...world.avatar } })); });
+    await router.go('world');
+  },
 };
 
 const TYPES: ExerciseType[] = [

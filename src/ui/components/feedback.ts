@@ -23,6 +23,15 @@ export function burstParticles(
   const spread = opts.spread ?? 150;
   const layer = h('div', { class: 'particles', 'aria-hidden': 'true' });
   host.appendChild(layer);
+  // Keep every particle (including its rotated corners) inside the host and the screen: nothing sticks out sideways.
+  const hostRect = host.getBoundingClientRect();
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const maxX = Math.min(hostRect.width || Infinity, vw > 0 ? vw - hostRect.left : Infinity);
+  const clampDx = (px: number, dx: number, half: number): number => {
+    if (!Number.isFinite(maxX)) return dx;
+    const m = half * 1.5 + 2; // rotated square corner reach + border
+    return Math.max(m - px, Math.min(maxX - m - px, dx));
+  };
   const anims: Promise<unknown>[] = [];
   for (let i = 0; i < count; i += 1) {
     const size = 6 + Math.round(Math.random() * 8);
@@ -36,14 +45,14 @@ export function burstParticles(
     layer.appendChild(p);
     const angle = (Math.PI * 2 * i) / count + Math.random() * 0.6;
     const dist = spread * (0.4 + Math.random() * 0.6);
-    const dx = Math.cos(angle) * dist;
+    const dx = clampDx(x, Math.cos(angle) * dist, size / 2);
     const dy = Math.sin(angle) * dist - 40;
     if (typeof p.animate === 'function') {
       const a = p.animate(
         [
           { transform: 'translate(-50%,-50%) scale(1) rotate(0deg)', opacity: 1 },
           { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.9) rotate(${Math.random() * 360}deg)`, opacity: 1, offset: 0.55 },
-          { transform: `translate(calc(-50% + ${dx * 1.1}px), calc(-50% + ${dy + 120}px)) scale(.3) rotate(${Math.random() * 540}deg)`, opacity: 0 },
+          { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 120}px)) scale(.3) rotate(${Math.random() * 540}deg)`, opacity: 0 },
         ],
         { duration: 650 + Math.random() * 250, easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'forwards' },
       );

@@ -36,3 +36,16 @@ export class BackupError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * The one-time `backup-v1` copy of an old save could not be written, so the first v2 write was held back
+ * (the v1 record in `main` is untouched). Transient: the next save retries the backup first.
+ */
+export class SaveBackupError extends Error {
+  override readonly name = 'SaveBackupError';
+  override readonly cause?: unknown;
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.cause = cause;
+  }
+}

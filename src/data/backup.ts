@@ -1,5 +1,8 @@
 /**
  * Backup file: JSON `{ app:'h-gram', v:1, state, audio:{[id]: base64} }`.
+ * `v` is the FILE format; `state` is a save, v2 on export. Import accepts a v1 or a v2
+ * `state` and runs it through the same path as loadState (restoreState), so a backup made
+ * before the math island restores as the word island with nothing lost.
  * `audioTypes` (id -> mime type) is an additive field so recordings keep their
  * type; older files without it still import.
  *
@@ -8,7 +11,7 @@
  */
 import type { SaveState } from '../core/types';
 import { BackupError } from './errors';
-import { migrate } from './save';
+import { BACKUP_V1_KEY, restoreState } from './save';
 import { AUDIO_STORE, MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
 import { listAudioIds } from './audio-store';
 
@@ -76,7 +79,7 @@ async function parseBackup(file: Blob): Promise<{ state: SaveState; audio: Map<s
 
   let state: SaveState;
   try {
-    state = migrate(f.state);
+    state = restoreState(f.state).state;
   } catch {
     throw new BackupError('bad-state');
   }
@@ -99,12 +102,20 @@ async function parseBackup(file: Blob): Promise<{ state: SaveState; audio: Map<s
 export async function importBackup(db: IDBDatabase, file: Blob): Promise<SaveState> {
   const { state, audio } = await parseBackup(file);
 
-  const previous = await reqResult(db.transaction(STATE_STORE, 'readonly').objectStore(STATE_STORE).get(MAIN_KEY));
+  const read = db.transaction(STATE_STORE, 'readonly').objectStore(STATE_STORE);
+  const [previous, hasBackupV1] = await Promise.all([
+    reqResult(read.get(MAIN_KEY)),
+    reqResult(read.getKey(BACKUP_V1_KEY)).then((k) => k !== undefined),
+  ]);
 
   const tx = db.transaction([STATE_STORE, AUDIO_STORE], 'readwrite');
   const states = tx.objectStore(STATE_STORE);
   const audios = tx.objectStore(AUDIO_STORE);
   if (previous !== undefined) states.put(previous, `pre-import-${Date.now()}`);
+  // importing over a v1 save that was never opened by this version: keep it as backup-v1 (once, never replaced)
+  if (!hasBackupV1 && typeof previous === 'object' && previous !== null && (previous as { version?: unknown }).version === 1) {
+    states.put(previous, BACKUP_V1_KEY);
+  }
   states.put(state, MAIN_KEY);
   audios.clear();
   for (const [id, blob] of audio) audios.put(blob, id);

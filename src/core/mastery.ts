@@ -1,5 +1,5 @@
-import { SENTENCE_LADDER, WORD_LADDER } from './types';
-import type { ContentItem, ExerciseType, ItemProgress, SpellTag } from './types';
+import { FACT_LADDER, MATH_LADDER, SENTENCE_LADDER, WORD_LADDER } from './types';
+import type { ContentItem, ExerciseType, FactStep, ItemKind, ItemProgress, MathStep, SpellTag } from './types';
 
 /**
  * Mastery ladder + Leitner scheduling. See design/specs/game-rules-tuning.md.
@@ -36,8 +36,28 @@ export function trapTags(tags: readonly SpellTag[]): SpellTag[] {
   return tags.filter((t) => !NON_TRAP_TAGS.has(t));
 }
 
-export function ladderFor(item: Pick<ContentItem, 'kind'>): readonly ExerciseType[] {
-  return item.kind === 'word' ? WORD_LADDER : SENTENCE_LADDER;
+export function ladderFor(item: Pick<ContentItem, 'kind'>): readonly ExerciseType[];
+export function ladderFor(item: { kind: 'math-level' }): readonly MathStep[];
+export function ladderFor(item: { kind: 'math-fact' }): readonly FactStep[];
+export function ladderFor(item: { kind: ItemKind }): readonly (ExerciseType | MathStep | FactStep)[];
+export function ladderFor(item: { kind: ItemKind }): readonly (ExerciseType | MathStep | FactStep)[] {
+  switch (item.kind) {
+    case 'word': return WORD_LADDER;
+    case 'sentence': return SENTENCE_LADDER;
+    case 'math-level': return MATH_LADDER;
+    case 'math-fact': return FACT_LADDER;
+  }
+}
+
+/** Options of applyOutcomeForKind. Word callers pass nothing and behave exactly as before. */
+export interface OutcomeOptions {
+  /**
+   * Overrides the built-in fast-track rule (word: first attempt under FAST_TRACK_MS).
+   * Math kinds have no built-in rule: their caller decides (core/math-mastery.ts isMathFastTrack).
+   */
+  fastTrack?: boolean;
+  /** Help was used: the answer counts for the ladder (streak, level) but the Leitner box doesn't move. */
+  noBoxAdvance?: boolean;
 }
 
 function typeAtLevel(item: Pick<ContentItem, 'kind' | 'tags'>, level: number): ExerciseType {
@@ -62,20 +82,27 @@ export function newProgress(now: number): ItemProgress {
   return { level: 0, box: 0, due: now, streak: 0, seen: 0, correct: 0, wrong: 0, lastSeen: 0 };
 }
 
-/** Same as applyOutcome but needs only the item kind (used when only the spec is known). */
+/**
+ * Same as applyOutcome but needs only the item kind (used when only the spec is known).
+ * Math kinds (gameplay §0): the 3-step ladders, the fast-track only when `o.fastTrack`, and
+ * `o.noBoxAdvance` when help was used.
+ */
 export function applyOutcomeForKind(
   p: ItemProgress,
-  kind: ContentItem['kind'],
+  kind: ItemKind,
   correct: boolean,
   timeMs: number,
   now: number,
+  o: OutcomeOptions = {},
 ): ItemProgress {
   const maxLevel = ladderFor({ kind }).length - 1;
   const firstAttempt = p.seen === 0;
+  const wordKind = kind === 'word' || kind === 'sentence';
+  const fastTrack = o.fastTrack ?? (wordKind && firstAttempt && timeMs < FAST_TRACK_MS);
   const next: ItemProgress = { ...p, seen: p.seen + 1, lastSeen: now };
   if (correct) {
     next.correct = p.correct + 1;
-    if (firstAttempt && timeMs < FAST_TRACK_MS) {
+    if (fastTrack) {
       next.level = Math.min(maxLevel, p.level + FAST_TRACK_LEVELS);
       next.streak = 0;
     } else {
@@ -88,7 +115,8 @@ export function applyOutcomeForKind(
     // Leitner: only an on-time (or first) review earns a box. Extra practice before
     // the due date still climbs the ladder but doesn't push the next review further out.
     if (firstAttempt || now >= p.due) {
-      next.box = Math.min(MAX_BOX, p.box + 1);
+      // help used: reviewed again at the same box's interval, the box itself doesn't move
+      next.box = o.noBoxAdvance ? p.box : Math.min(MAX_BOX, p.box + 1);
       next.due = now + (INTERVALS_MS[next.box] as number);
     }
   } else {

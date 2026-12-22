@@ -46,6 +46,61 @@ export async function repackageClip(blob: Blob, elapsedMs: number): Promise<Blob
 }
 
 /**
+ * Is the game audio stream stalled (it delivers no samples at all)?
+ *
+ * A Web Audio context can report "running" while its clock never advances (no audio output
+ * device, audio focus lost). Its stream then has a live track that yields nothing, and
+ * Chrome's MP4 muxer holds the video back waiting for audio: the clip comes out ~1-2 s, not 6.
+ * Probe it with a short audio-only WebM recording (WebM emits a chunk per timeslice):
+ * true only when the whole window produced no byte. Unknown cases (no stream, no WebM audio
+ * recorder, any error) answer false, so working audio is never dropped. Never throws and
+ * never stops the stream's tracks. Run it during the countdown, before recordClip.
+ */
+export async function audioStalled(audio: MediaStream | null, ms = 1500): Promise<boolean> {
+  try {
+    const tracks = audio ? audio.getAudioTracks() : [];
+    if (tracks.length === 0 || typeof MediaRecorder === 'undefined') return false;
+    const mimeType = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => {
+      try { return MediaRecorder.isTypeSupported(m); } catch { return false; }
+    });
+    if (!mimeType) return false;
+    const recorder = new MediaRecorder(new MediaStream(tracks), { mimeType });
+    return await new Promise<boolean>((resolve) => {
+      let got = false;
+      let done = false;
+      const finish = (stalled: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        clearTimeout(grace);
+        resolve(stalled);
+      };
+      const stop = () => {
+        try { if (recorder.state !== 'inactive') recorder.stop(); } catch { /* ignore */ }
+      };
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0 && !got) { got = true; stop(); finish(false); }
+      };
+      recorder.onerror = () => { stop(); finish(false); };
+      recorder.onstop = () => finish(!got);
+      let grace: ReturnType<typeof setTimeout> | undefined;
+      const timer = setTimeout(() => {
+        stop();
+        // the final flush comes before onstop; if onstop never fires, decide anyway
+        grace = setTimeout(() => finish(!got), 300);
+      }, Math.max(1, ms));
+      try {
+        recorder.start(Math.max(1, Math.min(250, Math.floor(ms / 4))));
+      } catch {
+        finish(false);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Record `ms` milliseconds of the canvas (30 fps) plus the audio stream (if any).
  * Rejects if recording is unsupported or produced nothing.
  */

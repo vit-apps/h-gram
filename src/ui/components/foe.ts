@@ -15,6 +15,8 @@ export interface FoeView {
   hit(host: HTMLElement): void;
   /** The child missed: the foe stamps and grows for a moment. */
   stomp(): void;
+  /** The child missed and the foe is pleased: it bobs and wobbles for a moment (the math boss). */
+  laugh(): void;
   /** The foe is beaten: puffs away in a cloud. */
   poof(host: HTMLElement): Promise<void>;
   /** Boss falls: long wobble, flash, crumble. Resolves when it is over. */
@@ -65,6 +67,9 @@ export function createFoe(kind: FoeKind, opts: { size?: 'sm' | 'lg'; hp?: { left
     },
     stomp() {
       pulse(art, 'foe-stomp', 620);
+    },
+    laugh() {
+      pulse(art, 'foe-laugh', 900);
     },
     async poof(host) {
       art.classList.add('foe-poof');

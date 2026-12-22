@@ -41,6 +41,8 @@ export const PLACEABLE_ORDER: BlockId[] = [
   'glass', 'brick', 'coal-ore', 'iron-ore', 'gold-ore', 'diamond-ore', 'iron-block', 'gold-block',
   'diamond-block', 'emerald-block', 'lava-rock', 'glow-stone', 'wool-white', 'wool-red', 'wool-blue',
   'wool-yellow', 'flower', 'torch', 'door', 'bed', 'chest', 'lantern', 'fence', 'bookshelf', 'crafting-table',
+  // math island blocks (welcome chest and quests)
+  'number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass',
 ];
 
 export const MATERIAL_ORDER: InventoryId[] = [

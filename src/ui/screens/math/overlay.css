@@ -1,0 +1,224 @@
+/* The math overlay host (screens-dev U0). Logical properties only. */
+
+/* tighter than the word overlay: the biggest layouts (a 3 × 2-digit tower, a 5-digit subtraction) must fit 360 × 640 with the keypad */
+.ex-math { gap: 6px; }
+.ex-math .ex-prompt { font-size: clamp(18px, 5.2vw, 23px); line-height: 1.15; }
+.ex-math .ex-stage { overflow-x: hidden; }
+/* the board sits right above the keypad; the free room above it belongs to the scene (or the big boss) */
+.ex-math .ex-stage { flex: 0 1 auto; justify-content: flex-start; }
+.ex-math .ex-stage > * { margin-block: auto 0; }
+/* the minecart facts draw their own landscape: the track takes all the room */
+.ex-math[data-type="fact"] .ex-stage { flex: 1 1 auto; }
+.ex-math[data-type="fact"] .ex-stage > .cart-game { flex: 1 1 auto; min-block-size: 0; margin-block: 0; }
+.ex-math[data-type="fact"] .cart-track { flex: 1 1 96px; min-block-size: 96px; max-block-size: 380px; block-size: auto; }
+
+/* math rows read left to right, as in a notebook, inside the right-to-left screen */
+.mx-stage { direction: ltr; }
+.mx-stage.is-locked { pointer-events: none; }
+.mx-shake { animation: mx-shake 0.6s both; }
+@keyframes mx-shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+
+/* a zero-height slot right under the instruction: the nudge floats over the top of the stage without moving anything */
+.ex-overlay > .mx-nudge-slot { position: relative; block-size: 0; z-index: 4; }
+.mx-nudge {
+  position: absolute; inset-block-start: 2px; inset-inline: 0; margin-inline: auto; inline-size: max-content; max-inline-size: 100%;
+  padding: 6px 14px; text-align: center; font-weight: 800; font-size: 18px; color: #2b1d00;
+  background: var(--gold-hi); border: 3px solid var(--edge); border-radius: 6px;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.5), 0 3px 0 var(--edge); animation: pop-in 0.25s both;
+}
+
+/* the fast (timed) creature: a small fuse icon next to its portrait */
+.ex-foe .fast-badge { align-self: flex-start; margin-inline-start: -8px; font-size: 24px; line-height: 1; filter: drop-shadow(0 2px 0 var(--edge)); animation: float-y 0.8s ease-in-out infinite; }
+
+/* the miss panel: compact, the stage keeps most of the screen */
+.mx-feedback { gap: 6px; padding: 8px 10px 8px; }
+.mx-feedback .feedback-title { font-size: 21px; }
+.mx-expected {
+  direction: ltr; unicode-bidi: isolate; text-align: center; overflow-wrap: anywhere;
+  font-family: var(--font-clear); font-weight: 800; font-size: clamp(28px, 8.4vw, 38px); line-height: 1.15; color: #fff;
+}
+
+.mx-feedback .chip { font-size: 14px; padding-block: 2px; min-block-size: 0; }
+.mx-feedback .feedback-label { font-size: 14px; }
+.mx-feedback .feedback-actions { margin-block-start: 0; }
+
+
+/* ───────── top bar: the context chip and the bag ───────── */
+
+.ex-top-end { display: flex; align-items: center; gap: 6px; }
+.ex-top-end { flex: none; }
+.mx-bag {
+  flex: none; white-space: nowrap; flex-wrap: nowrap; display: inline-flex; align-items: center; gap: 3px; min-block-size: 30px; padding-inline: 6px;
+  background: rgba(0, 0, 0, 0.5); border: 2px solid var(--edge); border-radius: 6px; color: var(--gold-hi);
+  font-family: var(--font-clear); font-weight: 800; font-size: 17px; line-height: 1;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.12), 0 2px 0 var(--edge);
+}
+.mx-bag-ico { font-size: 18px; line-height: 1; }
+.mx-bag-count { direction: ltr; unicode-bidi: isolate; min-inline-size: 1ch; text-align: center; }
+.mx-bag.is-bumped { animation: mx-bag-bump 0.45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes mx-bag-bump { 0% { transform: scale(1); } 40% { transform: scale(1.4) rotate(-6deg); filter: brightness(1.5); } 100% { transform: none; } }
+@media (max-width: 400px) {
+  .mx-bag { padding-inline: 4px; min-block-size: 26px; font-size: 15px; }
+  .mx-bag-ico { font-size: 15px; }
+  .ex-top-end { gap: 4px; }
+}
+
+/* the drops that leave the finished board for the bag */
+.ex-overlay > .mx-flight { position: absolute; inset: 0; z-index: 26; pointer-events: none; overflow: hidden; }
+.mx-drop {
+  position: absolute; inline-size: 18px; block-size: 18px; border: 2px solid var(--edge); border-radius: 3px;
+  background: linear-gradient(#b9b9b9 0 22%, #8b8b8b 22% 78%, #5f5f5f 78%); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.35);
+  transform: translate(-50%, -50%); opacity: 0;
+}
+.mx-drop-tower { background: linear-gradient(#e0896a 0 22%, #b5654a 22% 78%, #7a3b27 78%); }
+.mx-drop-fact { background: linear-gradient(#fff0a0 0 22%, #f4b400 22% 78%, #a06f10 78%); }
+.mx-drop-compare { background: linear-gradient(#ffe9a0 0 22%, #e8b93a 22% 78%, #a06f10 78%); }
+.mx-drop-well { background: linear-gradient(#a8dcff 0 22%, #59b8f2 22% 78%, #2f7fb5 78%); }
+.mx-stage.is-collapsing { animation: mx-collapse 0.5s ease-in both; transform-origin: 50% 100%; }
+@keyframes mx-collapse { to { transform: scale(0.6); opacity: 0.25; } }
+
+/* ───────── the head: the instruction, and the praise in its place ───────── */
+
+.mx-head { position: relative; flex: none; }
+.mx-head.is-praising .ex-prompt { visibility: hidden; }
+.mx-praise {
+  position: absolute; inset-inline: 0; inset-block-start: 50%; z-index: 6; transform: translateY(-50%);
+  text-align: center; white-space: nowrap; pointer-events: none;
+  font-family: var(--font-pixel); font-size: clamp(30px, 9vw, 40px); line-height: 1.1; color: var(--gold-hi);
+  -webkit-text-stroke: 6px var(--edge); paint-order: stroke fill; text-shadow: 0 4px 0 var(--edge);
+  animation: mx-praise-pop 0.45s cubic-bezier(.3, 1.5, .5, 1) both;
+}
+@keyframes mx-praise-pop { from { transform: translateY(-50%) scale(0.5); opacity: 0; } to { transform: translateY(-50%) scale(1); opacity: 1; } }
+
+/* ───────── the scene strip above the board ───────── */
+
+.mx-scene {
+  position: relative; flex: 1 1 0; min-block-size: 0; margin-block-start: -6px; overflow: hidden; border-radius: 6px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.1), inset -3px -3px 0 rgba(0, 0, 0, 0.35);
+}
+.mx-scene > i { position: absolute; display: block; }
+
+/* the quarry wall: bricks, three ores, a crack that opens when the answer is right */
+.mx-scene[data-scene="column"] {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 46px, rgba(0, 0, 0, 0.32) 46px 48px),
+    repeating-linear-gradient(0deg, #6b5a46 0 22px, #4a3d2e 22px 24px),
+    #5a4a38;
+}
+.mx-scene[data-scene="column"] .sc-a, .mx-scene[data-scene="column"] .sc-b, .mx-scene[data-scene="column"] .sc-c {
+  inline-size: 14px; block-size: 14px; border: 2px solid var(--edge); border-radius: 2px; animation: mx-twinkle 2.4s ease-in-out infinite;
+}
+.mx-scene[data-scene="column"] .sc-a { inset-inline-start: 18%; inset-block-start: 26%; background: #ffd24a; }
+.mx-scene[data-scene="column"] .sc-b { inset-inline-start: 52%; inset-block-start: 58%; background: #e8e8f0; animation-delay: -0.8s; }
+.mx-scene[data-scene="column"] .sc-c { inset-inline-start: 80%; inset-block-start: 30%; background: #3ddc84; animation-delay: -1.6s; }
+.mx-scene[data-scene="column"] .sc-d {
+  inset-inline-start: 38%; inset-block: 0; inline-size: 24%; opacity: 0;
+  background: linear-gradient(90deg, transparent 46%, #120d08 46% 54%, transparent 54%);
+  clip-path: polygon(40% 0, 60% 22%, 44% 40%, 64% 62%, 48% 80%, 58% 100%, 42% 100%, 34% 78%, 52% 60%, 32% 40%, 50% 20%);
+  background-color: #120d08;
+}
+.mx-scene[data-scene="column"].is-cleared { animation: mx-wall-shake 0.4s both; }
+.mx-scene[data-scene="column"].is-cleared .sc-d { opacity: 1; animation: pop-in 0.25s both; }
+.mx-scene[data-scene="column"].is-cleared .sc-a, .mx-scene[data-scene="column"].is-cleared .sc-b, .mx-scene[data-scene="column"].is-cleared .sc-c { filter: brightness(1.6); }
+@keyframes mx-wall-shake { 20% { transform: translateX(-3px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-2px); } }
+@keyframes mx-twinkle { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.5); } }
+
+/* the sky over the tower, the meadow over the well and the fractions: clouds, a square sun, a green hill */
+.mx-scene[data-scene="tower"], .mx-scene[data-scene="well"], .mx-scene[data-scene="compare"] {
+  background: linear-gradient(#3f6fb0 0%, #6fa3da 55%, #a9d2f0 100%);
+}
+.mx-scene[data-scene="well"], .mx-scene[data-scene="compare"] { background: linear-gradient(#4a82bf 0%, #86bde6 60%, #c3e2f4 100%); }
+.mx-scene .sc-a, .mx-scene .sc-b {
+  inline-size: 28px; block-size: 8px; background: #fff; opacity: 0.9;
+  box-shadow: 8px -8px 0 #fff, 16px -8px 0 #fff, 24px 0 0 #fff, -8px 0 0 #fff, 12px 8px 0 #dcecf8;
+  animation: mx-drift 9s ease-in-out infinite alternate;
+}
+.mx-scene[data-scene="column"] .sc-a { box-shadow: none; opacity: 1; }
+.mx-scene[data-scene="tower"] .sc-a, .mx-scene[data-scene="well"] .sc-a, .mx-scene[data-scene="compare"] .sc-a { inset-inline-start: 14%; inset-block-start: 34%; }
+.mx-scene[data-scene="tower"] .sc-b, .mx-scene[data-scene="well"] .sc-b, .mx-scene[data-scene="compare"] .sc-b { inset-inline-start: 58%; inset-block-start: 56%; animation-duration: 12s; }
+.mx-scene[data-scene="column"] .sc-b { box-shadow: none; opacity: 1; }
+.mx-scene[data-scene="tower"] .sc-c, .mx-scene[data-scene="well"] .sc-c, .mx-scene[data-scene="compare"] .sc-c {
+  inset-inline: 0; inset-block-end: 0; block-size: 26%; background: linear-gradient(#58a03a 0 24%, #3d7a28 24% 60%, #6b4a2a 60%);
+}
+.mx-scene[data-scene="tower"] .sc-d, .mx-scene[data-scene="well"] .sc-d, .mx-scene[data-scene="compare"] .sc-d {
+  inset-inline-end: 12%; inset-block-start: 14%; inline-size: 22px; block-size: 22px; background: #ffe27a;
+  border: 3px solid #ffb830; box-shadow: 0 0 0 5px rgba(255, 226, 122, 0.3), 0 0 18px rgba(255, 226, 122, 0.8);
+}
+.mx-scene.is-cleared[data-scene="tower"] .sc-d, .mx-scene.is-cleared[data-scene="well"] .sc-d, .mx-scene.is-cleared[data-scene="compare"] .sc-d {
+  animation: mx-sun-pop 0.7s both;
+}
+@keyframes mx-drift { from { transform: translateX(-10px); } to { transform: translateX(14px); } }
+@keyframes mx-sun-pop { 0% { transform: scale(1); } 40% { transform: scale(1.7); filter: brightness(1.3); } 100% { transform: scale(1.2); } }
+
+/* the tower's roof: it drops from the sky onto the top of the finished tower, the flag unfurls on it */
+.mx-scene .sc-crown {
+  inset-inline-start: 50%; inset-block-end: 0; inline-size: 120px; block-size: 44px; margin-inline-start: -60px;
+  transform: translateY(-160%); opacity: 0;
+}
+.mx-scene .sc-crown::before {
+  content: ""; position: absolute; inset: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, #8aa2d0 0 14%, #5f78a8 14% 80%, #3a4a6e 80%);
+}
+.mx-scene .sc-crown::after {
+  content: ""; position: absolute; inset-inline: 6px; inset-block-end: 0; block-size: 6px; background: #3a4a6e; border: 2px solid var(--edge); border-radius: 2px;
+}
+.mx-scene.is-cleared .sc-crown { animation: mx-roof-drop 0.42s cubic-bezier(.4, 0, .6, 1) 0.08s both; }
+@keyframes mx-roof-drop { 0% { transform: translateY(-160%); opacity: 0; } 15% { opacity: 1; } 70% { transform: translateY(3px) scaleY(0.92); opacity: 1; } 100% { transform: none; opacity: 1; } }
+.mx-scene .sc-flag { inset-inline-start: 50%; inset-block-end: 100%; inline-size: 3px; block-size: 0; background: #6b4a22; transition: block-size 0.25s ease-out 0.5s; }
+.mx-scene .sc-flag[data-state="up"] { block-size: 26px; }
+.mx-scene .sc-flag::after {
+  content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 3px; inline-size: 18px; block-size: 13px;
+  background: var(--red, #c4513b); clip-path: polygon(0 0, 100% 50%, 0 100%); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.4s cubic-bezier(.3, 1.5, .5, 1) 0.7s;
+}
+.mx-scene .sc-flag[data-state="up"]::after { transform: scaleX(1); }
+
+/* ───────── the boss fight: a big boss with its hit blocks ───────── */
+
+.ex-boss .ex-foe.ex-foe-boss { position: relative; flex: 1 1 0; min-block-size: 72px; align-items: stretch; }
+.ex-boss .ex-foe-boss .foe { flex: 1 1 auto; min-block-size: 0; align-items: center; gap: 4px; }
+.ex-math .ex-foe-boss .foe-lg .foe-art {
+  display: block; flex: 1 1 0; min-block-size: 0; inline-size: 100%; max-inline-size: 150px; block-size: auto; max-block-size: 150px;
+  animation: float-y 2.2s ease-in-out infinite;
+}
+.ex-math .ex-foe-boss .foe-lg .foe-art.foe-hit { animation: foe-hit 0.5s both; }
+.ex-math .ex-foe-boss .foe-lg .foe-art.foe-laugh { animation: foe-laugh 0.9s both; }
+.ex-math .ex-foe-boss .foe-lg .foe-art.foe-stomp { animation: foe-stomp 0.6s both; }
+.ex-math .ex-foe-boss .foe-hp { flex: none; gap: 6px; margin-block-start: -4px; position: relative; z-index: 1; }
+.ex-math .ex-foe-boss .foe-lg .hp-seg { inline-size: 40px; block-size: 22px; }
+.ex-math .ex-foe-boss .hp-seg-off { background: #2a2520; border-style: dashed; opacity: 0.7; }
+@keyframes foe-laugh {
+  0%, 100% { transform: none; }
+  15% { transform: translateY(-12px) rotate(-4deg); } 30% { transform: translateY(2px) rotate(3deg); }
+  45% { transform: translateY(-9px) rotate(-3deg); } 60% { transform: translateY(1px) rotate(2deg); }
+  75% { transform: translateY(-5px); }
+}
+.foe-laugh { animation: foe-laugh 0.9s both; }
+.boss-laugh {
+  position: absolute; inset-block-start: 4px; inset-inline-end: 4px; z-index: 5; padding: 4px 10px;
+  font-weight: 800; font-size: 17px; color: #2b1d00; background: #f6eedc; border: 3px solid var(--edge); border-radius: 10px;
+  box-shadow: 0 3px 0 var(--edge); animation: pop-in 0.25s both;
+}
+.boss-laugh[hidden] { display: none; }
+
+/* the two warm-up facts: the boss waits small in the corner with "warm-up 1/2" */
+.ex-foe-warm { position: relative; justify-content: flex-start; align-items: center; gap: 8px; padding-inline: 4px; }
+.ex-foe-warm .warm-boss-art { display: block; inline-size: 52px; block-size: 52px; flex: none; will-change: transform; }
+.ex-foe-warm .warm-label { font-size: 15px; font-weight: 800; }
+.ex-foe-warm .boss-laugh { inset-block-start: 0; inset-inline-end: 0; }
+
+@media (max-height: 680px) {
+  .ex-foe-warm .warm-boss-art { inline-size: 44px; block-size: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-shake, .ex-foe .fast-badge, .mx-scene .sc-a, .mx-scene .sc-b, .mx-scene > i, .mx-stage.is-collapsing, .mx-praise, .mx-bag.is-bumped { animation: none; }
+  .mx-flight .mx-drop { display: none; }
+  .mx-scene.is-cleared .sc-crown { opacity: 1; transform: none; }
+  .mx-scene .sc-flag, .mx-scene .sc-flag::after { transition: none; }
+  .mx-stage.is-collapsing { opacity: 1; transform: none; }
+}

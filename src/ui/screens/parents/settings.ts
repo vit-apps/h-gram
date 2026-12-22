@@ -1,32 +1,32 @@
 /** parent-settings: volumes, speech rate, voice input, backup/restore, reset. */
 import type { AppCtx } from '../../../app/contracts';
-import type { SaveState } from '../../../core/types';
+import type { SaveState, WorldSave } from '../../../core/types';
 import { HE_PARENT as T } from '../../../i18n/he-parent';
+import { MATH_PARENT } from '../../../i18n/math/parent';
 import { getDb } from '../../../app/db-handle';
 import { deleteAudio } from '../../../data/audio-store';
 import { createInitialState } from '../../../core/state';
-import { generateIsland } from '../../../world/gen';
+import { generateIsland, generateMathIsland } from '../../../world/gen';
+import { worldForBoot } from '../../../app/island-switch';
 import { exportBackup, importBackup } from '../../../data/backup';
 import { BackupError } from '../../../data/errors';
 import { audioIdsOf } from './list-logic';
+import { timersOn } from './math-logic';
 import { dayKey } from './progress-logic';
 import { confirmDialog, downloadBlob, h, notice, parentScreen, topBar } from './parent-dom';
 
-/** True when every block byte is air (or the base64 is unreadable). Same rule as boot (src/app/boot.ts worldIsEmpty), kept here so the settings screen doesn't import the boot module. */
-function worldIsEmpty(b64: string): boolean {
-  try {
-    const bin = atob(b64);
-    for (let i = 0; i < bin.length; i++) if (bin.charCodeAt(i) !== 0) return false;
-    return true;
-  } catch {
-    return true;
-  }
+/**
+ * The world to keep after a restore. A backup whose world was damaged comes back all air (migrate):
+ * regrow it with the generator of the save's CURRENT island, the same rule as boot (worldForBoot),
+ * so a math-island backup is not refilled with word-island terrain.
+ */
+export function restoredWorld(next: SaveState, seed: number): WorldSave {
+  return worldForBoot(next, (id) => (id === 'math' ? generateMathIsland(seed) : generateIsland(seed)));
 }
 
 /** Replaces the whole save state in place, then refreshes everything that derives from it. */
 async function replaceState(ctx: AppCtx, next: SaveState): Promise<void> {
-  // a backup whose world was damaged comes back all air (migrate): regrow the island, as boot does
-  if (worldIsEmpty(next.world.blocks)) next.world = generateIsland(ctx.now() % 2_147_483_647);
+  next.world = restoredWorld(next, ctx.now() % 2_147_483_647);
   ctx.store.update((s) => {
     const rec = s as unknown as Record<string, unknown>;
     for (const k of Object.keys(rec)) delete rec[k];
@@ -99,6 +99,27 @@ export const settingsScreen = parentScreen(({ el, ctx, onCleanup }) => {
       h('div', { class: 'pa-switchwrap' }, voiceSwitch, voiceState)),
   );
 
+  // ───── fuse switch (math island and bosses) ─────
+  const timersState = h('span', { class: 'pa-switch-state', 'data-testid': 'setting-timers-state' }, timersOn(settings()) ? MATH_PARENT.timers.on : MATH_PARENT.timers.off);
+  const timersSwitch: HTMLElement = h('button', {
+    class: `pa-switch ${timersOn(settings()) ? 'is-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(timersOn(settings())),
+    'aria-label': MATH_PARENT.timers.label, 'data-testid': 'setting-timers',
+    onclick: () => {
+      const on = !timersOn(settings());
+      setSetting({ timers: on });
+      timersSwitch.classList.toggle('is-on', on);
+      timersSwitch.setAttribute('aria-checked', String(on));
+      timersState.textContent = on ? MATH_PARENT.timers.on : MATH_PARENT.timers.off;
+    },
+  }, h('span', { class: 'pa-switch-knob', 'aria-hidden': 'true' }));
+
+  const timersPanel = h('section', { class: 'pa-panel', 'data-testid': 'timers-panel' },
+    h('h2', { class: 'pa-h2' }, MATH_PARENT.timers.title),
+    h('div', { class: 'pa-setting-row' },
+      h('div', { class: 'pa-grow' }, h('strong', null, MATH_PARENT.timers.label), h('p', { class: 'pa-hint', 'data-testid': 'setting-timers-help' }, MATH_PARENT.timers.help)),
+      h('div', { class: 'pa-switchwrap' }, timersSwitch, timersState)),
+  );
+
   // ───── backup ─────
   const fileInput = h('input', {
     type: 'file', accept: 'application/json,.json', class: 'pa-hidden', 'data-testid': 'restore-input',
@@ -168,6 +189,6 @@ export const settingsScreen = parentScreen(({ el, ctx, onCleanup }) => {
 
   el.append(
     topBar(T.settings.title, T.common.backToParents, () => void ctx.router.go('parent-home')),
-    h('main', { class: 'pa-main' }, soundPanel, backupPanel, status, resetPanel),
+    h('main', { class: 'pa-main' }, soundPanel, timersPanel, backupPanel, status, resetPanel),
   );
 });

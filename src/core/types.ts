@@ -14,6 +14,16 @@ export type Grade = 2 | 3 | 4 | 5;
 
 export type BiomeId = 'meadow' | 'forest' | 'desert' | 'mountains' | 'caves' | 'fire';
 
+// ───────────────────────── Islands (math island, ADR-0044/0045) ─────────────────────────
+
+export type IslandId = 'word' | 'math';
+export type MathBiomeId = 'quarry' | 'canyon' | 'valley' | 'towers' | 'wells';
+/** Any biome on any island. Word-only code keeps `BiomeId` (content items, recipes). */
+export type AnyBiomeId = BiomeId | MathBiomeId;
+
+export * from './math-types';
+import type { MathTimerKey } from './math-types';
+
 /** Spelling trap a content item trains. Drives distractors, misspellings, progress reports. */
 export type SpellTag =
   | 'tet-tav'        // ט / ת
@@ -91,7 +101,9 @@ export const SENTENCE_LADDER: readonly ExerciseType[] = [
 ] as const;
 
 /** Why an exercise is being shown. Affects rewards, not checking. */
-export type ExerciseContext = 'mining' | 'crafting' | 'mob' | 'boss' | 'recovery' | 'quest';
+export type ExerciseContext = 'mining' | 'crafting' | 'mob' | 'boss' | 'recovery' | 'quest'
+  /** Math boss warm-up: timed, hearts not at stake, mastery recorded. */
+  | 'warmup';
 
 /**
  * A fully generated, ready-to-render exercise. Pure data (no DOM).
@@ -130,7 +142,16 @@ export interface ExerciseOutcome {
   timeMs: number;
   /** true if the child pressed "hear again" at least once. */
   replayed: boolean;
+  /** The fuse ran out (a timeout counts as a wrong answer). Absent = false. */
+  timedOut?: boolean;
 }
+
+// ───────────────────────── Timers (ADR-0047) ─────────────────────────
+
+/** Word keys are the exercise types; math keys are MathTimerKey. */
+export type TimerKey = ExerciseType | MathTimerKey;
+/** Per-key fuse adaptation. Defaults: factor 3.0, ratios [], timeoutsInRow 0. */
+export interface TimerState { factor: number; ratios: number[]; timeoutsInRow: number }
 
 // ───────────────────────── Progress & scheduling ─────────────────────────
 
@@ -157,7 +178,10 @@ export type BlockId =
   | 'snow' | 'ice' | 'glass' | 'brick' | 'coal-ore' | 'iron-ore' | 'gold-ore' | 'diamond-ore'
   | 'iron-block' | 'gold-block' | 'diamond-block' | 'emerald-block' | 'lava-rock' | 'glow-stone'
   | 'wool-red' | 'wool-blue' | 'wool-yellow' | 'wool-white' | 'flower' | 'torch' | 'door' | 'bed'
-  | 'chest' | 'lantern' | 'fence' | 'bookshelf' | 'crafting-table';
+  | 'chest' | 'lantern' | 'fence' | 'bookshelf' | 'crafting-table'
+  | MathBlockId;
+/** Math-island blocks (gameplay §3.1). APPEND ONLY in world/blocks-index.ts (byte order of saved worlds). */
+export type MathBlockId = 'number-stone' | 'terracotta' | 'rail' | 'rock-band' | 'beam' | 'slate' | 'well-stone' | 'water-glass';
 
 /** Materials that drop from mining and are spent in recipes (not placeable by themselves). */
 export type MaterialId = 'stick' | 'coal' | 'iron' | 'gold' | 'diamond' | 'emerald' | 'string' | 'apple' | 'golden-apple';
@@ -194,12 +218,16 @@ export interface BiomeDef {
   rewardSkin: SkinId;
 }
 
-export type SkinId = 'classic' | 'explorer' | 'knight' | 'desert-runner' | 'mountain-climber' | 'miner' | 'fire-hero' | 'ninja' | 'astronaut';
+export type SkinId = 'classic' | 'explorer' | 'knight' | 'desert-runner' | 'mountain-climber' | 'miner' | 'fire-hero' | 'ninja' | 'astronaut'
+  | MathSkinId;
+/** Math-island boss rewards (quarry, canyon, valley, towers, wells). */
+export type MathSkinId = 'digit-miner' | 'canyon-ranger' | 'rail-rider' | 'tower-builder' | 'well-keeper';
 
 export type AchievementId =
   | 'first-block' | 'first-craft' | 'first-night' | 'first-boss' | 'streak-3' | 'streak-7' | 'streak-30'
   | 'words-50' | 'words-200' | 'words-500' | 'first-diamond' | 'perfect-round' | 'builder-100' | 'builder-1000'
-  | 'quest-done' | 'dictation-master' | 'robot-fixer' | 'all-biomes';
+  | 'quest-done' | 'dictation-master' | 'robot-fixer' | 'all-biomes'
+  | 'math-all-biomes';
 
 // ───────────────────────── Special events ─────────────────────────
 
@@ -257,6 +285,8 @@ export interface Settings {
   voiceInput: boolean;
   /** Speech rate multiplier for TTS, 0.6..1.2. */
   speechRate: number;
+  /** Parent switch: fuses on bosses and fast creatures. Default true. */
+  timers: boolean;
 }
 
 export interface GroundDrop { id: number; item: InventoryId; count: number; x: number; y: number; z: number }
@@ -271,11 +301,37 @@ export interface ExploreState {
   tutorial: { walk: boolean; ring: boolean; skipped: boolean };
 }
 
-export interface SaveState {
+export interface NightState {
+  active: boolean;
+  mobs: string[];
+  lastNightDay: string | null;
+  pendingMisses: string[];
+  /** Mobs of the current night that are "fast" (timed). Chosen once at startNight (core/timer.ts pickFastMobs). Invariant: fast ⊆ mobs. */
+  fast: string[];
+}
+
+/** Everything that exists once per island. The CURRENT island's copy lives at the top level of SaveState (ADR-0045 swap model). */
+export interface IslandState {
+  world: WorldSave;
+  biomes: { unlocked: AnyBiomeId[]; current: AnyBiomeId; bossesBeaten: AnyBiomeId[] };
+  night: NightState;
+  /** Math island: always the default in phase 1 (no events). */
+  events: EventsState;
+  /** Drops, ores, ore counters, miningRoundsDone, tutorial. */
+  explore: ExploreState;
+  /** Local day 'YYYY-MM-DD' of the last completed math villager order; always null on the word island. */
+  orderDay: string | null;
+}
+
+/** Field names of IslandState: the single source for park/unpark and validation. */
+export const ISLAND_KEYS = ['world', 'biomes', 'night', 'events', 'explore', 'orderDay'] as const satisfies readonly (keyof IslandState)[];
+
+/** The v1 save shape (before the math island), kept for migration (data/save.ts upgradeV1). */
+export interface SaveStateV1 {
   version: 1;
   createdAt: number;
   profile: { name: string; skin: SkinId; onboarded: boolean };
-  hearts: number;      // 0..MAX_HEARTS
+  hearts: number;
   xp: number;
   inventory: Partial<Record<InventoryId, number>>;
   world: WorldSave;
@@ -285,10 +341,36 @@ export interface SaveState {
   achievements: Partial<Record<AchievementId, number>>;
   skins: SkinId[];
   stats: { daily: DailyStat[]; streakDays: number; lastPlayDay: string | null; blocksPlaced: number; totalExercises: number; totalCorrect: number };
-  settings: Settings;
+  settings: Omit<Settings, 'timers'>;
   parentLists: ParentList[];
   events: EventsState;
   explore: ExploreState;
+}
+
+export interface SaveState extends IslandState {
+  version: 2;
+  createdAt: number;
+  /** The island the child is on. Its state is the top-level IslandState fields. */
+  currentIsland: IslandId;
+  /** Islands the child is NOT on. Invariant: parked[currentIsland] is undefined. A missing island = never visited. */
+  parked: Partial<Record<IslandId, IslandState>>;
+
+  // shared across islands
+  profile: { name: string; skin: SkinId; onboarded: boolean };
+  hearts: number;      // 0..MAX_HEARTS
+  xp: number;
+  inventory: Partial<Record<InventoryId, number>>;
+  /** Shared across islands; ids are partitioned by prefix: 'w-' 's-' 'p-' word, 'm-' math level, 'f-' math fact. */
+  progress: Record<string, ItemProgress>;
+  achievements: Partial<Record<AchievementId, number>>;
+  skins: SkinId[];
+  stats: { daily: DailyStat[]; streakDays: number; lastPlayDay: string | null; blocksPlaced: number; totalExercises: number; totalCorrect: number };
+  settings: Settings;
+  parentLists: ParentList[];
+  /** Heart regen counter: fact +1, any other correct answer +2; a heart per HEARTS_REGEN.pointsPerHeart (10). */
+  heartPoints: number;
+  /** Per-key fuse adaptation, shared across islands (it is the child's speed). Missing key = defaults. */
+  timers: Partial<Record<TimerKey, TimerState>>;
 }
 
 export const MAX_HEARTS = 5;
@@ -323,7 +405,10 @@ export interface Stt {
 export type SfxName =
   | 'tap' | 'correct' | 'wrong' | 'break' | 'place' | 'pickup' | 'craft' | 'heart-lose' | 'heart-gain'
   | 'level-up' | 'mob-defeat' | 'night' | 'day' | 'boss' | 'victory' | 'unlock' | 'robot' | 'key'
-  | 'chest-open' | 'tile-flip';
+  | 'chest-open' | 'tile-flip'
+  // math island (sound-designer, SND)
+  | 'crack-step' | 'carry-tok' | 'cart-whistle' | 'cart-brake' | 'tower-clunk' | 'well-glug' | 'fountain'
+  | 'fuse-hiss' | 'fuse-pop' | 'portal' | 'high-five';
 
 export interface Audio {
   /** Must be called from a user gesture once (unlocks AudioContext). */

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { nextGoal, GOAL } from '../../../src/core/goals';
+import { nextGoal, nextMathGoal, GOAL } from '../../../src/core/goals';
+import { affordable, invCount, type Drop } from '../../../src/core/economy';
+import { countMiningRound } from '../../../src/core/explore';
+import { MATH_WELCOME_CHEST, switchIsland } from '../../../src/core/islands';
+import { CAT, levelIds, learn as learnMath, mathState } from './math-fixtures';
 import { newProgress } from '../../../src/core/mastery';
 import { todayKey } from '../../../src/core/state';
 import { exploreOf } from '../../../src/core/explore';
 import type { ContentItem, SaveState } from '../../../src/core/types';
-import { BIOMES, NOW, RECIPES, state, word } from './fixtures';
+import { BIOMES, NOW, RECIPES, WORLD, state, word } from './fixtures';
 
 const meadow: ContentItem[] = Array.from({ length: 20 }, (_, i) => word(`w-${i}`, 'בית'));
 
@@ -25,9 +29,9 @@ describe('nextGoal (what the world screen suggests next)', () => {
     s.hearts = 0;
     expect(goal(s).kind).toBe('rest');
     s.hearts = 5;
-    s.night = { active: true, mobs: ['w-1', 'w-2'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: ['w-1', 'w-2'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     expect(goal(s)).toEqual({ kind: 'night', mobs: 2 });
-    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     expect(goal(s)).toEqual({ kind: 'boss' });
   });
 
@@ -82,13 +86,59 @@ describe('nextGoal (what the world screen suggests next)', () => {
     ex.ores.push({ id: 4, block: 'coal-ore', x: 9, y: 3, z: 9, day: todayKey(NOW) }, { id: 5, block: 'iron-ore', x: 2, y: 3, z: 1, day: todayKey(NOW) });
     // the starter wood makes 'craft planks' available, yet the ore wins and the nearest ore is named
     expect(goal(s)).toEqual({ kind: 'ore', oreId: 5 });
-    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: ['w-1'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     expect(goal(s).kind).toBe('night');
-    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     s.hearts = 0;
     expect(goal(s).kind).toBe('rest');
     s.hearts = 5;
     s.events.pending.push({ kind: 'crossword', source: 'boss', day: todayKey(NOW), seed: 1 });
     expect(nextGoal(s, meadow, BIOMES, RECIPES, NOW)).toEqual({ kind: 'event', event: 'crossword' });
+  });
+});
+
+describe('nextMathGoal: the first tap on a new math island goes to the quarry (§7.6 0:05)', () => {
+  const fresh = (): SaveState => mathState();
+
+  it('a fresh math island holding the welcome gift says mine, not craft', () => {
+    const s = fresh();
+    for (const [id, n] of Object.entries(MATH_WELCOME_CHEST)) expect(invCount(s, id as Drop['id'])).toBeGreaterThanOrEqual(n as number);
+    expect(RECIPES.some((r) => affordable(s, r))).toBe(true); // the gift's wood makes a word recipe affordable
+    expect(exploreOf(s).miningRoundsDone).toBe(0);
+    expect(nextMathGoal(s, CAT, NOW, RECIPES)).toEqual({ kind: 'mine' });
+  });
+
+  it('mine wins over every goal but rest and night until one math round is done', () => {
+    const s = fresh();
+    s.inventory.planks = 6; // crafting table affordable as well
+    s.explore.ores.push({ id: 1, block: 'coal-ore', x: 1, y: 1, z: 1, day: todayKey(NOW) });
+    learnMath(s, levelIds('quarry')); // even a ready boss waits for the first round
+    expect(nextMathGoal(s, CAT, NOW, RECIPES)).toEqual({ kind: 'mine' });
+  });
+
+  it('rest and night still come first', () => {
+    const s = fresh();
+    s.night = { active: true, mobs: ['m-add.1'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
+    expect(nextMathGoal(s, CAT, NOW, RECIPES)).toEqual({ kind: 'night', mobs: 1 });
+    s.hearts = 0;
+    expect(nextMathGoal(s, CAT, NOW, RECIPES)).toEqual({ kind: 'rest' });
+  });
+
+  it('after one completed math round the usual order returns (craft is offered again)', () => {
+    const s = fresh();
+    countMiningRound(s);
+    expect(nextMathGoal(s, CAT, NOW, RECIPES).kind).toBe('craft');
+  });
+
+  it('the gate reads the math island only: word-island rounds do not open it', () => {
+    const s = state();
+    countMiningRound(s);
+    countMiningRound(s);
+    switchIsland(s, 'math', () => structuredClone(WORLD));
+    expect(nextMathGoal(s, CAT, NOW, RECIPES)).toEqual({ kind: 'mine' });
+  });
+
+  it('the word island’s nextGoal is not gated (a fresh player still crafts planks)', () => {
+    expect(nextGoal(state(), meadow, BIOMES, RECIPES).kind).toBe('craft');
   });
 });

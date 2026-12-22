@@ -5,6 +5,7 @@ import { mustRest } from '../../core/hearts';
 import type { BiomeId, ContentItem, SkinId } from '../../core/types';
 import { bossPortraitSvg, skinPreviewSvg, treasureMapSvg } from '../../art/ui';
 import { BIOME_NAMES, BOSS_NAMES, G, SKIN_NAMES } from '../../i18n/he-game';
+import { MATH_FLOWS } from '../../i18n/math/flows';
 import { stoneButton } from '../components/button';
 import { showDialog } from '../components/dialog';
 import { confettiRain, floatWord } from '../components/feedback';
@@ -17,7 +18,7 @@ import { defineScreen } from '../screen-kit';
 import { session } from '../session';
 import type { ScreenEnv } from '../screen-kit';
 
-function check(ok: boolean, label: string, testid: string): HTMLElement {
+export function check(ok: boolean, label: string, testid: string): HTMLElement {
   return h('li', { class: ['req', ok ? 'req-ok' : 'req-no'], testid, 'data-ok': String(ok) },
     h('span', { class: 'req-mark', 'aria-hidden': 'true' }, ok ? '✔' : '✖'), label);
 }
@@ -107,7 +108,7 @@ async function fight(env: ScreenEnv, foe: FoeView): Promise<void> {
 }
 
 /** The boss falls: a gold flash, a shake, the portrait crumbles in blasts, then the fanfare. */
-async function defeatAnimation(env: ScreenEnv, foe: FoeView): Promise<void> {
+export async function defeatAnimation(env: ScreenEnv, foe: FoeView): Promise<void> {
   const { ctx, el } = env;
   const flash = h('div', { class: 'boss-flash', 'aria-hidden': 'true' });
   el.appendChild(flash);
@@ -143,7 +144,9 @@ export const bossScreen = defineScreen({
         check(!mobsWaiting(s), G.boss.reqMobs, 'req-mobs'),
         check(s.hearts >= BOSS.minHearts, G.boss.reqHearts, 'req-hearts'),
       ),
-      mustRest(s) ? h('p', { class: 'chip' }, G.boss.needRest) : null,
+      mustRest(s) ? h('p', { class: 'chip chip-long' }, G.boss.needRest) : null,
+      // every boss exercise burns a fuse (unless the parents turned the timers off); say so before the fight
+      s.settings.timers ? h('p', { class: 'chip chip-long', testid: 'boss-fuse-hint' }, '🧨 ', MATH_FLOWS.boss.fuseHint) : null,
     );
 
     const fightBtn = stoneButton({

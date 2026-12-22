@@ -3,10 +3,14 @@
  * fine). Never put Latin letters here: the no-Latin e2e check scans the DOM.
  */
 import type {
-  AchievementId, BiomeId, BlockId, CraftId, ExerciseContext, ExerciseType, InventoryId, MaterialId,
+  AchievementId, AnyBiomeId, BlockId, CraftId, ExerciseContext, ExerciseType, InventoryId, MaterialId,
   SkinId, SpellTag,
 } from '../core/types';
 import type { BossKind, MobKind, ScreenId } from '../app/contracts';
+import { MATH_COMMON } from './math/common';
+
+// math-island string tables (src/i18n/math/*, per-task files)
+export * from './math/index';
 
 export const G = {
   appName: 'בונים מילים',
@@ -188,6 +192,7 @@ export const G = {
       boss: 'קרב בבוס',
       recovery: 'תפוח זהב',
       quest: 'משימה',
+      warmup: 'חימום',
     } satisfies Record<ExerciseContext, string>,
     praise: ['מצוין!', 'כל הכבוד!', 'יפה מאוד!', 'וואו!', 'מעולה!', 'אלופים!', 'בול!'],
     gentle: ['כמעט!', 'לא נורא!', 'עוד קצת!', 'זה קורה!'],
@@ -498,6 +503,7 @@ export const BLOCK_NAMES: Record<BlockId, string> = {
   fence: 'גדר',
   bookshelf: 'ספרייה',
   'crafting-table': 'שולחן יצירה',
+  ...MATH_COMMON.blockNames,
 };
 
 export const MATERIAL_NAMES: Record<MaterialId, string> = {
@@ -527,22 +533,24 @@ export function itemName(id: InventoryId | CraftId): string {
   );
 }
 
-export const BIOME_NAMES: Record<BiomeId, string> = {
+export const BIOME_NAMES: Record<AnyBiomeId, string> = {
   meadow: 'האחו',
   forest: 'היער',
   desert: 'המדבר',
   mountains: 'ההרים',
   caves: 'המערות',
   fire: 'עולם האש',
+  ...MATH_COMMON.biomeNames,
 };
 
-export const BIOME_BLURB: Record<BiomeId, string> = {
+export const BIOME_BLURB: Record<AnyBiomeId, string> = {
   meadow: 'דשא ירוק ופרחים. כאן מתחילים',
   forest: 'עצים גבוהים וצמר רך',
   desert: 'חול חם וקקטוסים',
   mountains: 'שלג, קרח וברזל',
   caves: 'חושך, זהב ואבנים זוהרות',
   fire: 'לבה ויהלומים',
+  ...MATH_COMMON.biomeBlurb,
 };
 
 export const SKIN_NAMES: Record<SkinId, string> = {
@@ -555,6 +563,7 @@ export const SKIN_NAMES: Record<SkinId, string> = {
   'fire-hero': 'גיבור האש',
   ninja: 'נינג׳ה',
   astronaut: 'אסטרונאוט',
+  ...MATH_COMMON.skinNames,
 };
 
 export const SKIN_HINTS: Record<SkinId, string> = {
@@ -567,6 +576,7 @@ export const SKIN_HINTS: Record<SkinId, string> = {
   'fire-hero': 'נצחו את הבוס של עולם האש',
   ninja: 'קנו מתושב הכפר ב-5 אזמרגדים',
   astronaut: 'קנו מתושב הכפר או פתחו את כל העולמות',
+  ...MATH_COMMON.skinHints,
 };
 
 export const MOB_NAMES: Record<MobKind, string> = {
@@ -585,10 +595,11 @@ export const BOSS_NAMES: Record<BossKind, string> = {
   yeti: 'אדם השלג',
   'cave-dragon': 'דרקון המערה',
   'fire-king': 'מלך האש',
+  ...MATH_COMMON.bossNames,
 };
 
 /** Bosses whose Hebrew name is grammatically feminine (verbs agree: מתעוררת). */
-export const BOSS_FEMININE: ReadonlySet<BossKind> = new Set<BossKind>(['sand-worm']);
+export const BOSS_FEMININE: ReadonlySet<BossKind> = new Set<BossKind>(['sand-worm', ...MATH_COMMON.bossFeminine]);
 
 export const ACHIEVEMENTS: Record<AchievementId, { name: string; desc: string; icon: string }> = {
   'first-block': { name: 'הבלוק הראשון', desc: 'התחילו לבנות על האי', icon: '🧱' },
@@ -609,6 +620,7 @@ export const ACHIEVEMENTS: Record<AchievementId, { name: string; desc: string; i
   'dictation-master': { name: 'הכתבה מושלמת', desc: 'כתבו משפט שלם בלי טעויות', icon: '✍️' },
   'robot-fixer': { name: 'הרובוט תוקן', desc: 'תקנו את הרובוט', icon: '🤖' },
   'all-biomes': { name: 'כל העולמות', desc: 'פתחו את כל העולמות', icon: '🗺️' },
+  'math-all-biomes': MATH_COMMON.achievement,
 };
 
 export const ACHIEVEMENT_ORDER: AchievementId[] = Object.keys(ACHIEVEMENTS) as AchievementId[];

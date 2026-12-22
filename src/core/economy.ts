@@ -1,5 +1,5 @@
 import type {
-  BiomeDef, BiomeId, BlockId, CraftId, ExerciseType, InventoryId, ItemProgress, Recipe, Rng, SaveState, SkinId,
+  AnyBiomeId, BiomeDef, BiomeId, BlockId, CraftId, ExerciseType, InventoryId, ItemProgress, Recipe, Rng, SaveState, SkinId,
   ContentItem,
 } from './types';
 
@@ -51,13 +51,19 @@ export function applyDrops(state: SaveState, drops: readonly Drop[]): void {
 // ───────────── drops ─────────────
 
 /** Weighted common-block table per biome. Wood is in every biome so planks never run dry. */
-export const COMMON_DROPS: Record<BiomeId, readonly [BlockId, number][]> = {
+export const COMMON_DROPS: Record<AnyBiomeId, readonly [BlockId, number][]> = {
   meadow: [['grass', 2], ['dirt', 2], ['wood', 3], ['flower', 2], ['leaves', 1]],
   forest: [['wood', 4], ['leaves', 2], ['dirt', 1], ['flower', 2]],
   desert: [['sand', 4], ['sandstone', 2], ['cactus', 1], ['wood', 1]],
   mountains: [['snow', 3], ['stone', 3], ['ice', 1], ['wood', 1]],
   caves: [['stone', 4], ['dirt', 1], ['wood', 2]],
   fire: [['lava-rock', 3], ['stone', 2], ['wood', 1]],
+  // math island (gameplay §3.2; game-designer C3, see game-rules-tuning.md "Math island")
+  quarry: [['number-stone', 3], ['terracotta', 2], ['wood', 3], ['stone', 1]],
+  canyon: [['rock-band', 3], ['sand', 2], ['wood', 2], ['stone', 1]],
+  valley: [['rail', 2], ['grass', 2], ['wood', 3], ['coal-ore', 0.5]],
+  towers: [['beam', 3], ['slate', 2], ['brick', 1], ['wood', 2]],
+  wells: [['well-stone', 2], ['water-glass', 2], ['flower', 2], ['grass', 1], ['wood', 2]],
 };
 
 export const DROP = {
@@ -88,9 +94,10 @@ function weighted<T>(table: readonly [T, number][], rng: Rng): T {
   return (table[table.length - 1] as [T, number])[0];
 }
 
-function commonDrop(state: SaveState, rng: Rng): Drop[] {
+/** A common stack of the current biome (of the island the child is on), with the stick/string side drops. Pure. */
+export function commonDrop(state: SaveState, rng: Rng, count: number = DROP.commonCount): Drop[] {
   const block = weighted(COMMON_DROPS[state.biomes.current], rng);
-  const out: Drop[] = [{ id: block, count: DROP.commonCount }];
+  const out: Drop[] = [{ id: block, count }];
   if ((block === 'wood' || block === 'leaves') && rng.next() < DROP.stickChance) out.push({ id: 'stick', count: 1 });
   if (block === 'flower' && rng.next() < DROP.stringChance) out.push({ id: 'string', count: 1 });
   return out;
@@ -106,11 +113,19 @@ export function mobsWaiting(state: SaveState): boolean {
  * Pickaxe adds +1 to every stack; tier-3+ rare chances are halved while mobs wait.
  */
 export function rollDrop(item: ContentItem, p: ItemProgress | undefined, state: SaveState, rng: Rng): Drop[] {
-  const tier = itemTier(item, p);
+  return withPickaxe(state, tierDrop(itemTier(item, p), state, rng));
+}
+
+/**
+ * The tier table shared by word drops (rollDrop) and math drops (core/math-economy.ts), without the pickaxe.
+ * Tier ≤ 1: a common stack of `commonCount` (+ coal at tier 1); 2: stone/planks ×2 (+ coal); 3: iron or stone ×2;
+ * 4: gold or iron; 5: diamond or gold. Rare (tier 3+) chances use nightRareFactor while the current island's mobs wait.
+ */
+export function tierDrop(tier: number, state: SaveState, rng: Rng, commonCount: number = DROP.commonCount): Drop[] {
   const rare = mobsWaiting(state) ? DROP.nightRareFactor : 1;
   let out: Drop[];
   if (tier <= 1) {
-    out = commonDrop(state, rng);
+    out = commonDrop(state, rng, commonCount);
     if (tier === 1 && rng.next() < DROP.tier1CoalChance) out.push({ id: 'coal', count: 1 });
   } else if (tier === 2) {
     out = [{ id: rng.next() < 0.5 ? 'stone' : 'planks', count: 2 }];
@@ -122,8 +137,12 @@ export function rollDrop(item: ContentItem, p: ItemProgress | undefined, state: 
   } else {
     out = [{ id: rng.next() < DROP.tier5DiamondChance * rare ? 'diamond' : 'gold', count: 1 }];
   }
-  if (hasTool(state, 'pickaxe')) out = out.map((d) => ({ id: d.id, count: d.count + 1 }));
   return out;
+}
+
+/** The pickaxe adds +1 to every stack. */
+export function withPickaxe(state: SaveState, drops: Drop[]): Drop[] {
+  return hasTool(state, 'pickaxe') ? drops.map((d) => ({ id: d.id, count: d.count + 1 })) : drops;
 }
 
 /** Rarity rank used by the perfect-round bonus (higher = rarer). */
@@ -175,8 +194,24 @@ export function xpFraction(xp: number): number {
 
 // ───────────── crafting ─────────────
 
+/**
+ * Unlocked biomes of every island the child has visited, by island (ADR-0050). The current island is the top
+ * level; the others are parked. Read directly (not via core/islands.ts) to keep this module free of import cycles.
+ */
+function unlockedByIsland(state: SaveState): { word: readonly AnyBiomeId[]; all: Set<AnyBiomeId> } {
+  const parked = state.parked ?? {};
+  const word = state.currentIsland === 'math' ? parked.word?.biomes.unlocked ?? [] : state.biomes.unlocked;
+  const all = new Set<AnyBiomeId>(state.biomes.unlocked);
+  for (const isl of Object.values(parked)) for (const b of isl?.biomes.unlocked ?? []) all.add(b);
+  return { word, all };
+}
+
+/**
+ * Recipes unlock with the WORD island's biomes, wherever the child is (ADR-0050): the math island uses the same
+ * recipes, so a recipe open on the word island is open on the math island too, and the math biomes open none.
+ */
 export function recipeUnlocked(state: SaveState, recipe: Recipe): boolean {
-  return state.biomes.unlocked.includes(recipe.biome);
+  return unlockedByIsland(state).word.includes(recipe.biome);
 }
 
 export function affordable(state: SaveState, recipe: Recipe): boolean {
@@ -231,14 +266,22 @@ export const RARE_TRADE_BLOCKS: readonly BlockId[] = [
   'glass', 'brick', 'bookshelf', 'lantern', 'iron-block', 'glow-stone', 'gold-block', 'diamond-block', 'emerald-block',
 ];
 
-export function tradeableBlocks(state: SaveState, biomes: readonly BiomeDef[]): BlockId[] {
+/** Anything with an id and a block list: word BiomeDefs and math MathBiomeDefs both fit. */
+export type BiomeBlocks = Pick<BiomeDef, 'blocks'> & { id: AnyBiomeId };
+
+/**
+ * Rare blocks the villager trades: those of every unlocked biome on EITHER island (ADR-0050), so the word trades
+ * stay reachable from the math island. Pass the word biomes, the math biomes, or both.
+ */
+export function tradeableBlocks(state: SaveState, biomes: readonly BiomeBlocks[]): BlockId[] {
+  const open = unlockedByIsland(state).all;
   const unlocked = new Set<BlockId>();
-  for (const b of biomes) if (state.biomes.unlocked.includes(b.id)) for (const id of b.blocks) unlocked.add(id);
+  for (const b of biomes) if (open.has(b.id)) for (const id of b.blocks) unlocked.add(id);
   return RARE_TRADE_BLOCKS.filter((b) => unlocked.has(b));
 }
 
 /** 1 emerald → 4 of an unlocked rare block. */
-export function tradeEmeraldForBlocks(state: SaveState, block: BlockId, biomes: readonly BiomeDef[]): boolean {
+export function tradeEmeraldForBlocks(state: SaveState, block: BlockId, biomes: readonly BiomeBlocks[]): boolean {
   if (!tradeableBlocks(state, biomes).includes(block)) return false;
   if (!takeInv(state, 'emerald', 1)) return false;
   addInv(state, block, TRADE.blocksPerEmerald);

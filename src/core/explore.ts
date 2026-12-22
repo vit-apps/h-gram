@@ -1,4 +1,4 @@
-import type { BiomeId, BlockId, InventoryId, Rng, SaveState } from './types';
+import type { AnyBiomeId, BiomeId, BlockId, InventoryId, Rng, SaveState } from './types';
 import type { Drop } from './economy';
 import { addInv, hasTool } from './economy';
 import { todayKey } from './state';
@@ -45,8 +45,12 @@ export const ORE = {
   capByUnlocked: [1, 2, 2, 3, 3, 3] as const,
   firstOreAfterRound: true,
   spawnChanceAfterRound: 0.6,
+  /** Per island (each island's world mount guarantees its own first ore of the day; counts toward the total). */
   dailyGuaranteed: 1,
+  /** Per island and local day. Unchanged for a word-only player. */
   maxSpawnsPerDay: 4,
+  /** Both islands together, per local day (ADR-0050): switching islands can't double the rare loot. */
+  maxSpawnsPerDayTotal: 5,
   minDistFromAvatar: 3,
   minDistBetween: 3,
   roundSize: 3,
@@ -59,7 +63,13 @@ export const ORE = {
     mountains: { 'iron-ore': 2, 'gold-ore': 2, 'diamond-ore': 0.5 },
     caves: { 'iron-ore': 1, 'gold-ore': 2, 'diamond-ore': 1 },
     fire: { 'iron-ore': 1, 'gold-ore': 2, 'diamond-ore': 1.5 },
-  } as const satisfies Record<BiomeId, Partial<Record<OreBlock, number>>>,
+    // math island (gameplay §5.3; game-designer C3)
+    quarry: { 'coal-ore': 3, 'iron-ore': 1 },
+    canyon: { 'coal-ore': 2, 'iron-ore': 2, 'gold-ore': 0.5 },
+    valley: { 'coal-ore': 1, 'iron-ore': 2, 'gold-ore': 1 },
+    towers: { 'iron-ore': 2, 'gold-ore': 2, 'diamond-ore': 0.5 },
+    wells: { 'iron-ore': 1, 'gold-ore': 2, 'diamond-ore': 1 },
+  } as const satisfies Record<AnyBiomeId, Partial<Record<OreBlock, number>>>,
   /** Loot per correct answer. Diamond ore: a diamond at `diamondChance`, else gold. */
   lootPerCorrect: { 'coal-ore': ['coal', 2], 'iron-ore': ['iron', 1], 'gold-ore': ['gold', 1], 'diamond-ore': ['diamond', 1] } as const,
   diamondChance: 0.5,
@@ -162,6 +172,22 @@ export function oreKindFor(state: SaveState, rng: Rng): OreBlock {
   return (table[table.length - 1] as [OreBlock, number])[0];
 }
 
+/** Ore spots spawned today on the islands the child is NOT on (parked). */
+function parkedSpawnsToday(state: SaveState, day: string): number {
+  let n = 0;
+  for (const isl of Object.values(state.parked ?? {})) {
+    if (isl && isl.explore.oreDay === day) n += isl.explore.oreSpawnsToday;
+  }
+  return n;
+}
+
+/** Ore spots spawned on the local day of `now`, on both islands together (≤ ORE.maxSpawnsPerDayTotal). */
+export function oreSpawnsTodayTotal(state: SaveState, now: number): number {
+  const day = todayKey(now);
+  const ex = exploreOf(state);
+  return (ex.oreDay === day ? ex.oreSpawnsToday : 0) + parkedSpawnsToday(state, day);
+}
+
 /** A completed ⛏ round (all 5 answered). Ore rounds and quit rounds are not counted, so ores never chain. */
 export function countMiningRound(state: SaveState): void {
   exploreOf(state).miningRoundsDone += 1;
@@ -171,7 +197,8 @@ export function countMiningRound(state: SaveState): void {
  * Maybe place a new ore spot. `candidates` are exposed natural surface blocks (air above); the ore goes on top,
  * at y + 1. 'round' = right after a completed ⛏ round (call countMiningRound first): guaranteed after the first
  * ever round, else chance 0.6. 'daily' = world mount: guaranteed while no ore has appeared today, but only once
- * the child has finished a ⛏ round (a new player meets ⛏ first). Capped by oreCap and 4 per local day.
+ * the child has finished a ⛏ round (a new player meets ⛏ first). Capped by oreCap, 4 per island per local day
+ * and 5 per local day on both islands together (ADR-0050). Every counter is the current island's, except the total.
  * `avatar` (position) defaults to the saved avatar cell. Mutates the state only when an ore spawns.
  */
 export function maybeSpawnOre(
@@ -183,6 +210,7 @@ export function maybeSpawnOre(
   const spawnsToday = ex.oreDay === day ? ex.oreSpawnsToday : 0;
   if (ex.miningRoundsDone < 1) return null;
   if (ex.ores.length >= oreCap(state) || spawnsToday >= ORE.maxSpawnsPerDay) return null;
+  if (spawnsToday + parkedSpawnsToday(state, day) >= ORE.maxSpawnsPerDayTotal) return null;
   if (trigger === 'daily') {
     if (spawnsToday >= ORE.dailyGuaranteed) return null;
   } else {

@@ -1,0 +1,47 @@
+/* The digit keypad (screens-dev U0). Logical properties only. Tap targets are at least 48 px. */
+
+.mkey {
+  --mkey-h: clamp(52px, 8.4vh, 62px); --mkey-gap: 4px;
+  display: flex; flex-direction: column; gap: var(--mkey-gap); padding: 5px 6px 6px;
+  background: rgba(12, 9, 6, 0.8); border: 3px solid var(--edge); border-inline-width: 0; border-radius: 0;
+  align-self: stretch; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+@supports (height: 1dvh) {
+  .mkey { --mkey-h: clamp(52px, 8.4dvh, 62px); }
+}
+/* the exercise overlay pads its sides by 10 px: let the keypad bleed to the screen edge like the letter keyboard */
+.ex-controls .mkey { margin-inline: -10px; }
+@media (min-width: 520px) {
+  .mkey, .ex-controls .mkey { inline-size: 480px; margin-inline: auto; border-radius: 8px; border-inline-width: 3px; }
+}
+.mkey[hidden] { display: none; }
+.mkey-row { display: flex; gap: var(--mkey-gap); }
+
+.mkey-key {
+  position: relative; flex: 1 1 0; min-inline-size: 48px; min-block-size: var(--mkey-h); padding: 0; display: grid; place-items: center;
+  background-color: var(--stone); background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.14)), var(--stone-tex, none); background-size: auto, 32px 32px;
+  border: 2px solid var(--edge); border-radius: 4px;
+  box-shadow: inset 2px 2px 0 var(--stone-hi), inset -2px -2px 0 var(--stone-lo), 0 3px 0 var(--edge);
+  color: #fff; font-family: var(--font-clear); font-weight: 800; font-size: 30px; line-height: 1; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+}
+.mkey-glyph { display: block; direction: ltr; }
+.mkey-key:active:not(:disabled) {
+  transform: translateY(2px); background-color: #a9abb2;
+  box-shadow: inset 2px 2px 0 var(--stone-lo), inset -2px -2px 0 var(--stone-hi), 0 1px 0 var(--edge);
+}
+/* the pressed digit pops above the finger */
+.mkey-key[data-digit]:active:not(:disabled)::after {
+  content: attr(data-digit); position: absolute; inset-block-end: calc(100% + 2px); inset-inline: -4px; block-size: calc(var(--mkey-h) * 1.2);
+  display: grid; place-items: center; background: var(--gold); color: #2b1d00; border: 3px solid var(--edge); border-radius: 6px;
+  font-size: 38px; text-shadow: none; z-index: 5; pointer-events: none;
+}
+.mkey-back {
+  background-color: var(--red); background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.1));
+  box-shadow: inset 2px 2px 0 var(--red-hi), inset -2px -2px 0 var(--red-lo), 0 3px 0 var(--edge);
+}
+.mkey-ok {
+  background-color: var(--green); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.08));
+  box-shadow: inset 2px 2px 0 var(--green-hi), inset -2px -2px 0 var(--green-lo), 0 3px 0 var(--edge);
+}
+.mkey-key:disabled, .mkey-key.is-disabled { filter: grayscale(0.8) brightness(0.65); }
+.mkey-off { opacity: 0.6; pointer-events: none; }

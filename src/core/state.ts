@@ -10,8 +10,11 @@ export const STARTER_INVENTORY: SaveState['inventory'] = { dirt: 8, grass: 6, wo
 
 export function createInitialState(now: number, world: WorldSave): SaveState {
   const initial: Omit<SaveState, 'events' | 'explore'> & { events: EventsState; explore: ExploreState } = {
-    version: 1,
+    version: 2,
     createdAt: now,
+    // the child starts on the word island; the math island is created on the first visit (core/islands.ts)
+    currentIsland: 'word',
+    parked: {},
     profile: { name: '', skin: 'classic', onboarded: false },
     hearts: MAX_HEARTS,
     xp: 0,
@@ -19,11 +22,11 @@ export function createInitialState(now: number, world: WorldSave): SaveState {
     world,
     progress: {},
     biomes: { unlocked: ['meadow'], current: 'meadow', bossesBeaten: [] },
-    night: { active: false, mobs: [], lastNightDay: null, pendingMisses: [] },
+    night: { active: false, mobs: [], lastNightDay: null, pendingMisses: [], fast: [] },
     achievements: {},
     skins: ['classic'],
     stats: { daily: [], streakDays: 0, lastPlayDay: null, blocksPlaced: 0, totalExercises: 0, totalCorrect: 0 },
-    settings: { sfxVolume: 0.8, musicVolume: 0.5, voiceInput: true, speechRate: 0.9 },
+    settings: { sfxVolume: 0.8, musicVolume: 0.5, voiceInput: true, speechRate: 0.9, timers: true },
     parentLists: [],
     // special events (core/events.ts, ADR-0042)
     events: { lastDailyDay: null, pending: [], done: {} },
@@ -32,6 +35,10 @@ export function createInitialState(now: number, world: WorldSave): SaveState {
       drops: [], ores: [], nextId: 1, oreDay: null, oreSpawnsToday: 0, miningRoundsDone: 0,
       tutorial: { walk: false, ring: false, skipped: false },
     },
+    orderDay: null,
+    // heart regen points (fact +1, other correct +2; a heart per 10) and per-key fuse adaptation
+    heartPoints: 0,
+    timers: {},
   };
   // a variable (not a fresh literal) so this compiles before and after SaveState.explore lands in types.ts
   const out: SaveState = initial;

@@ -2,7 +2,7 @@
 
 One short record per decision. Each has Status, Date, Decided by, Context, Options considered, Decision and Consequences. "USER" means the user decided it; "CALL" means a builder or designer decided it and the user can override it; "lead" means the lead decided it.
 
-ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
+ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. ADR-0044 to ADR-0052 record the math island (אי המספרים), approved by the user on 2026-12-21 (`design/specs/2026-12-21-math-island-design.md`, `design/plans/2026-12-21-math-island-plan.md`). New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
 
 | # | Title | Decided by | Status |
 |---|---|---|---|
@@ -49,3 +49,12 @@ ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisio
 | [ADR-0041](ADR-0041-hear-label-and-clue-sign.md) | Hear button says "שמעו" until the word has played; the clue becomes a large sign card; hints are short and never leak the answer's family | USER (request) + CALL (design) | Accepted |
 | [ADR-0042](ADR-0042-special-events-word-games.md) | Special events: treasure-map crossword, secret-word lock, word-wheel trader; daily and boss scheduling, no heart risk, rewards, contract changes | USER (request) + CALL (design) | Accepted |
 | [ADR-0043](ADR-0043-tap-only-controls-walking-purpose.md) | Tap-only controls, reach ring, walking with a purpose: drops, glowing ore spots ('סלע נוצץ'), night approach; contract changes | USER (request) + CALL (design) | Accepted |
+| [ADR-0044](ADR-0044-two-islands-word-and-math.md) | Two islands (אי המילים, אי המספרים): what is shared, what is per island, switching and the first visit | USER (structure) + CALL (details) | Accepted |
+| [ADR-0045](ADR-0045-save-v2-active-island-at-top-level.md) | Save v2: the active island stays at the top level, the other is parked; additive v1 migration with a `backup-v1` copy | CALL (lead, save developer) | Accepted |
+| [ADR-0046](ADR-0046-math-item-model.md) | The math item model: level items and per-fact items, generated exercises, ladders, standard Hebrew terms | CALL (lead, game designer, math expert) | Accepted |
+| [ADR-0047](ADR-0047-fuse-adaptive-timers.md) | The fuse: adaptive timers on bosses (both islands) and fast night creatures; a timeout is a regular mistake; parent switch | USER (idea, scope) + CALL (numbers, switch) | Accepted |
+| [ADR-0048](ADR-0048-game-clock-and-fake-clock.md) | An injectable GameClock and a manual fake clock for tests | CALL (lead) | Accepted |
+| [ADR-0049](ADR-0049-math-ui-contract-overlay-host.md) | The math UI contract: one overlay host (`runMath`), five plug-in games, the digit keypad, left-to-right math rows | CALL (lead) | Accepted |
+| [ADR-0050](ADR-0050-economy-across-two-islands.md) | Economy across two islands: recipes, drops, XP, heart points, ore caps, the builder's daily order | CALL (lead, game designer) | Accepted |
+| [ADR-0051](ADR-0051-math-biomes-fork-boss-names.md) | Math biomes: the fork after the third boss, boss readiness and fight, final Hebrew names | CALL (game designer, Hebrew expert); the user can override | Accepted |
+| [ADR-0052](ADR-0052-parents-math-screens-no-math-lists.md) | Parents' math screens, no math lists in phase 1, the timer switch default on | CALL (lead) | Accepted |

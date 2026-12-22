@@ -113,6 +113,9 @@ const ALL_SFX: SfxName[] = [
   'tap', 'correct', 'wrong', 'break', 'place', 'pickup', 'craft', 'heart-lose', 'heart-gain',
   'level-up', 'mob-defeat', 'night', 'day', 'boss', 'victory', 'unlock', 'robot', 'key',
   'chest-open', 'tile-flip',
+  // math island
+  'crack-step', 'carry-tok', 'cart-whistle', 'cart-brake', 'tower-clunk', 'well-glug', 'fountain',
+  'fuse-hiss', 'fuse-pop', 'portal', 'high-five',
 ];
 
 beforeEach(() => {

@@ -26,7 +26,7 @@ export const EVENTS = {
   minPool: 12,
   /** Daily kind by local day number. */
   rotation: ['secret-word', 'letter-chest', 'crossword'] as const satisfies readonly EventKind[],
-  /** Today's exercises needed before the daily event shows up (one full mining round). */
+  /** Today's exercises needed before the daily event shows up (one full mining round, on either island: stats.daily is shared). */
   roundGate: ROUND_SIZE,
   maxPending: 2,
   minLetters: 3,
@@ -69,9 +69,13 @@ export function dayNumber(now: number): number {
   return Math.round(Date.UTC(y, m - 1, d) / DAY_MS);
 }
 
-/** Events are hidden while the night is on or the child must rest; offers keep waiting. */
+/**
+ * Events are hidden while the night is on or the child must rest; offers keep waiting.
+ * They belong to the word island (phase 1): on the math island they are never visible or offered, and wait
+ * on the parked word island. The round gate (today's exercises) is shared, so a math round opens the word gift.
+ */
 export function eventsVisible(state: SaveState): boolean {
-  return !state.night.active && state.hearts > 0;
+  return state.currentIsland !== 'math' && !state.night.active && state.hearts > 0;
 }
 
 // ───────────── word pool ─────────────

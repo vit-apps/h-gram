@@ -17,13 +17,21 @@ const BLOCKS: BlockId[] = [
   'iron-block', 'gold-block', 'diamond-block', 'emerald-block', 'lava-rock', 'glow-stone',
   'wool-red', 'wool-blue', 'wool-yellow', 'wool-white', 'flower', 'torch', 'door', 'bed',
   'chest', 'lantern', 'fence', 'bookshelf', 'crafting-table',
+  // math island
+  'number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass',
 ];
 const MATERIALS: MaterialId[] = ['stick', 'coal', 'iron', 'gold', 'diamond', 'emerald', 'string', 'apple', 'golden-apple'];
 const CRAFTS: CraftId[] = [...BLOCKS, 'sword', 'pickaxe', 'shield'];
 const INVENTORY: InventoryId[] = [...BLOCKS, ...MATERIALS];
 const MOBS: MobKind[] = ['slime', 'skeleton', 'spider', 'zombie', 'ghost', 'golem'];
-const BOSSES: BossKind[] = ['sand-worm', 'treant', 'yeti', 'stone-giant', 'cave-dragon', 'fire-king'];
-const SKINS: SkinId[] = ['classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut'];
+const BOSSES: BossKind[] = [
+  'sand-worm', 'treant', 'yeti', 'stone-giant', 'cave-dragon', 'fire-king',
+  'digit-golem', 'borrow-crow', 'thunder-engine', 'tower-warden', 'well-spirit',
+];
+const SKINS: SkinId[] = [
+  'classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut',
+  'digit-miner', 'canyon-ranger', 'rail-rider', 'tower-builder', 'well-keeper',
+];
 const BIOMES: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
 
 function checkPattern(p: Pattern, dims: Array<[number, number]>, label: string): void {
@@ -101,7 +109,7 @@ describe('models', () => {
     expect(top(ART.bosses[k])).toBeGreaterThan(tallestMob);
   });
   it('villager', () => checkModel(ART.villager, 'villager'));
-  it('has exactly the six mobs and six bosses', () => {
+  it('has exactly the six mobs and the eleven bosses (six word, five math)', () => {
     expect(Object.keys(ART.mobs).sort()).toEqual([...MOBS].sort());
     expect(Object.keys(ART.bosses).sort()).toEqual([...BOSSES].sort());
   });
@@ -118,11 +126,11 @@ describe('avatar', () => {
     // feet on the ground, head on top: 32 units tall
     expect(get('head').pos[1] + 4).toBe(32);
   });
-  it('9 skins are visibly different from each other', () => {
+  it('all 14 skins (nine word, five math) are visibly different from each other', () => {
     const sigs = SKINS.map((s) => JSON.stringify(ART.avatar(s)));
-    expect(new Set(sigs).size).toBe(9);
+    expect(new Set(sigs).size).toBe(SKINS.length);
     const previews = SKINS.map((s) => skinPreviewSvg(s));
-    expect(new Set(previews).size).toBe(9);
+    expect(new Set(previews).size).toBe(SKINS.length);
   });
   it('is cached per skin', () => {
     expect(ART.avatar('ninja')).toBe(ART.avatar('ninja'));

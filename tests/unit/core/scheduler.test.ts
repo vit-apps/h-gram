@@ -116,7 +116,7 @@ describe('scheduler', () => {
   it('tonight\'s mobs are not used in mining rounds', () => {
     const s = state();
     const c = bank().slice(0, 6);
-    s.night = { active: true, mobs: ['w-m0', 'w-m1'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: ['w-m0', 'w-m1'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     const r = buildRound(s, c, createRng(1), NOW);
     expect(r).not.toContain('w-m0');
     expect(r).not.toContain('w-m1');
@@ -217,7 +217,7 @@ describe('scheduler', () => {
 
   it('defeatMob ends the night with the last mob', () => {
     const s = state();
-    s.night = { active: true, mobs: ['a', 'b'], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: ['a', 'b'], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     expect(defeatMob(s, 'a')).toBe(false);
     expect(s.night.active).toBe(true);
     expect(defeatMob(s, 'b')).toBe(true);
@@ -231,7 +231,7 @@ const parentWord = (id: string) => word(id, 'גן', { source: 'parent', listId: 
 describe('pruneNight (R1)', () => {
   it('removes mobs and pending misses that are not in content, returns them', () => {
     const s = state();
-    s.night = { active: true, mobs: ['w-m0', 'p-1', 'w-m1'], lastNightDay: todayKey(NOW), pendingMisses: ['p-2', 'w-m2'] };
+    s.night = { active: true, mobs: ['w-m0', 'p-1', 'w-m1'], lastNightDay: todayKey(NOW), pendingMisses: ['p-2', 'w-m2'], fast: [] };
     const removed = pruneNight(s, bank());
     expect(removed).toEqual(['p-1', 'p-2']);
     expect(s.night.mobs).toEqual(['w-m0', 'w-m1']);
@@ -242,9 +242,9 @@ describe('pruneNight (R1)', () => {
 
   it('is a no-op when everything is known', () => {
     const s = state();
-    s.night = { active: true, mobs: ['w-m0'], lastNightDay: todayKey(NOW), pendingMisses: ['w-m1'] };
+    s.night = { active: true, mobs: ['w-m0'], lastNightDay: todayKey(NOW), pendingMisses: ['w-m1'], fast: [] };
     expect(pruneNight(s, bank())).toEqual([]);
-    expect(s.night).toEqual({ active: true, mobs: ['w-m0'], lastNightDay: todayKey(NOW), pendingMisses: ['w-m1'] });
+    expect(s.night).toEqual({ active: true, mobs: ['w-m0'], lastNightDay: todayKey(NOW), pendingMisses: ['w-m1'], fast: [] });
   });
 
   it('list deactivated mid-night → night ends cleanly', () => {
@@ -257,7 +257,7 @@ describe('pruneNight (R1)', () => {
     // parent switches list L1 off: its items leave the content pool
     const removed = pruneNight(s, bank());
     expect(removed).toEqual(['p-1', 'p-2']);
-    expect(s.night).toEqual({ active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [] });
+    expect(s.night).toEqual({ active: false, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] });
     // the night really happened and ended
     expect(checkAchievements(s, NOW)).toContain('first-night');
     // and no new night today from leftovers
@@ -266,7 +266,7 @@ describe('pruneNight (R1)', () => {
 
   it('ends an active night that has no mobs left even if nothing was removed', () => {
     const s = state();
-    s.night = { active: true, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [] };
+    s.night = { active: true, mobs: [], lastNightDay: todayKey(NOW), pendingMisses: [], fast: [] };
     expect(pruneNight(s, bank())).toEqual([]);
     expect(s.night.active).toBe(false);
   });
@@ -275,12 +275,12 @@ describe('pruneNight (R1)', () => {
     const s = state();
     s.night.pendingMisses = ['gone', 'w-m3'];
     expect(pruneNight(s, bank())).toEqual(['gone']);
-    expect(s.night).toEqual({ active: false, mobs: [], lastNightDay: null, pendingMisses: ['w-m3'] });
+    expect(s.night).toEqual({ active: false, mobs: [], lastNightDay: null, pendingMisses: ['w-m3'], fast: [] });
   });
 
   it('a removed id that is both a mob and a miss is reported once', () => {
     const s = state();
-    s.night = { active: true, mobs: ['x', 'w-m0'], lastNightDay: todayKey(NOW), pendingMisses: ['x'] };
+    s.night = { active: true, mobs: ['x', 'w-m0'], lastNightDay: todayKey(NOW), pendingMisses: ['x'], fast: [] };
     expect(pruneNight(s, bank())).toEqual(['x']);
   });
 });
@@ -307,7 +307,7 @@ describe('no phantom nights (R8)', () => {
     s.night.pendingMisses = ['gone-1', 'gone-2', 'gone-3'];
     seen(s, 'p-old', { due: NOW - DAY });
     startNight(s, bank(), NOW);
-    expect(s.night).toEqual({ active: false, mobs: [], lastNightDay: null, pendingMisses: [] });
+    expect(s.night).toEqual({ active: false, mobs: [], lastNightDay: null, pendingMisses: [], fast: [] });
     expect(checkAchievements(s, NOW)).not.toContain('first-night');
 
     const later = state();
@@ -320,7 +320,7 @@ describe('no phantom nights (R8)', () => {
 
   it('startNight prunes stale mobs left over from an older night', () => {
     const s = state();
-    s.night = { active: false, mobs: ['gone'], lastNightDay: '2026-12-01', pendingMisses: ['w-m0'] };
+    s.night = { active: false, mobs: ['gone'], lastNightDay: '2026-12-01', pendingMisses: ['w-m0'], fast: [] };
     startNight(s, bank(), NOW);
     expect(s.night.mobs).toEqual(['w-m0']);
     expect(s.night.active).toBe(true);

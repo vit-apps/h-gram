@@ -1,0 +1,272 @@
+/*
+ * מי גדול יותר? (compare math game, screens-dev U4). Everything is scoped under .cmp-game.
+ * Logical properties only (the stage is dir="ltr", the UI around it RTL).
+ * Digits use the clear font at 40px or more; every tap target is 48px or more.
+ * Motion is CSS-only so the global reduced-motion rule (and the block at the end) can silence it.
+ * The final state of every animation is the element's natural state, so nothing depends on motion.
+ */
+
+.cmp-game {
+  --cmp-bar-h: clamp(88px, 17vh, 132px);
+  --cmp-left: #4fa3ff;
+  --cmp-left-hi: #b4dcff;
+  --cmp-right: #ffb02e;
+  --cmp-right-hi: #ffe2a0;
+  --cmp-empty: #1d2430;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 8px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+}
+/* the numerals row takes room: symbols and picture+symbols share one bar height, so the flip-in does not jump */
+.cmp-game[data-view="picture"] { --cmp-bar-h: clamp(120px, 24vh, 180px); }
+
+.cmp-hint {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+/* ───────── the row: left tile, the equal button, right tile ───────── */
+
+.cmp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  direction: ltr;
+}
+
+/* a fraction tile: crown, bar, numerals */
+.cmp-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-block-size: 96px;
+  min-inline-size: 64px;
+  padding: 26px 6px 8px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  image-rendering: pixelated;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: 50% 100%;
+}
+.cmp-side:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+.cmp-side:disabled { cursor: default; }
+
+/* ───────── the block bar: d parts, n filled from the bottom ───────── */
+
+.cmp-bar-wrap {
+  position: relative;
+  inline-size: 56px;
+  block-size: var(--cmp-bar-h);
+  flex: none;
+}
+.cmp-bar {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  padding: 3px;
+  background: #0b0e14;
+  border: 3px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+.cmp-part {
+  flex: 1 1 0;
+  min-block-size: 0;
+  background: var(--cmp-empty);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+}
+.cmp-part.on {
+  background: var(--cmp-fill, var(--cmp-left));
+  box-shadow: inset 2px 2px 0 var(--cmp-fill-hi, var(--cmp-left-hi)), inset -2px -2px 0 rgba(0, 0, 0, 0.3);
+  /* the parts fill one by one: --k is the part's index, --of the part count, the whole build takes about 0.4s */
+  animation: cmp-part-in 0.18s calc(var(--k, 0) * (0.4s / var(--of, 8))) both ease-out;
+}
+.cmp-side[data-side="right"] { --cmp-fill: var(--cmp-right); --cmp-fill-hi: var(--cmp-right-hi); }
+@keyframes cmp-part-in { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+
+/* symbols only: a stone cover until the answer, then it flips away and the picture builds as proof */
+.cmp-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-pixel);
+  font-size: 28px;
+  color: var(--stone-hi);
+  background-color: #3b3d42;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.18)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  border: 3px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: inset 2px 2px 0 var(--stone), inset -2px -2px 0 var(--stone-lo);
+  backface-visibility: hidden;
+}
+.cmp-bar-wrap[data-covered="false"] .cmp-cover { display: none; }
+.cmp-bar-wrap[data-covered="true"] .cmp-bar { visibility: hidden; }
+.cmp-bar-wrap.is-flipping .cmp-bar { animation: cmp-flip 0.35s ease-out both; }
+@keyframes cmp-flip { from { transform: rotateY(90deg); } to { transform: rotateY(0); } }
+
+/* ───────── numerals ───────── */
+
+.cmp-frac {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  direction: ltr;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  line-height: 1;
+}
+.cmp-n, .cmp-d {
+  min-inline-size: 28px;
+  font-size: 44px;
+  line-height: 1.02;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6);
+}
+.cmp-line {
+  inline-size: 52px;
+  block-size: 5px;
+  margin-block: 2px;
+  background: #fff;
+  border: 1px solid var(--edge);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* ───────── the crown (pixel art) ───────── */
+
+.cmp-crown {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 50%;
+  inline-size: 40px;
+  block-size: 24px;
+  margin-inline-start: -20px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 0 var(--edge));
+}
+.cmp-crown[hidden] { display: none; }
+.cmp-crown svg { display: block; inline-size: 100%; block-size: 100%; }
+.cmp-side.is-bigger .cmp-crown { animation: cmp-crown-in 0.55s ease-out both; }
+@keyframes cmp-crown-in { 0% { transform: translateY(-14px) scale(0.2); opacity: 0; } 60% { transform: translateY(2px) scale(1.25); opacity: 1; } 100% { transform: none; opacity: 1; } }
+
+/* ───────── the middle: "שווה", then the sign ───────── */
+
+.cmp-equal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 64px;
+  min-inline-size: 72px;
+  padding: 4px 6px;
+  font-family: var(--font-clear);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  align-self: center;
+}
+.cmp-equal:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+.cmp-equal:disabled { cursor: default; }
+.cmp-sign {
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--gold-hi);
+  text-shadow: 0 3px 0 var(--edge);
+  direction: ltr;
+  animation: cmp-sign-pop 0.45s ease-out both;
+}
+@keyframes cmp-sign-pop { 0% { transform: scale(0.5); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+
+/* ───────── the answer: right, wrong, bigger, smaller, equal ───────── */
+
+/* a right answer: green bevel; the bigger one grows and bounces, the smaller one squishes */
+.cmp-side.is-correct, .cmp-equal.is-correct {
+  background-color: var(--green);
+  box-shadow: inset 3px 3px 0 var(--green-hi), inset -3px -3px 0 var(--green-lo), 0 5px 0 var(--edge);
+}
+.cmp-side.is-bigger { animation: cmp-bigger 0.6s ease-out both; }
+@keyframes cmp-bigger { 0% { transform: scale(1); } 35% { transform: scale(1.1, 1.14); } 65% { transform: scale(0.97, 0.95); } 100% { transform: scale(1); } }
+.cmp-side.is-smaller { animation: cmp-smaller 0.5s ease-out both; }
+@keyframes cmp-smaller { 0% { transform: scale(1); } 40% { transform: scale(1.06, 0.88); } 100% { transform: scale(1, 0.96); } }
+
+/* equal: both bars bump together (a high-five) */
+.cmp-side.is-equal[data-side="left"] { animation: cmp-bump-l 0.6s ease-out both; }
+.cmp-side.is-equal[data-side="right"] { animation: cmp-bump-r 0.6s ease-out both; }
+@keyframes cmp-bump-l { 0% { transform: translateX(0); } 45% { transform: translateX(14px) scale(1.06); } 100% { transform: translateX(0); } }
+@keyframes cmp-bump-r { 0% { transform: translateX(0); } 45% { transform: translateX(-14px) scale(1.06); } 100% { transform: translateX(0); } }
+
+/* wrong: a soft red shake, never harsh; the truth stays visible */
+.cmp-side.is-wrong, .cmp-equal.is-wrong {
+  background-color: var(--red);
+  box-shadow: inset 3px 3px 0 var(--red-hi), inset -3px -3px 0 var(--red-lo), 0 5px 0 var(--edge);
+  animation: shake 0.5s ease-out;
+}
+/* a wrong tap on a side whose bar is the bigger one never happens, but the truth tile gets the gold bevel */
+.cmp-side.is-bigger:not(.is-correct) {
+  box-shadow: inset 3px 3px 0 var(--gold-hi), inset -3px -3px 0 var(--gold-lo), 0 5px 0 var(--edge);
+}
+
+.cmp-note {
+  min-block-size: 24px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--gold-hi);
+  text-shadow: 0 2px 0 var(--edge);
+}
+.cmp-note:empty { visibility: hidden; }
+.cmp-note:not(:empty) { animation: cmp-note-in 0.3s ease-out both; }
+@keyframes cmp-note-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* small screens: 360×640 with the header and fuse above must fit without scrolling */
+@media (max-height: 700px) {
+  .cmp-game { gap: 6px; --cmp-bar-h: clamp(80px, 15vh, 104px); }
+  .cmp-game[data-view="picture"] { --cmp-bar-h: clamp(104px, 20vh, 140px); }
+  .cmp-n, .cmp-d { font-size: 40px; }
+  .cmp-hint { font-size: 14px; }
+}
+@media (max-height: 600px) {
+  .cmp-game { gap: 4px; --cmp-bar-h: 76px; }
+  .cmp-game[data-view="picture"] { --cmp-bar-h: 96px; }
+  .cmp-hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-game *, .cmp-game *::before, .cmp-game *::after { animation: none !important; transition: none !important; }
+}

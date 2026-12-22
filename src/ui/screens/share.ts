@@ -1,5 +1,5 @@
 /** Share clip: record a short orbit of the island, then hand it to the phone's share sheet. */
-import { recordClip, shareOrSave } from '../../platform/share';
+import { audioStalled, recordClip, shareOrSave } from '../../platform/share';
 import { G } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
 import { screenHeader } from '../components/panel';
@@ -27,16 +27,20 @@ export const shareScreen = defineScreen({
     };
 
     async function record(): Promise<void> {
+      // probe the game audio during the countdown: a stalled stream would cut the MP4 to ~1 s
+      const stalled = audioStalled(ctx.audio.stream(), 1500);
       for (const n of [3, 2, 1]) {
         stage.replaceChildren(h('div', { class: 'countdown', testid: 'share-countdown' }, h('span', { class: 'count-num pixel' }, n)));
         ctx.audio.sfx('tap');
         await sleep(800);
         if (!env.alive()) return;
       }
+      const audio = (await stalled) ? null : ctx.audio.stream();
+      if (!env.alive()) return;
       stage.replaceChildren(h('div', { class: 'rec-badge', testid: 'share-recording' }, h('i', { class: 'rec-dot' }), G.share.recording));
       el.classList.add('is-recording');
       try {
-        const clip = recordClip(ctx.world.canvas(), ctx.audio.stream(), CLIP_MS);
+        const clip = recordClip(ctx.world.canvas(), audio, CLIP_MS);
         await ctx.world.orbitClip(CLIP_MS);
         stage.replaceChildren(h('div', { class: 'rec-badge' }, G.share.processing));
         const blob = await clip;

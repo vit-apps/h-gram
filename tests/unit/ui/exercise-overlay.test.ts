@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppCtx } from '../../../src/app/contracts';
-import { answerCurrent, currentExercise } from '../../../src/app/exercise-bridge';
+import type { AppCtx, GameClock } from '../../../src/app/contracts';
+import { answerCurrent, currentExercise, currentFuse } from '../../../src/app/exercise-bridge';
 import { createStore } from '../../../src/app/store';
 import { generateExercise } from '../../../src/core/exercises/generate';
 import { createRng } from '../../../src/core/rng';
@@ -19,6 +19,26 @@ const SENTENCE: ContentItem = {
 };
 const ITEMS = [WORD, SENTENCE];
 
+function manualClock(): GameClock & { advance(ms: number, step?: number): void; listeners: number } {
+  let t = 50000;
+  const subs = new Set<(n: number) => void>();
+  return {
+    fake: true,
+    now: () => t,
+    onTick(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
+    advance(ms, step = 16) {
+      let left = ms;
+      while (left > 0) {
+        const d = Math.min(step, left);
+        t += d;
+        left -= d;
+        for (const cb of [...subs]) cb(t);
+      }
+    },
+    get listeners() { return subs.size; },
+  };
+}
+
 function makeCtx(): AppCtx {
   const state = createInitialState(0, { size: [1, 1, 1], blocks: '', avatar: { x: 0, z: 0 } });
   const sfx: string[] = [];
@@ -31,6 +51,7 @@ function makeCtx(): AppCtx {
     stt: { available: () => false, listenOnce: async () => '' },
     audio: { unlock: () => undefined, sfx: (n: string) => { sfx.push(n); }, music: () => undefined, setVolumes: () => undefined, stream: () => null },
     now: () => Date.now(),
+    clock: manualClock(),
     toast: () => undefined,
     __sfx: sfx,
   };
@@ -231,5 +252,345 @@ describe('clue sign (ADR-0041)', () => {
     delete bare.hint;
     void runExerciseOverlay(root, ctx, bare as unknown as ExerciseSpec, { context: 'mining', heartsAtStake: true });
     expect(root.querySelector('[data-testid="exercise-hint"]')).toBeNull();
+  });
+});
+
+
+// ───────────── the fuse on word exercises (ADR-0047) ─────────────
+
+type ClockCtx = AppCtx & { __sfx: string[]; clock: ReturnType<typeof manualClock> };
+const clockOf = (ctx: AppCtx) => (ctx as ClockCtx).clock;
+const sfxOf = (ctx: AppCtx) => (ctx as ClockCtx).__sfx;
+const fuseEl = () => root.querySelector<HTMLElement>('[data-testid="exercise-fuse"]');
+
+describe('exercise overlay without a timer (unchanged)', () => {
+  it('has exactly the classes it always had and no fuse anywhere', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'mining', heartsAtStake: true });
+    const o = root.querySelector('[data-testid="exercise"]')!;
+    expect(o.className).toBe('ex-overlay ex-missing-letter');
+    expect(fuseEl()).toBeNull();
+    expect(root.querySelector('.ex-fuse')).toBeNull();
+    expect(currentFuse()).toBeNull();
+    expect(Array.from(o.children).map((c) => c.getAttribute('data-testid') ?? c.className)).toEqual(
+      ['ex-top', 'exercise-prompt', 'exercise-hear', 'exercise-hint', 'exercise-stage', 'ex-controls', 'ex-submit'],
+    );
+  });
+
+  it('timer: null is the same as no timer', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'boss', heartsAtStake: true, timer: null });
+    expect(fuseEl()).toBeNull();
+    clockOf(ctx).advance(10 * 60 * 1000, 1000);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).toBeNull();
+  });
+
+  it('measures time from the game clock', async () => {
+    const ctx = makeCtx();
+    const p = runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'mining', heartsAtStake: true });
+    clockOf(ctx).advance(4200);
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(1200);
+    const o = await p;
+    expect(o.timeMs).toBe(4200);
+    expect(o.timedOut).toBeUndefined();
+  });
+});
+
+describe('exercise overlay with a timer', () => {
+  const timed = (key: 'missing-letter' | 'hear-type' = 'missing-letter', limitMs = 40000) =>
+    ({ context: 'boss' as const, heartsAtStake: true, timer: { key, limitMs } });
+
+  it('shows the fuse (no numbers) and marks the overlay as timed', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed());
+    expect(fuseEl()).not.toBeNull();
+    expect(root.querySelector('[data-testid="exercise"]')!.classList.contains('is-timed')).toBe(true);
+    clockOf(ctx).advance(9000);
+    expect(/[0-9]/.test(fuseEl()!.textContent ?? '')).toBe(false);
+  });
+
+  it('keeps the clue sign directly above the stage even with a fuse', () => {
+    const ctx = makeCtx();
+    const spec = { ...specFor(ctx, 'missing-letter', WORD), hint: 'מקום שבו מסתכלים על כוכבים' } as ExerciseSpec;
+    void runExerciseOverlay(root, ctx, spec, timed());
+    const ids = Array.from(root.querySelector('[data-testid="exercise"]')!.children).map((c) => c.getAttribute('data-testid'));
+    expect(ids.indexOf('exercise-stage') - ids.indexOf('exercise-hint')).toBe(1);
+  });
+
+  it('exposes the fuse to the test bridge', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed('missing-letter', 40000));
+    expect(currentFuse()).toEqual({ key: 'missing-letter', limitMs: 40000, elapsedMs: 0, paused: false, expired: false });
+    clockOf(ctx).advance(1500);
+    expect(currentFuse()?.elapsedMs).toBe(1500);
+  });
+
+  it('a timeout is a regular miss: one heart, the answer shown, timedOut, time = limit', async () => {
+    const ctx = makeCtx();
+    const spec = specFor(ctx, 'missing-letter', WORD);
+    const p = runExerciseOverlay(root, ctx, spec, timed());
+    clockOf(ctx).advance(39999, 1);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).toBeNull();
+    clockOf(ctx).advance(1, 1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sfxOf(ctx)).toContain('fuse-pop');
+    expect(ctx.store.get().hearts).toBe(4);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="timeout-note"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="exercise-expected"]')?.getAttribute('data-expected')).toBe('שולחן');
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-continue"]')!.click();
+    await vi.advanceTimersByTimeAsync(300);
+    const o = await p;
+    expect(o).toMatchObject({ correct: false, timedOut: true, timeMs: 40000, spec });
+    expect(ctx.store.get().hearts).toBe(4);
+    expect(currentExercise()).toBeNull();
+  });
+
+  it('a timeout with a half-typed answer is still a timeout (the keyboard locks, the answer is shown)', async () => {
+    const ctx = makeCtx();
+    const spec = specFor(ctx, 'hear-type', WORD);
+    const p = runExerciseOverlay(root, ctx, spec, { ...timed('hear-type', 45000) });
+    await vi.advanceTimersByTimeAsync(600); // autoplay played (instant fake voice): the fuse is lit
+    for (const ch of 'שולח') root.querySelector<HTMLButtonElement>(`[data-testid="key-${ch}"]`)!.click();
+    clockOf(ctx).advance(45000);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).not.toBeNull(); // the keyboard gives way to the answer
+    expect(root.querySelector('[data-testid="exercise-expected"]')?.getAttribute('data-expected')).toBe('שולחן');
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-continue"]')!.click();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await p).toMatchObject({ correct: false, timedOut: true });
+  });
+
+  it('a timeout works for a tile exercise too (submit button locked)', async () => {
+    const ctx = makeCtx();
+    const spec = specFor(ctx, 'scramble', WORD);
+    const p = runExerciseOverlay(root, ctx, spec, { context: 'boss', heartsAtStake: true, timer: { key: 'scramble', limitMs: 40000 } });
+    clockOf(ctx).advance(40000);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-continue"]')!.click();
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await p).timedOut).toBe(true);
+  });
+
+  it('answering in time stops the fuse for good (no late miss, no second heart)', async () => {
+    const ctx = makeCtx();
+    const p = runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed());
+    clockOf(ctx).advance(12000);
+    answerCurrent(true);
+    clockOf(ctx).advance(10 * 60 * 1000, 1000);
+    await vi.advanceTimersByTimeAsync(1200);
+    const o = await p;
+    expect(o.correct).toBe(true);
+    expect(o.timedOut).toBeUndefined();
+    expect(o.timeMs).toBe(12000);
+    expect(ctx.store.get().hearts).toBe(5);
+    expect(sfxOf(ctx)).not.toContain('fuse-pop');
+    expect(clockOf(ctx).listeners).toBe(0);
+  });
+
+  it('a wrong answer in time also stops the fuse (one heart only)', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed());
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(50);
+    clockOf(ctx).advance(10 * 60 * 1000, 1000);
+    expect(ctx.store.get().hearts).toBe(4);
+    expect(sfxOf(ctx)).not.toContain('fuse-pop');
+  });
+
+  it('closing from the feedback screen releases the clock', async () => {
+    const ctx = makeCtx();
+    const p = runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed());
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(50);
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-continue"]')!.click();
+    await vi.advanceTimersByTimeAsync(300);
+    await p;
+    expect(clockOf(ctx).listeners).toBe(0);
+  });
+
+  it('a timeout honours the boss spark (no heart, a note)', async () => {
+    const ctx = makeCtx();
+    const absorb = vi.fn(() => true);
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { ...timed(), absorbHeartLoss: absorb });
+    clockOf(ctx).advance(40000);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(absorb).toHaveBeenCalledTimes(1);
+    expect(ctx.store.get().hearts).toBe(5);
+    expect(root.querySelector('[data-testid="spark-note"]')).not.toBeNull();
+  });
+
+  it('a wrong answer honours the boss spark too, and a correct one never asks', async () => {
+    const ctx = makeCtx();
+    const absorb = vi.fn(() => true);
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'boss', heartsAtStake: true, absorbHeartLoss: absorb });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(absorb).toHaveBeenCalledTimes(1);
+    expect(ctx.store.get().hearts).toBe(5);
+
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    const ctx2 = makeCtx();
+    const absorb2 = vi.fn(() => true);
+    void runExerciseOverlay(root, ctx2, specFor(ctx2, 'missing-letter', WORD), { context: 'boss', heartsAtStake: true, absorbHeartLoss: absorb2 });
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(absorb2).not.toHaveBeenCalled();
+  });
+
+  it('a timeout with nothing at stake costs no heart', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'warmup', heartsAtStake: false, timer: { key: 'missing-letter', limitMs: 40000 } });
+    clockOf(ctx).advance(40000);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(ctx.store.get().hearts).toBe(5);
+  });
+
+  it('is a timed fast creature when the context is mob: shows the 🧨 icon', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'mob', heartsAtStake: true, timer: { key: 'missing-letter', limitMs: 40000 } });
+    expect(root.querySelector('[data-testid="fast-mob-badge"]')?.textContent).toContain('🧨');
+  });
+
+  it('a normal creature has no icon and no fuse', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'mob', heartsAtStake: true });
+    expect(root.querySelector('[data-testid="fast-mob-badge"]')).toBeNull();
+    expect(fuseEl()).toBeNull();
+  });
+
+  it('plays the hiss when the fuse starts burning', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed());
+    expect(sfxOf(ctx).filter((s) => s === 'fuse-hiss')).toHaveLength(1);
+  });
+
+  it('the fuse waits while the page is hidden', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), timed());
+    clockOf(ctx).advance(1000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    clockOf(ctx).advance(10 * 60 * 1000, 1000);
+    expect(currentFuse()?.paused).toBe(true);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).toBeNull();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(currentFuse()?.paused).toBe(false);
+    expect(currentFuse()?.elapsedMs).toBe(1000);
+  });
+});
+
+describe('the fuse and the voice (hear types)', () => {
+  /** A voice whose playback ends when the test says so. */
+  function controlledVoice(ctx: AppCtx) {
+    const pending: (() => void)[] = [];
+    let plays = 0;
+    (ctx.tts as unknown as { sayItem: () => Promise<void> }).sayItem = () => {
+      plays += 1;
+      return new Promise<void>((resolve) => { pending.push(resolve); });
+    };
+    return { end: () => pending.shift()?.(), plays: () => plays };
+  }
+  const opts = { context: 'boss' as const, heartsAtStake: true, timer: { key: 'hear-type' as const, limitMs: 45000 } };
+
+  it('does not start burning until the first playback has ended', async () => {
+    const ctx = makeCtx();
+    const voice = controlledVoice(ctx);
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), opts);
+    clockOf(ctx).advance(300);
+    expect(currentFuse()?.paused).toBe(true);
+    await vi.advanceTimersByTimeAsync(500); // autoplay starts
+    expect(voice.plays()).toBe(1);
+    clockOf(ctx).advance(20000);
+    expect(currentFuse()?.elapsedMs).toBe(0);
+    voice.end();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(currentFuse()?.paused).toBe(false);
+    clockOf(ctx).advance(2000);
+    expect(currentFuse()?.elapsedMs).toBe(2000);
+  });
+
+  it('pauses again during a replay and burns on after it', async () => {
+    const ctx = makeCtx();
+    const voice = controlledVoice(ctx);
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), opts);
+    await vi.advanceTimersByTimeAsync(500);
+    voice.end();
+    await vi.advanceTimersByTimeAsync(10);
+    clockOf(ctx).advance(1000);
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-hear"]')!.click();
+    expect(voice.plays()).toBe(2);
+    expect(currentFuse()?.paused).toBe(true);
+    clockOf(ctx).advance(30000);
+    expect(currentFuse()?.elapsedMs).toBe(1000);
+    voice.end();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(currentFuse()?.paused).toBe(false);
+    clockOf(ctx).advance(500);
+    expect(currentFuse()?.elapsedMs).toBe(1500);
+  });
+
+  it('a voice that fails still lets the fuse start (a broken voice never blocks)', async () => {
+    const ctx = makeCtx();
+    (ctx.tts as unknown as { sayItem: () => Promise<void> }).sayItem = () => Promise.reject(new Error('no voice'));
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), opts);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(currentFuse()?.paused).toBe(false);
+  });
+
+  it('no voice at all: the fuse starts at once', () => {
+    const ctx = makeCtx();
+    (ctx.tts as unknown as { available: () => boolean }).available = () => false;
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), opts);
+    expect(currentFuse()?.paused).toBe(false);
+  });
+
+  it('a type without voice playback starts at once (missing-letter)', () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'missing-letter', WORD), { context: 'boss', heartsAtStake: true, timer: { key: 'missing-letter', limitMs: 40000 } });
+    expect(currentFuse()?.paused).toBe(false);
+  });
+
+  it('a timeout while the voice is mid-sentence cannot happen (the fuse is held)', async () => {
+    const ctx = makeCtx();
+    controlledVoice(ctx);
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), opts);
+    await vi.advanceTimersByTimeAsync(500);
+    clockOf(ctx).advance(10 * 60 * 1000, 1000);
+    expect(root.querySelector('[data-testid="exercise-feedback"]')).toBeNull();
+    expect(ctx.store.get().hearts).toBe(5);
+  });
+
+  it('answering stops the fuse even if the first playback never ended', async () => {
+    const ctx = makeCtx();
+    controlledVoice(ctx);
+    const p = runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), opts);
+    await vi.advanceTimersByTimeAsync(500);
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect((await p).correct).toBe(true);
+    expect(clockOf(ctx).listeners).toBe(0);
+  });
+});
+
+describe('the fuse on the robot sentence (broken-ai)', () => {
+  it('starts burning only when the robot has finished its sentence and the child can fix it', async () => {
+    const ctx = makeCtx();
+    const spec = specFor(ctx, 'broken-ai', SENTENCE);
+    void runExerciseOverlay(root, ctx, spec, { context: 'boss', heartsAtStake: true, timer: { key: 'broken-ai', limitMs: 105000 } });
+    await vi.advanceTimersByTimeAsync(100);
+    clockOf(ctx).advance(20000);
+    expect(currentFuse()?.paused).toBe(true);
+    expect(currentFuse()?.elapsedMs).toBe(0);
+    root.querySelector<HTMLButtonElement>('[data-testid="robot-skip"]')!.click();
+    await vi.advanceTimersByTimeAsync(55 * (spec.type === 'broken-ai' ? spec.shown.length : 40) + 400);
+    expect(currentFuse()?.paused).toBe(false);
+    clockOf(ctx).advance(1000);
+    expect(currentFuse()?.elapsedMs).toBe(1000);
   });
 });

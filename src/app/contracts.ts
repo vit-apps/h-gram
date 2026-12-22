@@ -5,13 +5,25 @@
 import type {
   Audio, BlockId, GroundDrop, OreSpot, Channel, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec,
   Recipe, BiomeDef, Rng, SaveState, SkinId, Stt, Tts,
+  IslandId, MathCatalog, MathItem, MathExerciseRef, MathExerciseSpec, MathAnswer, MathCheck, EntryStep,
+  MathOutcome, TimerKey, VerticalSpec,
 } from '../core/types';
 
 // ───────────── 3D world (src/world/) ─────────────
 
-export interface MobView { id: string; itemId: string; kind: MobKind }
+export interface MobView {
+  id: string;
+  itemId: string;
+  kind: MobKind;
+  /** Timed creature: lit fuse, orange glow, quicker bob, approach at the fast speed. */
+  fast?: boolean;
+  /** Small digit badge over a math creature, e.g. '7×8' or '+'. Digits and math signs only. */
+  badge?: string;
+}
 export type MobKind = 'slime' | 'skeleton' | 'spider' | 'zombie' | 'ghost' | 'golem';
-export type BossKind = 'sand-worm' | 'treant' | 'yeti' | 'stone-giant' | 'cave-dragon' | 'fire-king';
+export type BossKind = 'sand-worm' | 'treant' | 'yeti' | 'stone-giant' | 'cave-dragon' | 'fire-king' | MathBossKind;
+/** Math-island bosses (quarry, canyon, valley, towers, wells). */
+export type MathBossKind = 'digit-golem' | 'borrow-crow' | 'thunder-engine' | 'tower-warden' | 'well-spirit';
 
 export type WorldTap =
   | { kind: 'block'; x: number; y: number; z: number; block: BlockId; place: { x: number; y: number; z: number } | null; inReach: boolean }
@@ -29,11 +41,29 @@ export type WalkTarget =
   | { dropId: number };
 export type WalkResult = 'arrived' | 'nearest' | 'cancelled';
 
+/** WorldView.debug() (ADR-0043 shape, plus the math island fields). */
+export interface WorldDebug {
+  blocks: number; mobs: number; night: boolean; fps: number;
+  avatar: { x: number; y: number; z: number };
+  walking: boolean; drops: number; ores: number; approaching: boolean;
+  /** Event marker state. */
+  event?: unknown;
+  /** Live (not dying) mobs in setMobs order, feet position in block units. */
+  mobList?: { id: string; x: number; y: number; z: number }[];
+  /** The island loaded last (load(..., island)). */
+  island: IslandId;
+  /** Live mobs with fast = true. */
+  fastMobs: number;
+}
+
 export interface WorldView {
   /** Creates the canvas inside container and starts rendering. */
   mount(container: HTMLElement): void;
-  /** Replace all world data (after load). */
-  load(world: SaveState['world'], biomeIds: string[]): void;
+  /**
+   * Replace all world data (after load or an island switch). `island` selects the palette
+   * (sky, fog, light tint, clouds, rim), the generator and the biome order. Default 'word'.
+   */
+  load(world: SaveState['world'], biomeIds: string[], island?: IslandId): void;
   /** Serialize current world back to save form. */
   save(): SaveState['world'];
   getBlock(x: number, y: number, z: number): BlockId | null;
@@ -59,7 +89,8 @@ export interface WorldView {
   collectFx(dropId: number): void;
   setOres(ores: OreSpot[]): void;
   oreCandidates(): { x: number; y: number; z: number }[];
-  setMobApproach(opts: { speed: number; contactDist: number } | null): void;
+  /** Night approach. `fastSpeed` (blocks/s) is used by mobs with fast = true (default: speed). */
+  setMobApproach(opts: { speed: number; fastSpeed?: number; contactDist: number } | null): void;
   onMobContact(cb: (mobId: string) => void): void;
   setCameraFollow(on: boolean): void;
   /** Set/clear the special event marker on the island (null = hide). */
@@ -73,11 +104,10 @@ export interface WorldView {
   /** Pause rendering while a full-screen overlay covers the world (battery). */
   setPaused(paused: boolean): void;
   dispose(): void;
+  /** Test/debug: canvas-local CSS px where a tap picks the index-th live mob, or null. */
+  mobScreen(index: number): { x: number; y: number } | null;
   /** Test/debug only: counts and state without pixel inspection. */
-  debug(): {
-    blocks: number; mobs: number; night: boolean; fps: number; avatar: { x: number; y: number; z: number };
-    walking: boolean; drops: number; ores: number; approaching: boolean; event?: unknown;
-  };
+  debug(): WorldDebug;
 }
 
 // ───────────── Content registry (src/content/) ─────────────
@@ -92,6 +122,30 @@ export interface ContentRegistry {
   /** Re-read active parent lists from the store (after parent edits). */
   refreshParentItems(state: SaveState): void;
 }
+
+// ───────────── Math registry (src/math/, math-expert) ─────────────
+
+export interface MathRegistry {
+  catalog(): MathCatalog;
+  get(id: string): MathItem | undefined;
+  generate(ref: MathExerciseRef): MathExerciseSpec;
+  check(spec: MathExerciseSpec, answer: MathAnswer): MathCheck;
+  /** Vertical games: the entries in order, with expected digits (the UI and the test hooks follow this). */
+  entries(spec: VerticalSpec): EntryStep[];
+}
+
+// ───────────── Clock (src/app/clock.ts, ADR-0048) ─────────────
+
+/** Monotonic clock for fuses and exercise timing. Prod: performance.now + rAF. ?fakeclock=1: manual. */
+export interface GameClock {
+  now(): number;
+  /** Subscribe to frame ticks; returns the unsubscribe function. */
+  onTick(cb: (now: number) => void): () => void;
+  readonly fake: boolean;
+}
+
+/** The fuse of the current exercise, for test hooks. */
+export interface FuseDebug { key: TimerKey; limitMs: number; elapsedMs: number; paused: boolean; expired: boolean }
 
 // ───────────── Store (src/app/store.ts) ─────────────
 
@@ -112,6 +166,10 @@ export interface ExerciseRunOptions {
   progress?: { index: number; total: number };
   /** Hearts shown & lost on wrong answers (false in recovery). */
   heartsAtStake: boolean;
+  /** Timed fight. null/absent = untimed. Callers pass null when settings.timers is false. */
+  timer?: { key: TimerKey; limitMs: number } | null;
+  /** Called before a heart is taken; true = absorbed (math boss spark). The ⚡ pops instead of a heart. */
+  absorbHeartLoss?: () => boolean;
 }
 
 // ───────────── App context passed to every screen ─────────────
@@ -131,12 +189,30 @@ export interface AppCtx {
   runExercise(spec: ExerciseSpec, opts: ExerciseRunOptions): Promise<ExerciseOutcome>;
   /** Short toast message (Hebrew). */
   toast(text: string): void;
+  /** Math content: catalog, generators and checkers. */
+  math: MathRegistry;
+  /** Fuses and exercise timing read only this clock. */
+  clock: GameClock;
+  /** Runs one math exercise in the math overlay host. */
+  runMath(spec: MathExerciseSpec, opts: ExerciseRunOptions): Promise<MathOutcome>;
+  /** Fold the world, switchIsland(), world.load(... island), resync night/explore/boss; resolves when the new island shows. */
+  switchIsland(to: IslandId): Promise<void>;
 }
 
 export type ScreenId =
   | 'splash' | 'onboarding' | 'world' | 'mining' | 'crafting' | 'inventory' | 'night' | 'boss'
   | 'recovery' | 'quest' | 'achievements' | 'skins' | 'share' | 'map' | 'event'
-  | 'parent-gate' | 'parent-home' | 'parent-lists' | 'parent-list-edit' | 'parent-progress' | 'parent-settings' | 'parent-guide';
+  | 'parent-gate' | 'parent-home' | 'parent-lists' | 'parent-list-edit' | 'parent-progress' | 'parent-settings' | 'parent-guide'
+  /** Math round (4 level slots + 1 fact, or 3 + 2 in the valley). */
+  | 'math-mining'
+  /** 2 warm-up facts (minecart charge-up) + 6 timed exercises. */
+  | 'math-boss'
+  /** Minecart ride: the 6-fact ore reward ('סלע נוצץ' on the math island). */
+  | 'math-ride'
+  /** Builder's daily order (math villager). */
+  | 'math-order'
+  /** Parents: per-skill progress, the 2–9 fact heat map, per-island status. */
+  | 'parent-math';
 
 export interface Screen {
   /** Mount into root (an RTL overlay layer above the world canvas). */

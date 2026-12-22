@@ -1,0 +1,278 @@
+/**
+ * Pure aggregations for the parents' math screens (screens-dev #2, P1). No DOM.
+ *
+ * - skillRows: per skill, every level with its step, review box and last seen, plus the highest learned level
+ * - buildHeatMap: the 8×8 multiplication table for 2…9 (a×b and b×a are ONE fact and share a state) plus a ×10 strip
+ * - islandRows: per island, bosses beaten, the current biome and the boss meter. Always read through
+ *   `islandOf`, so the figures are right while an island is parked (the swap model, ADR-0044).
+ *
+ * Reads only; never writes to the save. Damaged progress entries are treated as "never answered".
+ */
+import { LEARNED_LEVEL } from '../../../core/mastery';
+import { islandOf } from '../../../core/islands';
+import { mathBossProgress } from '../../../core/math-progression';
+import { bossProgress } from '../../../core/progression';
+import { MATH_LADDER } from '../../../core/types';
+import type {
+  AnyBiomeId, BiomeDef, ContentItem, FactItemId, IslandId, ItemProgress, MathCatalog, MathItemId, MathLevelId,
+  MathLevelItem, MathSkill, MathStep, SaveState, Settings,
+} from '../../../core/types';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A miss counts as "recent" for a week; after that a fact shows as plain learned / in progress again. */
+export const RECENT_MISS_MS = 7 * DAY_MS;
+/** The table covers 2…9; the ×10 anchors live in a strip of their own. */
+export const FACT_MIN = 2;
+export const FACT_MAX = 9;
+/** Teaching order of the skills (the catalog may add more in phase 2; they follow these). */
+export const SKILL_ORDER: readonly MathSkill[] = ['add', 'sub', 'mul', 'cmp', 'fadd'];
+
+// ───────────── helpers ─────────────
+
+/** A usable progress entry: an object with finite numbers where the aggregations need them. */
+function usable(p: unknown): p is ItemProgress {
+  if (!p || typeof p !== 'object') return false;
+  const o = p as Record<string, unknown>;
+  return ['level', 'box', 'seen', 'wrong', 'streak', 'lastSeen'].every((k) => typeof o[k] === 'number' && Number.isFinite(o[k]));
+}
+
+/** Local calendar days between `ms` and `now`; 0 for "today" and for a clock set backwards. DST-safe. */
+export function daysSince(ms: number, now: number): number {
+  const a = new Date(ms);
+  const b = new Date(now);
+  const da = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const db = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.max(0, Math.round((db - da) / DAY_MS));
+}
+
+/** The parent switch for fuses. Missing = on (the default); only an explicit false turns it off. */
+export function timersOn(settings: Pick<Settings, 'timers'> | Partial<Settings> | undefined): boolean {
+  return settings?.timers !== false;
+}
+
+// ───────────── multiplication facts ─────────────
+
+/** 'f-3x7' for (3, 7) and (7, 3): smaller factor first; the ×10 anchors are 'f-10xN'. Same rule as src/math/catalog.ts factId. */
+export function factItemId(a: number, b: number): FactItemId {
+  const ok = (x: number) => Number.isInteger(x) && x >= FACT_MIN && x <= FACT_MAX + 1;
+  if (!ok(a) || !ok(b) || (a === 10 && b === 10)) throw new RangeError(`parents math: no fact item for ${a}×${b}`);
+  if (a === 10 || b === 10) return `f-10x${a === 10 ? b : a}`;
+  return `f-${Math.min(a, b)}x${Math.max(a, b)}`;
+}
+
+export type FactCellState = 'unseen' | 'in-progress' | 'learned' | 'recent-miss';
+
+/**
+ * The colour of one fact. Unseen (never answered) beats everything. A miss still waiting for the night, or a last
+ * answer that was wrong within the last week (a miss resets the box and the streak to 0), is a recent miss, even for a
+ * fact that was learned before. Otherwise learned = level ≥ 2 (the same rule as the boss), else in progress.
+ */
+export function factCellState(p: ItemProgress | undefined, pendingMiss: boolean, now: number): FactCellState {
+  if (!usable(p) || p.seen <= 0) return 'unseen';
+  if (pendingMiss) return 'recent-miss';
+  if (p.wrong > 0 && p.box === 0 && p.streak === 0 && now - p.lastSeen <= RECENT_MISS_MS) return 'recent-miss';
+  return p.level >= LEARNED_LEVEL ? 'learned' : 'in-progress';
+}
+
+/** Misses of the math island still waiting for the night, also while that island is parked. */
+export function pendingMathMisses(state: SaveState): Set<string> {
+  const pending = islandOf(state, 'math')?.night?.pendingMisses;
+  return new Set(Array.isArray(pending) ? pending.filter((x): x is string => typeof x === 'string') : []);
+}
+
+export interface HeatCell {
+  /** Display factors: the row and the column of the grid; (10, n) in the strip. */
+  a: number;
+  b: number;
+  id: FactItemId;
+  state: FactCellState;
+  level: number;
+  box: number;
+  seen: number;
+}
+
+export type StateCounts = Record<FactCellState, number>;
+
+export interface HeatMap {
+  /** rows[a − 2][b − 2] is the cell of a × b; (3, 7) and (7, 3) are two cells with the same id and state. */
+  rows: HeatCell[][];
+  /** 10 × 2 … 10 × 9. */
+  strip: HeatCell[];
+  /** Over the 36 distinct facts of the grid (each pair once). */
+  tableCounts: StateCounts;
+  /** Over the 8 anchors. */
+  stripCounts: StateCounts;
+  /** Recent misses, each fact once (smaller factor first), grid first, then the strip. */
+  practice: HeatCell[];
+}
+
+const emptyCounts = (): StateCounts => ({ learned: 0, 'in-progress': 0, 'recent-miss': 0, unseen: 0 });
+
+export function buildHeatMap(state: SaveState, now: number): HeatMap {
+  const pending = pendingMathMisses(state);
+  const cell = (a: number, b: number): HeatCell => {
+    const id = factItemId(a, b);
+    const p = state.progress[id];
+    const st = factCellState(p, pending.has(id), now);
+    const ok = usable(p) && p.seen > 0;
+    return { a, b, id, state: st, level: ok ? p.level : 0, box: ok ? p.box : 0, seen: ok ? p.seen : 0 };
+  };
+
+  const nums = Array.from({ length: FACT_MAX - FACT_MIN + 1 }, (_, i) => FACT_MIN + i);
+  const rows = nums.map((a) => nums.map((b) => cell(a, b)));
+  const strip = nums.map((b) => cell(10, b));
+
+  const tableCounts = emptyCounts();
+  const practice: HeatCell[] = [];
+  for (const row of rows) {
+    for (const c of row) {
+      if (c.a > c.b) continue; // the mirrored cell is the same fact
+      tableCounts[c.state] += 1;
+      if (c.state === 'recent-miss') practice.push(c);
+    }
+  }
+  const stripCounts = emptyCounts();
+  for (const c of strip) {
+    stripCounts[c.state] += 1;
+    if (c.state === 'recent-miss') practice.push(c);
+  }
+  return { rows, strip, tableCounts, stripCounts, practice };
+}
+
+// ───────────── skills ─────────────
+
+export type LevelStatus = 'unseen' | 'learning' | 'learned';
+
+export interface LevelRow {
+  id: MathLevelId;
+  itemId: MathItemId;
+  order: number;
+  status: LevelStatus;
+  /** The step the child practises this level at now; null when never answered. */
+  step: MathStep | null;
+  /** Leitner box 0…5; null when never answered. */
+  box: number | null;
+  /** Epoch ms of the last answer; null when never answered. */
+  lastSeen: number | null;
+  seen: number;
+  correct: number;
+  wrong: number;
+}
+
+export interface SkillRow {
+  skill: MathSkill;
+  levels: LevelRow[];
+  /** The last learned level in ladder order (a gap below it does not hide it); null = nothing learned. */
+  highestLearned: MathLevelId | null;
+  learnedCount: number;
+  /** At least one level was answered. */
+  started: boolean;
+}
+
+function levelRow(item: MathLevelItem, p: unknown): LevelRow {
+  const base = { id: item.level, itemId: item.id as MathItemId, order: item.order };
+  if (!usable(p) || p.seen <= 0) {
+    return { ...base, status: 'unseen', step: null, box: null, lastSeen: null, seen: 0, correct: 0, wrong: 0 };
+  }
+  const idx = Math.max(0, Math.min(MATH_LADDER.length - 1, Math.floor(p.level)));
+  return {
+    ...base,
+    status: p.level >= LEARNED_LEVEL ? 'learned' : 'learning',
+    step: MATH_LADDER[idx] as MathStep,
+    box: p.box,
+    lastSeen: p.lastSeen > 0 ? p.lastSeen : null,
+    seen: p.seen,
+    correct: Number.isFinite(p.correct) ? p.correct : 0,
+    wrong: p.wrong,
+  };
+}
+
+/** Every skill of the catalog with all its levels, easiest first. Skills outside SKILL_ORDER (phase 2) follow, in catalog order. */
+export function skillRows(progress: Record<string, ItemProgress>, cat: MathCatalog): SkillRow[] {
+  const bySkill = new Map<MathSkill, MathLevelItem[]>();
+  for (const it of cat.items) {
+    if (it.kind !== 'math-level') continue;
+    const list = bySkill.get(it.skill) ?? [];
+    list.push(it);
+    bySkill.set(it.skill, list);
+  }
+  const order = [...SKILL_ORDER, ...[...bySkill.keys()].filter((k) => !SKILL_ORDER.includes(k))];
+  const out: SkillRow[] = [];
+  for (const skill of order) {
+    const items = bySkill.get(skill);
+    if (!items) continue;
+    const levels = [...items].sort((x, y) => x.order - y.order).map((it) => levelRow(it, progress[it.id]));
+    const learned = levels.filter((l) => l.status === 'learned');
+    out.push({
+      skill,
+      levels,
+      highestLearned: learned.length ? (learned[learned.length - 1] as LevelRow).id : null,
+      learnedCount: learned.length,
+      started: levels.some((l) => l.status !== 'unseen'),
+    });
+  }
+  return out;
+}
+
+// ───────────── islands ─────────────
+
+export interface IslandRow {
+  island: IslandId;
+  /** false = the island does not exist in the save yet (math before its first visit). */
+  visited: boolean;
+  /** The child is on this island right now. */
+  current: boolean;
+  biomesTotal: number;
+  /** Distinct, known biomes whose boss was beaten. */
+  beaten: number;
+  currentBiome: AnyBiomeId | null;
+  currentBeaten: boolean;
+  /** Learned ready / needed before the current biome's boss; null when unavailable or already beaten. */
+  boss: { ready: number; needed: number } | null;
+}
+
+export interface IslandInputs {
+  mathCatalog: MathCatalog;
+  /** The word island's content and biomes (ctx.content.all() / biomes()). */
+  wordContent: ContentItem[];
+  wordBiomes: readonly BiomeDef[];
+}
+
+/** [word, math]. Every figure comes from islandOf, so it is correct for the parked island too. */
+export function islandRows(state: SaveState, o: IslandInputs): [IslandRow, IslandRow] {
+  const wordIds = o.wordBiomes.map((b) => b.id as string);
+  const mathIds = o.mathCatalog.biomes.map((b) => b.id as string);
+
+  const shell = (island: IslandId, known: string[]): IslandRow => {
+    const isl = islandOf(state, island);
+    const base: IslandRow = {
+      island, visited: false, current: state.currentIsland === island, biomesTotal: known.length,
+      beaten: 0, currentBiome: null, currentBeaten: false, boss: null,
+    };
+    if (!isl?.biomes) return base;
+    const beaten = Array.isArray(isl.biomes.bossesBeaten) ? isl.biomes.bossesBeaten : [];
+    return {
+      ...base,
+      visited: true,
+      beaten: new Set(beaten.filter((id) => known.includes(id))).size,
+      currentBiome: isl.biomes.current ?? null,
+      currentBeaten: beaten.includes(isl.biomes.current),
+    };
+  };
+
+  const word = shell('word', wordIds);
+  if (word.visited && !word.currentBeaten) {
+    // bossProgress reads the top-level biomes: hand it a view with the word island's fields
+    const view = { ...state, ...islandOf(state, 'word') } as SaveState;
+    const b = bossProgress(view, o.wordContent, o.wordBiomes);
+    if (b.needed > 0) word.boss = { ready: b.ready, needed: b.needed };
+  }
+
+  const math = shell('math', mathIds);
+  if (math.visited && !math.currentBeaten) {
+    const b = mathBossProgress(state, o.mathCatalog);
+    if (b.needed > 0) math.boss = { ready: b.ready, needed: b.needed };
+  }
+  return [word, math];
+}

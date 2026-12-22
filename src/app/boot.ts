@@ -1,16 +1,18 @@
 import type { AppCtx, ScreenId } from './contracts';
-import type { SaveState } from '../core/types';
+import type { IslandId, SaveState, WorldSave } from '../core/types';
 import { createStore } from './store';
 import { createRouter } from './router';
 import { setDb } from './db-handle';
 import { installTestHooks } from './testhooks';
 import { currentExercise } from './exercise-bridge';
 import { HE_APP } from '../i18n/he';
+import { pickClock } from './clock';
+import { createIslandSwitcher, createWorldFold, worldForBoot, wrapWorldEdits } from './island-switch';
 
 import { createRng } from '../core/rng';
 import { createInitialState } from '../core/state';
 import { createContentRegistry } from '../content/registry';
-import { generateIsland } from '../world/gen';
+import { generateIsland, generateMathIsland } from '../world/gen';
 import { createWorldView } from '../world/view';
 import { ART } from '../art/index';
 import { createAudio } from '../audio/index';
@@ -24,17 +26,12 @@ import { requestPersistence } from '../platform/persist';
 import { registerSw } from '../platform/pwa';
 import { SCREENS } from '../ui/screens/index';
 import { runExerciseOverlay } from '../ui/screens/exercise';
+import { runMathOverlay } from '../ui/screens/math/overlay';
+import { createMathRegistry } from '../math/index';
 import { showToast } from '../ui/components/toast';
+import { syncExploreWorld, syncNightWorld } from '../ui/flow';
 
-export function worldIsEmpty(b64: string): boolean {
-  try {
-    const bin = atob(b64);
-    for (let i = 0; i < bin.length; i++) if (bin.charCodeAt(i) !== 0) return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
+export { worldIsEmpty } from './island-switch';
 
 /** Full-page Hebrew notice when the save can't be read. Resolves with the user's choice. */
 function showLoadFailure(): Promise<'retry' | 'fresh'> {
@@ -97,9 +94,11 @@ export async function boot(): Promise<AppCtx> {
     if (choice === 'retry') { location.reload(); return new Promise<AppCtx>(() => {}); }
     state = null; // explicit "start over" by the user; the damaged copy stays in the DB
   }
-  if (!state) state = createInitialState(Date.now(), generateIsland(seed));
-  // A repaired (migrated) save may come back with an all-air world: regrow the island.
-  else if (worldIsEmpty(state.world.blocks)) state.world = generateIsland(seed);
+  // A fresh world per island. The math island is generated on its first visit (core switchIsland).
+  const makeWorld = (id: IslandId): WorldSave => (id === 'math' ? generateMathIsland(seed) : generateIsland(seed));
+  if (!state) state = createInitialState(Date.now(), makeWorld('word'));
+  // A repaired (migrated) save may come back with an all-air world: regrow the CURRENT island.
+  else state.world = worldForBoot(state, makeWorld);
 
   const store = createStore(state, (s) => saveState(db, s), {
     onError: (e) => { console.error(e); showToast(overlayEl, HE_APP.saveError); },
@@ -118,11 +117,35 @@ export async function boot(): Promise<AppCtx> {
 
   const world = createWorldView(ART);
   world.mount(worldEl);
-  world.load(store.get().world, store.get().biomes.unlocked);
+  // boot shows the island the child left off on, with that island's palette
+  world.load(store.get().world, store.get().biomes.unlocked, store.get().currentIsland);
   world.setAvatarSkin(store.get().profile.skin);
 
   let ctx!: AppCtx;
   const router = createRouter(uiEl, SCREENS, () => ctx, worldEl, () => currentExercise() !== null);
+
+  // Every world edit is folded into the debounced save (state.world = the current island), so a block
+  // placed and then a plain reload/kill never loses it. A switch folds first and cancels the timer.
+  const fold = createWorldFold(store, world);
+  wrapWorldEdits(world, fold);
+  const switchIsland = createIslandSwitcher({
+    store,
+    world,
+    fold,
+    makeWorld,
+    // the world screen re-derives villager, boss, event marker, approach and the session night on mount;
+    // until then the view must not keep showing the old island's creatures, drops or actors
+    resync: () => {
+      world.setMobApproach(null);
+      world.setVillager(false);
+      world.setBoss(null);
+      world.setEventMarker(null);
+      syncNightWorld(ctx, false);
+      syncExploreWorld(ctx);
+    },
+    show: () => router.go('world'),
+    busy: () => currentExercise() !== null,
+  });
 
   ctx = {
     channel,
@@ -145,27 +168,25 @@ export async function boot(): Promise<AppCtx> {
       }
     },
     toast: (text) => showToast(overlayEl, text),
+    math: createMathRegistry(),
+    // real, or manual under ?testhooks=1&fakeclock=1 (ADR-0048)
+    clock: pickClock(location.search),
+    runMath: async (spec, opts) => {
+      world.setPaused(true);
+      try {
+        return await runMathOverlay(overlayEl, ctx, spec, opts);
+      } finally {
+        world.setPaused(router.isFullscreen());
+      }
+    },
+    switchIsland,
   };
 
   // Persist world edits together with the rest of the state.
   const flushAll = () => {
-    store.update((s) => { s.world = world.save(); });
+    fold.foldNow();
     void store.flush();
   };
-  // Every world edit is folded into the debounced save, so a block placed and
-  // then a plain reload/kill never loses it (Review Focus #4).
-  let worldSaveTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleWorldSave = () => {
-    if (worldSaveTimer) clearTimeout(worldSaveTimer);
-    worldSaveTimer = setTimeout(() => {
-      worldSaveTimer = null;
-      store.update((s) => { s.world = world.save(); });
-    }, 150);
-  };
-  const origSetBlock = world.setBlock.bind(world);
-  world.setBlock = (x, y, z, id) => { origSetBlock(x, y, z, id); scheduleWorldSave(); };
-  const origExpand = world.expandForBiome.bind(world);
-  world.expandForBiome = (biome) => { origExpand(biome); scheduleWorldSave(); };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushAll();
   });

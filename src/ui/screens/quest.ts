@@ -1,4 +1,5 @@
 /** Villager: quests built from the parent's lists, and emerald trades. */
+import type { AppCtx } from '../../app/contracts';
 import { completeQuest, questRounds, villagerList } from '../../core/quests';
 import {
   invCount, TRADE, TRADE_SKINS, tradeEmeraldForBlocks, tradeEmeraldsForSkin, tradeableBlocks,
@@ -14,6 +15,49 @@ import { h, markup } from '../dom';
 import { awardAchievements, beginRound, playItem } from '../flow';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
+
+/**
+ * The emerald trade grid (blocks and skins). Shared by the village's quest screen and the math island's builder
+ * (screens/math-order.ts); `rerender` redraws the host after a trade.
+ */
+export function tradePanel(ctx: AppCtx, rerender: () => void): HTMLElement {
+  const s = ctx.store.get();
+  const emeralds = invCount(s, 'emerald');
+  const blocks = tradeableBlocks(s, ctx.content.biomes());
+  const skins = TRADE_SKINS.filter((id) => !s.skins.includes(id));
+  return h('div', { class: 'trade' },
+    h('div', { class: 'chip chip-good', testid: 'emerald-count' }, itemIcon('emerald'), ' ', G.quest.emeralds(emeralds)),
+    blocks.length > 0 ? h('h3', null, G.quest.tradeTitle) : null,
+    blocks.length === 0 && skins.length === 0
+      ? h('p', { class: 'lead trade-empty', testid: 'trade-empty' }, G.quest.tradeNothing)
+      : null,
+    blocks.length > 0 ? h('div', { class: 'trade-grid' }, blocks.map((b) =>
+      h('button', {
+        type: 'button', class: 'trade-card', testid: `trade-block-${b}`, disabled: emeralds < 1, 'aria-label': itemName(b),
+        onclick: () => {
+          let ok = false;
+          ctx.store.update((st) => { ok = tradeEmeraldForBlocks(st, b, ctx.content.biomes()); });
+          ctx.toast(ok ? G.quest.traded : G.quest.needEmerald);
+          if (ok) ctx.audio.sfx('pickup');
+          rerender();
+        },
+      }, itemIcon(b), h('span', { class: 'trade-name' }, itemName(b)), h('span', { class: 'chip num' }, `×${TRADE.blocksPerEmerald}`)),
+    )) : null,
+    skins.length > 0 ? h('h3', null, G.quest.tradeSkinTitle) : null,
+    skins.length > 0 ? h('div', { class: 'trade-grid' }, skins.map((id) =>
+      h('button', {
+        type: 'button', class: 'trade-card', testid: `trade-skin-${id}`, disabled: emeralds < TRADE.skinCost, 'aria-label': SKIN_NAMES[id],
+        onclick: () => {
+          let ok = false;
+          ctx.store.update((st) => { ok = tradeEmeraldsForSkin(st, id); });
+          ctx.toast(ok ? G.quest.unlockedSkin : G.quest.needEmerald);
+          if (ok) ctx.audio.sfx('unlock');
+          rerender();
+        },
+      }, markup(skinPreviewSvg(id), 'skin-art'), h('span', { class: 'trade-name' }, SKIN_NAMES[id]), h('span', { class: 'chip num' }, `${TRADE.skinCost} 💚`)),
+    )) : null,
+  );
+}
 
 async function runQuest(env: ScreenEnv, listId: string): Promise<void> {
   const { ctx, el } = env;
@@ -63,6 +107,11 @@ export const questScreen = defineScreen({
   fullscreen: false,
   build(env) {
     const { ctx, el } = env;
+    // on the math island the villager is the builder: his order has its own screen (and the same trade)
+    if (ctx.store.get().currentIsland === 'math') {
+      void ctx.router.go('math-order');
+      return;
+    }
     let tab: 'quest' | 'trade' = 'quest';
     const body = h('div', { class: 'quest-body' });
     const tabs = h('div', { class: 'tabs' });
@@ -80,44 +129,7 @@ export const questScreen = defineScreen({
       );
     };
 
-    const renderTrade = (): HTMLElement => {
-      const s = ctx.store.get();
-      const emeralds = invCount(s, 'emerald');
-      const blocks = tradeableBlocks(s, ctx.content.biomes());
-      const skins = TRADE_SKINS.filter((id) => !s.skins.includes(id));
-      return h('div', { class: 'trade' },
-        h('div', { class: 'chip chip-good', testid: 'emerald-count' }, itemIcon('emerald'), ' ', G.quest.emeralds(emeralds)),
-        blocks.length > 0 ? h('h3', null, G.quest.tradeTitle) : null,
-        blocks.length === 0 && skins.length === 0
-          ? h('p', { class: 'lead trade-empty', testid: 'trade-empty' }, G.quest.tradeNothing)
-          : null,
-        blocks.length > 0 ? h('div', { class: 'trade-grid' }, blocks.map((b) =>
-          h('button', {
-            type: 'button', class: 'trade-card', testid: `trade-block-${b}`, disabled: emeralds < 1, 'aria-label': itemName(b),
-            onclick: () => {
-              let ok = false;
-              ctx.store.update((st) => { ok = tradeEmeraldForBlocks(st, b, ctx.content.biomes()); });
-              ctx.toast(ok ? G.quest.traded : G.quest.needEmerald);
-              if (ok) ctx.audio.sfx('pickup');
-              renderAll();
-            },
-          }, itemIcon(b), h('span', { class: 'trade-name' }, itemName(b)), h('span', { class: 'chip num' }, `×${TRADE.blocksPerEmerald}`)),
-        )) : null,
-        skins.length > 0 ? h('h3', null, G.quest.tradeSkinTitle) : null,
-        skins.length > 0 ? h('div', { class: 'trade-grid' }, skins.map((id) =>
-          h('button', {
-            type: 'button', class: 'trade-card', testid: `trade-skin-${id}`, disabled: emeralds < TRADE.skinCost, 'aria-label': SKIN_NAMES[id],
-            onclick: () => {
-              let ok = false;
-              ctx.store.update((st) => { ok = tradeEmeraldsForSkin(st, id); });
-              ctx.toast(ok ? G.quest.unlockedSkin : G.quest.needEmerald);
-              if (ok) ctx.audio.sfx('unlock');
-              renderAll();
-            },
-          }, markup(skinPreviewSvg(id), 'skin-art'), h('span', { class: 'trade-name' }, SKIN_NAMES[id]), h('span', { class: 'chip num' }, `${TRADE.skinCost} 💚`)),
-        )) : null,
-      );
-    };
+    const renderTrade = (): HTMLElement => tradePanel(ctx, renderAll);
 
     const renderAll = () => {
       tabs.replaceChildren(

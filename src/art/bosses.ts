@@ -3,6 +3,7 @@
  * colours, gentle smiles; nothing scary for a seven-year-old.
  */
 import type { BossKind } from '../app/contracts';
+import { stampDigit } from './blocks';
 import type { BoxPart, VoxelModel } from './types';
 import { box, pair } from './boxes';
 
@@ -294,6 +295,368 @@ const fireKing: VoxelModel = {
   ],
 };
 
+// ───────────────────────── math island bosses ─────────────────────────
+//
+// Same rules as the word bosses: big, warm, friendly. Round eyes with white and a dark pupil,
+// a smile, rosy cheeks. Every math boss is built from parts the world can knock off or fill
+// one hit at a time (digit blocks, wagons, floors, water).
+
+// ───────────── digit-golem (quarry) ─────────────
+const DG = {
+  a: '#d3bd94', b: '#c4ac80', c: '#e2cfa9', d: '#9a8458', e: '#5b4631', l: '#ead9b4',
+  t: '#c8643a', u: '#a54f2c', k: '#2b2433', w: '#ffffff', y: '#ffd23f', p: '#ff9a8a', m: '#7a3b2c',
+};
+
+/** A numbered block of the golem: tan stone with a carved numeral on its front. */
+function digitBlock(name: string, size: number, pos: [number, number, number], digit: number, seed: number): BoxPart {
+  const scale = size >= 12 ? 2 : 1;
+  const gx = Math.floor((size - 3 * scale) / 2);
+  const gy = Math.floor((size - 5 * scale) / 2);
+  return box(name, [size, size, size], pos, {
+    pal: DG, base: 'aabc', weights: [5, 4, 2, 1], seed,
+    front: (g) => {
+      g.rect(0, 0, size, 1, 'c').rect(0, size - 1, size, 1, 'd');
+      stampDigit(g, gx, gy, digit, scale, 'e', 'l');
+    },
+    back: (g) => g.rect(0, size - 1, size, 1, 'd'),
+    side: (g) => g.rect(0, size - 1, size, 1, 'd'),
+    top: (g) => g.rect(0, 0, size, 1, 'c'),
+  });
+}
+
+const digitGolem: VoxelModel = {
+  parts: [
+    ...pair('leg', [8, 10, 8], [5, 5, 0], {
+      pal: DG, base: 'aabd', weights: [5, 4, 2, 1], seed: 400,
+      front: (g) => g.rect(0, 7, 8, 3, 't').rect(0, 7, 8, 1, 'u'),
+      side: (g) => g.rect(0, 7, 8, 3, 't').rect(0, 7, 8, 1, 'u'),
+      back: (g) => g.rect(0, 7, 8, 3, 't'),
+    }, 20),
+    box('body', [22, 14, 13], [0, 17, 0], {
+      pal: DG, base: 'aabc', weights: [5, 4, 2, 1], seed: 401,
+      front: (g) => {
+        g.rect(0, 0, 22, 1, 'c').rect(0, 11, 22, 3, 't').rect(0, 11, 22, 1, 'u').rect(9, 11, 4, 3, 'y');
+        // two big carved numerals on the belly
+        stampDigit(g, 4, 1, 4, 2, 'e', 'l');
+        stampDigit(g, 12, 1, 2, 2, 'e', 'l');
+      },
+      back: (g) => g.rect(0, 11, 22, 3, 't'),
+      side: (g) => g.rect(0, 11, 13, 3, 't'),
+      top: (g) => g.rect(0, 0, 22, 13, 'c'),
+    }),
+    ...pair('arm', [6, 14, 6], [15, 15, 0], {
+      pal: DG, base: 'aabc', weights: [5, 4, 2, 1], seed: 402,
+      front: (g) => g.rect(0, 10, 6, 4, 'b').rect(0, 13, 6, 1, 'd'),
+      side: (g) => g.rect(0, 10, 6, 4, 'b').rect(0, 13, 6, 1, 'd'),
+    }, -22),
+    // numbered shoulder blocks, and a crown of three more (each hit knocks one out)
+    digitBlock('digit-1', 8, [-14, 23, 0], 3, 403),
+    digitBlock('digit-2', 8, [14, 23, 0], 7, 404),
+    box('head', [14, 12, 12], [0, 30, 0], {
+      pal: DG, base: 'aabc', weights: [5, 4, 2, 1], seed: 405,
+      front: (g) => {
+        g.rect(0, 0, 14, 1, 'c');
+        // big friendly eyes under a soft brow
+        g.rect(1, 2, 4, 1, 'd').rect(9, 2, 4, 1, 'd');
+        g.rect(2, 3, 3, 3, 'w').rect(9, 3, 3, 3, 'w');
+        g.rect(3, 4, 2, 2, 'k').rect(10, 4, 2, 2, 'k');
+        g.px(3, 4, 'w').px(10, 4, 'w');
+        // rosy cheeks and a wide smile
+        g.rect(1, 7, 2, 2, 'p').rect(11, 7, 2, 2, 'p');
+        g.rect(4, 8, 6, 1, 'm').px(3, 7, 'm').px(10, 7, 'm').rect(5, 9, 4, 1, 'm');
+        g.rect(6, 6, 2, 1, 'b');
+      },
+      back: (g) => g.rect(0, 11, 14, 1, 'd'),
+      top: (g) => g.rect(0, 0, 14, 12, 'c'),
+    }),
+    digitBlock('digit-3', 5, [-4.5, 38.5, 0], 5, 406),
+    digitBlock('digit-4', 5, [0, 39, 0], 1, 407),
+    digitBlock('digit-5', 5, [4.5, 38.5, 0], 9, 408),
+  ],
+};
+
+// ───────────── borrow-crow (canyon) ─────────────
+const CR = {
+  a: '#3d4268', b: '#2f3454', c: '#586092', d: '#232844', k: '#2b2433', w: '#ffffff',
+  y: '#f2b236', z: '#d9922a', p: '#ff9a8a', g: '#e8c46a', m: '#7a3b4a',
+  s: '#d3bd94', e: '#5b4631', l: '#ead9b4', q: '#c4ac80',
+};
+
+const borrowCrow: VoxelModel = {
+  parts: [
+    ...pair('leg', [3, 9, 3], [3.5, 4.5, 0], {
+      pal: CR, base: 'g', seed: 410,
+      front: (g) => g.rect(0, 7, 3, 2, 'z'),
+      side: (g) => g.rect(0, 7, 3, 2, 'z'),
+    }, 18),
+    box('body', [18, 16, 18], [0, 17, -1], {
+      pal: CR, base: 'aabc', weights: [5, 4, 2, 1], seed: 411,
+      front: (g) => {
+        // a lighter feathery belly
+        g.rect(4, 3, 10, 11, 'c').rect(5, 4, 8, 9, 'a');
+        for (const [x, y] of [[6, 5], [9, 7], [7, 9], [11, 6], [10, 11], [6, 12]] as const) g.px(x, y, 'c');
+      },
+      back: (g) => g.rect(0, 0, 18, 1, 'b').rect(3, 4, 12, 1, 'b').rect(3, 8, 12, 1, 'b'),
+      side: (g) => g.rect(0, 15, 18, 1, 'd'),
+      top: (g) => g.rect(4, 2, 10, 14, 'c'),
+    }),
+    ...pair('wing', [4, 13, 15], [11, 17, -1], {
+      pal: CR, base: 'aabc', weights: [5, 4, 3, 1], seed: 412,
+      front: (g) => g.rect(0, 12, 4, 1, 'd'),
+      side: (g) => {
+        for (const y of [3, 6, 9, 12]) g.rect(0, y, 15, 1, 'b');
+      },
+      back: (g) => g.rect(0, 12, 4, 1, 'd'),
+    }, 14),
+    // tail feathers fanned out behind
+    box('tail-1', [4, 3, 10], [-4.5, 15, -15], { pal: CR, base: 'abc', weights: [4, 3, 2], seed: 413, side: (g) => g.rect(0, 0, 10, 1, 'c') }, -8),
+    box('tail-2', [4, 3, 11], [0, 16, -16], { pal: CR, base: 'abc', weights: [4, 3, 2], seed: 414, side: (g) => g.rect(0, 0, 11, 1, 'c') }),
+    box('tail-3', [4, 3, 10], [4.5, 15, -15], { pal: CR, base: 'abc', weights: [4, 3, 2], seed: 415, side: (g) => g.rect(0, 0, 10, 1, 'c') }, 8),
+    box('head', [14, 14, 14], [0, 32, 2], {
+      pal: CR, base: 'aabc', weights: [5, 4, 2, 1], seed: 416,
+      front: (g) => {
+        // huge round eyes with big glints, soft cheeks and a gentle smile on both sides of the beak
+        g.rect(1, 3, 5, 5, 'w').rect(8, 3, 5, 5, 'w');
+        g.rect(2, 4, 3, 3, 'k').rect(9, 4, 3, 3, 'k');
+        g.px(2, 4, 'w').px(9, 4, 'w');
+        g.rect(0, 9, 2, 2, 'p').rect(12, 9, 2, 2, 'p');
+        g.px(3, 11, 'm').px(4, 12, 'm').px(5, 12, 'm').px(10, 11, 'm').px(9, 12, 'm').px(8, 12, 'm');
+      },
+      top: (g) => g.rect(5, 3, 4, 8, 'c'),
+      back: (g) => g.rect(0, 0, 14, 1, 'd'),
+    }),
+    box('crest', [4, 4, 6], [0, 41, 0], { pal: CR, base: 'bcb', weights: [3, 2, 1], seed: 417 }),
+    box('beak', [5, 4, 8], [0, 31, 13], {
+      pal: CR, base: 'y', seed: 418,
+      front: (g) => g.rect(0, 3, 5, 1, 'z').px(1, 1, 'z').px(3, 1, 'z'),
+      top: (g) => g.rect(1, 0, 3, 8, 'g'),
+      side: (g) => g.rect(0, 3, 8, 1, 'z'),
+    }),
+    // the stolen digit, dangling from the beak
+    box('digit-stolen', [6, 6, 6], [-9, 24.5, 13], {
+      pal: CR, base: 'sssq', weights: [5, 3, 2, 1], seed: 419,
+      front: (g) => stampDigit(g, 1, 0, 9, 1, 'e', 'l'),
+      top: (g) => g.rect(2, 0, 2, 2, 'q'),
+    }),
+  ],
+};
+
+// ───────────── thunder-engine (valley) ─────────────
+const TE = {
+  a: '#3f7f9a', b: '#336b83', c: '#5a9bb5', d: '#27526a', r: '#d9453b', s: '#b0372a', y: '#f2c94c', z: '#c9a23a',
+  k: '#2b2433', w: '#ffffff', p: '#ff9a8a', f: '#ffe9a0', g: '#6b6575', h: '#8e8898', m: '#7a3b4a', q: '#fff7e0', v: '#dce6f0',
+  n: '#3a3340', e: '#d9d3dc',
+};
+
+function wheel(name: string, x: number, z: number, r: number): BoxPart {
+  return box(name, [3, r * 2, r * 2], [x, r, z], {
+    pal: TE, base: 'r', seed: 420 + Math.round(z),
+    side: (g) => {
+      // a red tyre, an iron ring and four spokes around a brass hub
+      g.rect(0, 0, r * 2, r * 2, 'r').frame(1, 1, r * 2 - 2, r * 2 - 2, 's').rect(2, 2, r * 2 - 4, r * 2 - 4, 'h');
+      g.rect(r - 1, 2, 2, r * 2 - 4, 'g').rect(2, r - 1, r * 2 - 4, 2, 'g').rect(r - 1, r - 1, 2, 2, 'y');
+    },
+    front: (g) => g.rect(0, 0, 3, r * 2, 's'),
+  });
+}
+
+const thunderEngine: VoxelModel = {
+  parts: [
+    box('frame', [16, 3, 40], [0, 11.5, -6], { pal: TE, base: 'ngn', weights: [3, 3, 1], seed: 430 }),
+    wheel('wheel-l1', -9.5, 7, 5),
+    wheel('wheel-l2', -9.5, -2, 5),
+    wheel('wheel-r1', 9.5, 7, 5),
+    wheel('wheel-r2', 9.5, -2, 5),
+    box('boiler', [14, 13, 18], [0, 19.5, 5], {
+      pal: TE, base: 'aabc', weights: [5, 4, 2, 1], seed: 431,
+      front: (g) => {
+        // two big round headlights for eyes, rosy cheeks and a brass smile
+        g.rect(1, 2, 5, 5, 'w').rect(8, 2, 5, 5, 'w');
+        g.rect(2, 3, 3, 3, 'k').rect(9, 3, 3, 3, 'k');
+        g.px(2, 3, 'w').px(9, 3, 'w');
+        g.rect(0, 7, 2, 2, 'p').rect(12, 7, 2, 2, 'p');
+        g.rect(4, 9, 6, 1, 'm').px(3, 8, 'm').px(10, 8, 'm');
+        g.rect(2, 11, 10, 2, 'y').rect(2, 11, 10, 1, 'f');
+      },
+      top: (g) => {
+        for (const y of [3, 9, 15]) g.rect(0, y, 14, 1, 'z');
+      },
+      side: (g) => {
+        for (const x of [3, 9, 15]) g.rect(x, 0, 1, 13, 'z');
+        g.rect(0, 11, 18, 2, 'd');
+      },
+      back: (g) => g.rect(0, 11, 14, 2, 'd'),
+    }),
+    box('cab', [16, 17, 10], [0, 21.5, -9], {
+      pal: TE, base: 'aabc', weights: [5, 4, 2, 1], seed: 432,
+      side: (g) => g.rect(2, 3, 6, 6, 'd').rect(3, 4, 4, 4, 'f').rect(4, 4, 1, 4, 'd').rect(0, 14, 10, 3, 'b'),
+      back: (g) => g.rect(3, 3, 10, 6, 'd').rect(4, 4, 8, 4, 'f').rect(8, 4, 1, 4, 'd'),
+      front: (g) => g.rect(0, 14, 16, 3, 'b'),
+    }),
+    box('cab-roof', [18, 2, 12], [0, 31.5, -9], { pal: TE, base: 'rs', weights: [4, 1], seed: 433, front: (g) => g.rect(0, 1, 18, 1, 's') }),
+    box('chimney', [5, 9, 5], [0, 30.5, 10], {
+      pal: TE, base: 'gng', weights: [3, 2, 1], seed: 434, front: (g) => g.rect(0, 0, 5, 1, 'h'),
+    }),
+    box('chimney-cap', [7, 2, 7], [0, 36, 10], { pal: TE, base: 'y', seed: 435, front: (g) => g.rect(0, 0, 7, 1, 'f'), top: (g) => g.rect(2, 2, 3, 3, 'z') }),
+    box('steam', [7, 6, 7], [0, 41, 10], { pal: TE, base: 'qqv', weights: [4, 3, 2], seed: 436, front: (g) => g.rect(1, 2, 2, 2, 'e').rect(4, 3, 2, 2, 'v') }),
+    box('steam-2', [4, 4, 4], [4.5, 47, 9], { pal: TE, base: 'qv', weights: [3, 2], seed: 437 }),
+    box('cowcatcher', [14, 4, 5], [0, 6, 16.5], { pal: TE, base: 'rrs', weights: [4, 3, 1], seed: 438, front: (g) => g.rect(0, 1, 14, 1, 's').rect(0, 3, 14, 1, 's') }),
+    // two wagons of gold and coal on couplers; each hit uncouples one
+    box('coupler-1', [2, 2, 5], [0, 10.5, -17.5], { pal: TE, base: 'g', seed: 439 }),
+    box('wagon-1', [14, 8, 12], [0, 8, -24], {
+      pal: TE, base: 'ccab', weights: [4, 3, 2, 1], seed: 440,
+      side: (g) => g.rect(0, 0, 12, 1, 'h').rect(0, 7, 12, 1, 'd').rect(5, 1, 2, 6, 'b'),
+      front: (g) => g.rect(0, 0, 14, 1, 'h').rect(0, 7, 14, 1, 'd'),
+    }),
+    box('coal-1', [11, 3, 9], [0, 13.5, -24], { pal: { n: '#3a3340', g: '#6b6575', y: '#f6cf45', h: '#fff0a0' }, base: 'nnng', weights: [4, 3, 2, 1], seed: 441, top: (g) => g.px(2, 2, 'y').px(3, 2, 'h').px(7, 5, 'y').px(8, 5, 'h') }),
+    box('coupler-2', [2, 2, 5], [0, 10.5, -31.5], { pal: TE, base: 'g', seed: 442 }),
+    box('wagon-2', [14, 8, 12], [0, 8, -38], {
+      pal: TE, base: 'ccab', weights: [4, 3, 2, 1], seed: 443,
+      side: (g) => g.rect(0, 0, 12, 1, 'h').rect(0, 7, 12, 1, 'd').rect(5, 1, 2, 6, 'b'),
+      front: (g) => g.rect(0, 0, 14, 1, 'h').rect(0, 7, 14, 1, 'd'),
+    }),
+    box('coal-2', [11, 3, 9], [0, 13.5, -38], { pal: { y: '#f6cf45', h: '#fff0a0', z: '#c99a1a' }, base: 'yyz', weights: [4, 3, 2], seed: 444, top: (g) => g.px(3, 3, 'h').px(7, 5, 'h').px(5, 1, 'h') }),
+    ...[-24, -38].flatMap((z, i) => [
+      box(`cart-wheel-${i + 1}l`, [2, 6, 6], [-7.5, 3, z], { pal: TE, base: 'g', seed: 445 + i, side: (g) => g.rect(1, 1, 4, 4, 'h').px(2, 2, 'y') }),
+      box(`cart-wheel-${i + 1}r`, [2, 6, 6], [7.5, 3, z], { pal: TE, base: 'g', seed: 447 + i, side: (g) => g.rect(1, 1, 4, 4, 'h').px(2, 2, 'y') }),
+    ]),
+  ],
+};
+
+// ───────────── tower-warden (towers) ─────────────
+const TW = {
+  s: '#5d6e8c', t: '#52627f', u: '#6d7f9e', j: '#3a465c', b: '#8a5a2e', d: '#5e3a1c', a: '#a06b3a', m: '#aaa49a',
+  r: '#b4513c', q: '#9fd8ff', Q: '#d9f1ff', y: '#ffe37a',
+  k: '#2b2433', w: '#ffffff', f: '#e8b890', g: '#c99770', p: '#ff9a8a', n: '#7a3b2c',
+  o: '#f08a24', O: '#d9701c', h: '#f4f4f0', i: '#f2c94c', v: '#4a5568', V: '#38414f',
+};
+
+function towerFloor(n: number, w: number, d: number, y: number): BoxPart {
+  return box(`floor-${n}`, [w, 8, d], [0, y, 0], {
+    pal: TW, base: 'sstu', weights: [5, 4, 2, 2], seed: 450 + n,
+    front: (g) => {
+      g.rect(0, 0, w, 1, 'u').rect(0, 7, w, 1, 'j');
+      // courses of stone and a timber lintel
+      g.rect(0, 3, w, 1, 'j').rect(Math.floor(w / 3), 0, 1, 3, 'j').rect(Math.floor((2 * w) / 3), 4, 1, 3, 'j');
+      if (n === 1) {
+        // door
+        const x = Math.floor(w / 2) - 2;
+        g.rect(x, 2, 4, 6, 'd').rect(x + 1, 3, 2, 5, 'b').px(x + 2, 5, 'i');
+      } else {
+        // window
+        const x = Math.floor(w / 2) - 2;
+        g.rect(x, 2, 4, 4, 'd').rect(x + 1, 3, 2, 2, 'q').px(x + 1, 3, 'Q');
+      }
+    },
+    side: (g) => g.rect(0, 0, d, 1, 'u').rect(0, 7, d, 1, 'j').rect(0, 3, d, 1, 'j'),
+    back: (g) => g.rect(0, 3, w, 1, 'j').rect(0, 7, w, 1, 'j'),
+    top: (g) => g.rect(1, 1, w - 2, d - 2, 'u'),
+  });
+}
+
+const towerWarden: VoxelModel = {
+  parts: [
+    towerFloor(1, 24, 18, 4),
+    towerFloor(2, 22, 16, 12),
+    towerFloor(3, 20, 14, 20),
+    // scaffolding: the top is not finished yet
+    box('scaffold-1', [2, 14, 2], [-9.5, 31, 8], { pal: TW, base: 'bba', weights: [3, 2, 1], seed: 453 }),
+    box('scaffold-2', [2, 14, 2], [9.5, 31, 8], { pal: TW, base: 'bba', weights: [3, 2, 1], seed: 454 }),
+    box('scaffold-3', [21, 2, 2], [0, 36, 8], { pal: TW, base: 'bba', weights: [3, 2, 1], seed: 455 }),
+    ...pair('leg', [4, 5, 4], [2.5, 26.5, 0], { pal: TW, base: 'v', seed: 456, front: (g) => g.rect(0, 3, 4, 2, 'd') }, 12),
+    box('body', [10, 8, 6], [0, 33, 0], {
+      pal: TW, base: 'o', seed: 457,
+      front: (g) => {
+        // hi-vis builder's vest with two reflective stripes and a tool belt
+        g.rect(0, 2, 10, 1, 'i').rect(0, 5, 10, 1, 'i').rect(4, 0, 2, 8, 'O');
+        g.rect(0, 7, 10, 1, 'b').px(5, 7, 'i');
+      },
+      back: (g) => g.rect(0, 7, 10, 1, 'b'),
+      side: (g) => g.rect(0, 7, 6, 1, 'b'),
+    }),
+    ...pair('arm', [3, 8, 3], [6.5, 33, 0], { pal: TW, base: 'o', seed: 458, front: (g) => g.rect(0, 5, 3, 3, 'f'), side: (g) => g.rect(0, 5, 3, 3, 'f') }, -26),
+    box('head', [10, 8, 9], [0, 41, 0], {
+      pal: TW, base: 'f', seed: 459,
+      front: (g) => {
+        g.rect(1, 2, 3, 3, 'w').rect(6, 2, 3, 3, 'w');
+        g.rect(2, 3, 2, 2, 'k').rect(6, 3, 2, 2, 'k');
+        g.px(2, 3, 'w').px(6, 3, 'w');
+        g.rect(0, 5, 2, 1, 'p').rect(8, 5, 2, 1, 'p');
+        // a smile under a big friendly moustache of mortar
+        g.rect(3, 6, 4, 1, 'n').px(2, 5, 'n').px(7, 5, 'n');
+      },
+      side: (g) => g.px(4, 4, 'g'),
+    }),
+    box('hat', [12, 4, 12], [0, 47, 0], {
+      pal: TW, base: 'hhi', weights: [5, 3, 1], seed: 460,
+      front: (g) => g.rect(0, 0, 12, 1, 'i').rect(4, 1, 4, 3, 'i').rect(5, 2, 2, 1, 'w'),
+      side: (g) => g.rect(0, 3, 12, 1, 'i'),
+      top: (g) => g.rect(5, 0, 2, 12, 'i'),
+    }),
+    // a flag on a pole, planted at the back corner of the top floor
+    box('flag-pole', [1, 20, 1], [-8, 34, -4], { pal: TW, base: 'b', seed: 461 }),
+    box('flag', [7, 5, 1], [-11.5, 41.5, -4], { pal: TW, base: 'rrs', weights: [4, 2, 1], seed: 462, front: (g) => g.rect(0, 2, 7, 1, 'i') }, 6),
+    // the builder's hammer, held out to the side
+    box('hammer', [2, 7, 2], [8, 28, 3], { pal: TW, base: 'b', seed: 463 }, -26),
+    box('hammer-head', [5, 3, 3], [8, 33, 3], { pal: TW, base: 'mmj', weights: [4, 2, 1], seed: 464 }, -26),
+  ],
+};
+
+// ───────────── well-spirit (wells) ─────────────
+const WS = {
+  a: '#5fb7ee', b: '#4aa0dc', c: '#8ad2f7', d: '#2f7fc0', e: '#d6f3ff',
+  k: '#2b2433', w: '#ffffff', p: '#ff9aa8', m: '#2b5f9a',
+  s: '#a9b5b8', t: '#98a5a9', u: '#bcc7c9', j: '#7d888c', g: '#6fa05a', n: '#3d9be9', o: '#6cbcf5',
+};
+
+const wellSpirit: VoxelModel = {
+  parts: [
+    // the stone ring of the well, with a bit of moss
+    box('rim-front', [26, 8, 4], [0, 4, 11], {
+      pal: WS, base: 'sstu', weights: [4, 3, 2, 2], seed: 470,
+      front: (g) => g.rect(0, 0, 26, 1, 'u').rect(0, 7, 26, 1, 'j').rect(8, 1, 1, 6, 'j').rect(17, 1, 1, 6, 'j').px(3, 6, 'g').px(4, 6, 'g').px(20, 5, 'g'),
+      top: (g) => g.rect(0, 0, 26, 4, 'u'),
+    }),
+    box('rim-back', [26, 8, 4], [0, 4, -11], { pal: WS, base: 'sstu', weights: [4, 3, 2, 2], seed: 471, front: (g) => g.rect(0, 0, 26, 1, 'u'), top: (g) => g.rect(0, 0, 26, 4, 'u') }),
+    box('rim-l', [4, 8, 18], [-11, 4, 0], { pal: WS, base: 'sstu', weights: [4, 3, 2, 2], seed: 472, side: (g) => g.rect(0, 0, 18, 1, 'u').rect(0, 7, 18, 1, 'j').rect(9, 1, 1, 6, 'j'), top: (g) => g.rect(0, 0, 4, 18, 'u') }),
+    box('rim-r', [4, 8, 18], [11, 4, 0], { pal: WS, base: 'sstu', weights: [4, 3, 2, 2], seed: 473, side: (g) => g.rect(0, 0, 18, 1, 'u').rect(0, 7, 18, 1, 'j').rect(9, 1, 1, 6, 'j'), top: (g) => g.rect(0, 0, 4, 18, 'u') }),
+    box('water', [18, 2, 18], [0, 7, 0], {
+      pal: WS, base: 'nno', weights: [4, 3, 1], seed: 474,
+      top: (g) => {
+        // ripples
+        g.rect(3, 4, 5, 1, 'o').rect(10, 8, 6, 1, 'o').rect(5, 12, 4, 1, 'o').rect(12, 3, 3, 1, 'o');
+      },
+    }),
+    box('body', [12, 16, 10], [0, 16, 0], {
+      pal: WS, base: 'aabc', weights: [5, 3, 2, 2], seed: 475,
+      front: (g) => {
+        // a lighter belly and gentle wave lines
+        g.rect(3, 3, 6, 9, 'c');
+        g.rect(0, 13, 12, 1, 'd').rect(2, 7, 3, 1, 'e').rect(7, 10, 3, 1, 'e').rect(1, 15, 10, 1, 'b');
+      },
+      side: (g) => g.rect(0, 13, 10, 1, 'd'),
+    }),
+    ...pair('arm', [3, 10, 3], [7.5, 19, 0], { pal: WS, base: 'abc', weights: [4, 3, 2], seed: 476, front: (g) => g.rect(0, 8, 3, 2, 'c'), side: (g) => g.rect(0, 8, 3, 2, 'c') }, -24),
+    box('head', [12, 11, 11], [0, 29.5, 0], {
+      pal: WS, base: 'aabc', weights: [5, 3, 2, 2], seed: 477,
+      front: (g) => {
+        g.rect(2, 3, 4, 4, 'w').rect(7, 3, 4, 4, 'w');
+        g.rect(3, 4, 3, 3, 'k').rect(7, 4, 3, 3, 'k');
+        g.px(3, 4, 'w').px(7, 4, 'w');
+        g.rect(0, 7, 2, 2, 'p').rect(10, 7, 2, 2, 'p');
+        g.rect(4, 8, 4, 1, 'm').px(3, 7, 'm').px(8, 7, 'm').rect(5, 9, 2, 1, 'm');
+        g.rect(2, 1, 8, 1, 'c');
+      },
+      top: (g) => g.rect(4, 3, 4, 5, 'c'),
+    }),
+    box('drop-top', [4, 5, 4], [0, 37.5, 0], { pal: WS, base: 'ac', weights: [3, 2], seed: 478, front: (g) => g.rect(1, 1, 1, 2, 'e') }),
+    box('drop-tip', [2, 3, 2], [0, 41.5, 0], { pal: WS, base: 'c', seed: 479 }),
+    box('bubble-1', [3, 3, 3], [-12, 30, 5], { pal: WS, base: 'ee', seed: 480, front: (g) => g.px(0, 0, 'w').px(1, 1, 'c') }),
+    box('bubble-2', [2, 2, 2], [13, 34, -2], { pal: WS, base: 'ee', seed: 481, front: (g) => g.px(0, 0, 'w') }),
+    box('bubble-3', [2, 2, 2], [-10, 38, -4], { pal: WS, base: 'ec', seed: 482 }),
+  ],
+};
+
 export const BOSSES: Record<BossKind, VoxelModel> = {
   'sand-worm': sandWorm,
   treant,
@@ -301,4 +664,9 @@ export const BOSSES: Record<BossKind, VoxelModel> = {
   'stone-giant': stoneGiant,
   'cave-dragon': caveDragon,
   'fire-king': fireKing,
+  'digit-golem': digitGolem,
+  'borrow-crow': borrowCrow,
+  'thunder-engine': thunderEngine,
+  'tower-warden': towerWarden,
+  'well-spirit': wellSpirit,
 };

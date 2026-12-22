@@ -116,3 +116,18 @@ describe('mining block cracking', () => {
     expect(paletteForBlock('stone')).toBe('stone');
   });
 });
+
+describe('math island blocks are placeable', () => {
+  const MATH = ['number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass'] as const;
+  it('every math block id is placeable', () => {
+    for (const id of MATH) expect(isPlaceable(id), id).toBe(true);
+  });
+  it('the welcome chest blocks (number stone 6, terracotta 4) fill the hotbar', () => {
+    const slots = syncHotbar([], { 'number-stone': 6, terracotta: 4 });
+    expect(slots).toEqual(['number-stone', 'terracotta']);
+  });
+  it('math blocks come after the word blocks so they never push the common ones out', () => {
+    const slots = syncHotbar([], { grass: 3, dirt: 3, 'number-stone': 6 });
+    expect(slots).toEqual(['grass', 'dirt', 'number-stone']);
+  });
+});

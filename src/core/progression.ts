@@ -1,12 +1,14 @@
 import type {
-  AchievementId, BiomeDef, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseType, ItemProgress, Rng,
+  AchievementId, BiomeDef, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseType, ItemKind, ItemProgress, Rng,
   SaveState, SkinId,
 } from './types';
 import { SENTENCE_LADDER } from './types';
 import { applyOutcomeForKind, exerciseTypeFor, FAST_TRACK_MS, LEARNED_LEVEL, newProgress } from './mastery';
+import type { OutcomeOptions } from './mastery';
 import { gainHeart } from './hearts';
 import { addXp, invCount, mobsWaiting, XP } from './economy';
 import { ALL_BIOME_IDS, previousDayKey, todayKey } from './state';
+import { islandOf, isWordItemId } from './islands';
 
 /**
  * Boss, biome unlocks, per-exercise bookkeeping, achievements.
@@ -26,8 +28,13 @@ export const BOSS = {
   maxReadyItems: 30,
 } as const;
 
-/** Hearts come back by spelling: every Nth correct answer (outside recovery) restores one. */
-export const HEARTS_REGEN = { everyCorrect: 5 } as const;
+/**
+ * Hearts come back by answering (gameplay §3.3): every correct answer outside recovery adds points
+ * (state.heartPoints), a heart per `pointsPerHeart`. Words, sentences and math levels give `points`,
+ * a multiplication fact `factPoints` (5 quick facts must not refill a heart). For word-only play this
+ * is the old "every 5th correct answer" rule (`everyCorrect`, kept as the derived figure).
+ */
+export const HEARTS_REGEN = { pointsPerHeart: 10, points: 2, factPoints: 1, everyCorrect: 5 } as const;
 
 function currentBuiltin(state: SaveState, content: ContentItem[]): ContentItem[] {
   return content.filter((c) => c.source === 'builtin' && c.biome === state.biomes.current);
@@ -120,7 +127,7 @@ const SENTENCE_TYPES: ReadonlySet<ExerciseType> = new Set(SENTENCE_LADDER);
 
 /**
  * Records one answered exercise: mastery progress, pendingMisses (wrong, not a current mob),
- * +2 XP when correct, a heart back on every HEARTS_REGEN.everyCorrect-th correct answer,
+ * +2 XP when correct, +2 heart points (a heart per HEARTS_REGEN.pointsPerHeart, i.e. every 5th correct word),
  * totals, today's DailyStat and the day streak.
  * context 'recovery': only stats/streak change (recovery never moves mastery or adds misses).
  */
@@ -133,6 +140,8 @@ export function recordExercise(state: SaveState, outcome: ExerciseOutcome, now: 
     timeMs: outcome.timeMs,
     masteryTimeMs: outcome.timeMs,
     statsOnly: opts.context === 'recovery',
+    points: HEARTS_REGEN.points,
+    xp: XP.correct,
   }, now);
 }
 
@@ -152,12 +161,15 @@ export function recordEventWord(state: SaveState, itemId: string, outcome: Event
     timeMs,
     masteryTimeMs: Math.max(timeMs, FAST_TRACK_MS),
     statsOnly: outcome === 'practice',
+    points: HEARTS_REGEN.points,
+    xp: XP.correct,
   }, now);
 }
 
-interface Answer {
+/** One answer, as applyAnswer records it (word, sentence or math item). */
+export interface Answer {
   id: string;
-  kind: ContentItem['kind'];
+  kind: ItemKind;
   correct: boolean;
   /** Counted toward today's minutes. */
   timeMs: number;
@@ -165,17 +177,37 @@ interface Answer {
   masteryTimeMs: number;
   /** Recovery / practice: stats and streak only. */
   statsOnly: boolean;
+  /** Heart points of a correct answer: HEARTS_REGEN.points, or factPoints for a multiplication fact. */
+  points: 1 | 2;
+  /** XP of a correct answer (XP.correct; math: core/math-outcome.ts mathXpOf). */
+  xp: number;
+  /** Math only: the fast-track decision and the help rule (mastery.ts OutcomeOptions). */
+  mastery?: OutcomeOptions;
 }
 
-/** The one place an answer changes the save: mastery, misses, XP, heart regen, stats, streak. */
-function applyAnswer(state: SaveState, a: Answer, now: number): void {
+/** Adds heart points; a full counter turns into one heart (wasted at full hearts, as before). */
+function addHeartPoints(state: SaveState, points: number): void {
+  const cur = Number.isFinite(state.heartPoints) && state.heartPoints > 0 ? state.heartPoints : 0;
+  let next = cur + points;
+  if (next >= HEARTS_REGEN.pointsPerHeart) {
+    gainHeart(state);
+    next = (next - HEARTS_REGEN.pointsPerHeart) % HEARTS_REGEN.pointsPerHeart;
+  }
+  state.heartPoints = next;
+}
+
+/**
+ * The one place an answer changes the save: mastery, misses, XP, heart points, stats, streak.
+ * Shared by the word island (recordExercise, recordEventWord) and the math island (math-outcome.ts).
+ */
+export function applyAnswer(state: SaveState, a: Answer, now: number): void {
   const { id, correct } = a;
   if (!a.statsOnly) {
     const p: ItemProgress = state.progress[id] ?? newProgress(now);
-    state.progress[id] = applyOutcomeForKind(p, a.kind, correct, a.masteryTimeMs, now);
+    state.progress[id] = applyOutcomeForKind(p, a.kind, correct, a.masteryTimeMs, now, a.mastery);
     if (correct) {
-      addXp(state, XP.correct);
-      if ((state.stats.totalCorrect + 1) % HEARTS_REGEN.everyCorrect === 0) gainHeart(state);
+      addXp(state, a.xp);
+      addHeartPoints(state, a.points);
     } else if (!state.night.mobs.includes(id) && !state.night.pendingMisses.includes(id)) {
       state.night.pendingMisses.push(id);
     }
@@ -216,9 +248,9 @@ export interface AchievementHints {
   outcome?: ExerciseOutcome;
 }
 
-/** Distinct items answered correctly at least once ("words I know"). */
+/** Distinct word-island items answered correctly at least once ("words I know"; math items never count). */
 export function knownItems(state: SaveState): number {
-  return Object.values(state.progress).filter((p) => p.correct > 0).length;
+  return Object.entries(state.progress).filter(([id, p]) => isWordItemId(id) && p.correct > 0).length;
 }
 
 const RULES: Record<AchievementId, (s: SaveState, h: AchievementHints) => boolean> = {
@@ -236,12 +268,22 @@ const RULES: Record<AchievementId, (s: SaveState, h: AchievementHints) => boolea
   'perfect-round': (_s, h) => !!h.perfectRound,
   'builder-100': (s) => s.stats.blocksPlaced >= 100,
   'builder-1000': (s) => s.stats.blocksPlaced >= 1000,
-  'quest-done': (s) => s.parentLists.some((l) => l.questDone),
+  // a parent-list quest (word island) or a builder's order (math island, core/math-order.ts)
+  'quest-done': (s) => s.parentLists.some((l) => l.questDone) || !!islandOf(s, 'math')?.orderDay,
   'dictation-master': (s, h) =>
     !!h.outcome && h.outcome.correct && h.outcome.spec.type === 'dictation' &&
     (s.progress[h.outcome.spec.itemId]?.level ?? 0) >= 3,
   'robot-fixer': (_s, h) => !!h.outcome && h.outcome.correct && h.outcome.spec.type === 'broken-ai',
-  'all-biomes': (s) => ALL_BIOME_IDS.every((b) => s.biomes.bossesBeaten.includes(b)),
+  // the word island's six bosses, read through islandOf so it also holds while the word island is parked
+  'all-biomes': (s) => {
+    const w = islandOf(s, 'word');
+    return !!w && ALL_BIOME_IDS.every((b) => w.biomes.bossesBeaten.includes(b));
+  },
+  // both forks of the math island (towers and wells) beaten; the earlier math biomes are on the way there
+  'math-all-biomes': (s) => {
+    const m = islandOf(s, 'math');
+    return !!m && m.biomes.bossesBeaten.includes('towers') && m.biomes.bossesBeaten.includes('wells');
+  },
 };
 
 /**

@@ -7,8 +7,13 @@
  *    exercises either through __hgram.answerCurrent or by real taps.
  */
 import { test as base, expect, type Page, type BrowserContext } from '@playwright/test';
+import type { Channel, IslandId, IslandState, MathExerciseRef, MathExerciseSpec, MathOutcome, TimerKey } from '../../src/core/types';
+import type { FuseDebug } from '../../src/app/contracts';
+import type { MathTap } from '../../src/ui/screens/math/game-api';
+import { MATH_HOOKS, idbGet, idbKeys, loadV1SaveFixture, type V1LoadOpts } from './math-helpers';
 
 export { expect };
+export type { MathTap };
 
 export interface InitOpts {
   /** false => speechSynthesis exists but has NO voices at all (no Hebrew voice). */
@@ -92,6 +97,34 @@ export const test = base.extend<{ game: Game }>({
 
 // ───────────── the Game driver ─────────────
 
+export interface UrlOpts {
+  seed?: number;
+  /** ?fakeclock=1: the game clock is manual (fuses and exercise times); advance it with game.advanceClock. */
+  fakeclock?: boolean;
+  /** Extra query parameters, appended in order. */
+  query?: Record<string, string | number | boolean>;
+}
+
+/** The URL every spec opens: `<path>?testhooks=1&seed=<n>[&fakeclock=1][&extra…]`. */
+export function gameUrl(path = '/', o: UrlOpts = {}): string {
+  const q = new URLSearchParams();
+  q.set('testhooks', '1');
+  q.set('seed', String(o.seed ?? 7));
+  if (o.fakeclock) q.set('fakeclock', '1');
+  for (const [k, v] of Object.entries(o.query ?? {})) q.set(k, String(v));
+  return `${path}?${q.toString()}`;
+}
+
+export interface MathPlayOpts {
+  /** ExerciseContext of the run (default 'mining'). */
+  context?: string;
+  /**
+   * The hook's `timed` flag (default false). `false` forces the fuse off. A fuse appears only when this is true AND
+   * the context is timed in the real rules: 'boss' or 'warmup' (a 'mob' only when the item is in night.fast).
+   */
+  timed?: boolean;
+}
+
 export const ALL_SCREENS = [
   'splash', 'onboarding', 'world', 'mining', 'crafting', 'inventory', 'night', 'boss',
   'recovery', 'quest', 'achievements', 'skins', 'share', 'map',
@@ -105,9 +138,9 @@ export class Game {
   constructor(readonly page: Page) {}
 
   /** Open the game. onboarded=true skips the 3 onboarding steps through the state hook. */
-  async open(opts: { seed?: number; onboarded?: boolean; path?: string } = {}): Promise<void> {
-    const { seed = 7, onboarded = true, path = '/' } = opts;
-    await this.page.goto(`${path}?testhooks=1&seed=${seed}`);
+  async open(opts: { seed?: number; onboarded?: boolean; path?: string; fakeclock?: boolean; query?: UrlOpts['query'] } = {}): Promise<void> {
+    const { seed = 7, onboarded = true, path = '/', fakeclock, query } = opts;
+    await this.page.goto(gameUrl(path, { seed, fakeclock, query }));
     await this.page.waitForFunction(() => !!(window as unknown as { __hgram?: unknown }).__hgram, null, { timeout: 30_000 });
     await this.page.waitForSelector('#ui [data-testid^="screen-"], #ui .screen', { timeout: 30_000 });
     if (onboarded) {
@@ -116,9 +149,9 @@ export class Game {
     }
   }
 
-  async reopen(opts: { seed?: number; path?: string } = {}): Promise<void> {
-    const { seed = 7, path = '/' } = opts;
-    await this.page.goto(`${path}?testhooks=1&seed=${seed}`);
+  async reopen(opts: { seed?: number; path?: string; fakeclock?: boolean; query?: UrlOpts['query'] } = {}): Promise<void> {
+    const { seed = 7, path = '/', fakeclock, query } = opts;
+    await this.page.goto(gameUrl(path, { seed, fakeclock, query }));
     await this.page.waitForFunction(() => !!(window as unknown as { __hgram?: unknown }).__hgram, null, { timeout: 30_000 });
     await this.page.waitForSelector('#ui .screen', { timeout: 30_000 });
     await this.tapSplashIfShown();
@@ -213,6 +246,7 @@ export class Game {
   async solveByTaps(wrong = false): Promise<any> {
     const p = this.page;
     const spec = await this.waitExercise();
+    if (spec.game !== undefined) { await this.driveMath(wrong); return spec; } // a math game: keypad and tiles
     const answer: string = spec.answer;
     const wrongLetter = (not: string) => ['ק', 'ז', 'צ', 'ם'].find((c) => !not.includes(c)) ?? 'ק';
     switch (spec.type) {
@@ -331,6 +365,263 @@ export class Game {
       await decline.waitFor({ state: 'visible', timeout: 1500 });
       await decline.click();
     } catch { /* no dialog */ }
+  }
+
+  // ───────────── math island (E0) ─────────────
+  // Everything below drives window.__hgram hooks of plan section D (A1) and the real math UI.
+
+  /** Dotted hook paths (MATH_HOOKS) that are not functions on this build. Empty = the contract is complete. */
+  async missingHooks(names: readonly string[] = MATH_HOOKS): Promise<string[]> {
+    return this.page.evaluate((list) => {
+      const hg = (window as any).__hgram;
+      return list.filter((path) => {
+        let o = hg;
+        for (const part of path.split('.')) { o = o?.[part]; }
+        return typeof o !== 'function';
+      });
+    }, [...names]);
+  }
+
+  /** Throws a clear error naming the missing hook(s) instead of a bare "x is not a function". */
+  async requireHooks(...names: string[]): Promise<void> {
+    const missing = await this.missingHooks(names);
+    if (missing.length) throw new Error(`test hook missing on window.__hgram: ${missing.join(', ')} (A1, src/app/testhooks.ts, plan section D)`);
+  }
+
+  /** The island the child is on. */
+  async island(): Promise<IslandId> {
+    await this.requireHooks('island');
+    return this.page.evaluate(() => (window as any).__hgram.island());
+  }
+
+  /** A clone of one island's state (works for the parked island); null when it was never visited. */
+  async islandState(id: IslandId): Promise<IslandState | null> {
+    await this.requireHooks('islandState');
+    return this.page.evaluate((i) => (window as any).__hgram.islandState(i), id);
+  }
+
+  /** The WorldView debug snapshot (blocks, mobs, island, fastMobs, …). */
+  world(): Promise<any> {
+    return this.page.evaluate(() => (window as any).__hgram.world());
+  }
+
+  /**
+   * Switch islands and wait until the new island shows on the world screen.
+   * viaUi=false: the hook (the same ctx.switchIsland as the map button, without the portal animation).
+   * viaUi=true: world → map button → island tab → switch-island, with real taps.
+   */
+  async switchIsland(to: IslandId, o: { viaUi?: boolean } = {}): Promise<void> {
+    const p = this.page;
+    if ((await this.island()) !== to) {
+      if (o.viaUi) {
+        if ((await this.screen()) !== 'map') {
+          if ((await this.screen()) !== 'world') await this.go('world');
+          await p.locator(tid('btn-map')).tap();
+          await expect(p.locator('#ui')).toHaveAttribute('data-screen', 'map');
+        }
+        await p.locator(tid(`island-tab-${to}`)).tap();
+        await p.locator(tid('switch-island')).tap();
+      } else {
+        await this.requireHooks('switchIsland');
+        await p.evaluate((i) => (window as any).__hgram.switchIsland(i), to);
+      }
+    }
+    await expect(p.locator('#ui')).toHaveAttribute('data-screen', 'world', { timeout: 15_000 });
+    await p.waitForFunction((i) => (window as any).__hgram.world().island === i, to, { timeout: 15_000 });
+  }
+
+  /** Per-key timer adaptation state (SaveState.timers). */
+  timers(): Promise<Partial<Record<TimerKey, { factor: number; ratios: number[]; timeoutsInRow: number }>>> {
+    return this.page.evaluate(() => (window as any).__hgram.timers());
+  }
+
+  /** Mark math items as learned (correct ≥ 2, box 1, not due): boss-readiness setups. */
+  async learnMath(ids: readonly string[], level = 2): Promise<void> {
+    await this.requireHooks('math.learn');
+    await this.page.evaluate(([i, l]) => (window as any).__hgram.math.learn(i, l), [[...ids], level] as const);
+  }
+
+  /** Set the current island's night: mobs (item ids) and which of them are fast. */
+  async forceNight(mobs: readonly string[], fast: readonly string[] = []): Promise<void> {
+    await this.requireHooks('forceNight');
+    await this.page.evaluate(([m, f]) => (window as any).__hgram.forceNight(m, f), [[...mobs], [...fast]] as const);
+  }
+
+  /** The spec of a ref, generated in the page (what the running app would generate). */
+  async generateMath(ref: MathExerciseRef): Promise<MathExerciseSpec> {
+    await this.requireHooks('math.generate');
+    return this.page.evaluate((r) => (window as any).__hgram.math.generate(r), ref);
+  }
+
+  /**
+   * Open one math exercise through the full play path (mastery, drops, hearts are settled when it ends) and wait
+   * until it is on screen. Its outcome arrives later: `await game.mathOutcome()` after the exercise was finished.
+   */
+  async openMath(ref: MathExerciseRef, o: MathPlayOpts = {}): Promise<MathExerciseSpec> {
+    await this.requireHooks('math.play');
+    await this.page.evaluate(([r, context, timed]) => {
+      const w = window as any;
+      w.__mathResult = null;
+      w.__mathPlay = w.__hgram.math.play(r, context, timed).then(
+        (ok: unknown) => { w.__mathResult = { ok }; },
+        (e: any) => { w.__mathResult = { err: String(e?.stack ?? e) }; },
+      );
+    }, [ref, o.context ?? 'mining', o.timed ?? false] as const);
+    await this.page.waitForFunction(() => {
+      const w = window as any;
+      return w.__hgram.currentExercise() !== null || !!w.__mathResult?.err;
+    }, null, { timeout: 15_000 });
+    const failed = await this.page.evaluate(() => (window as any).__mathResult?.err as string | undefined);
+    if (failed) throw new Error(`math.play rejected: ${failed}`);
+    return this.waitExercise();
+  }
+
+  /** The MathOutcome of the exercise started by openMath, once it has been finished. */
+  async mathOutcome(timeout = 15_000): Promise<MathOutcome> {
+    const h = await this.page.waitForFunction(() => (window as any).__mathResult ?? false, null, { timeout });
+    const r = (await h.jsonValue()) as { ok?: any; err?: string };
+    if (r.err) throw new Error(`math.play rejected: ${r.err}`);
+    // math.play may resolve with the outcome itself or a settle result that carries it
+    return (r.ok?.outcome ?? r.ok) as MathOutcome;
+  }
+
+  /** The taps that solve the current math exercise from its state now; null when none is open. */
+  async mathTaps(): Promise<MathTap[] | null> {
+    await this.requireHooks('mathTaps');
+    return this.page.evaluate(() => (window as any).__hgram.mathTaps());
+  }
+
+  /** One tap that is wrong for the next expected entry; null if none applies. */
+  async mathWrongTap(): Promise<MathTap | null> {
+    await this.requireHooks('mathWrongTap');
+    return this.page.evaluate(() => (window as any).__hgram.mathWrongTap());
+  }
+
+  /** One real touch tap on a testid. */
+  async tapTestid(testid: string): Promise<void> {
+    await this.page.locator(tid(testid)).first().tap();
+  }
+
+  /**
+   * Solve the open math exercise with real touch taps on its keypad and tiles.
+   * upTo: stop after that many taps (to look at a mid-state). onTap: called after every tap (assert carry blocks etc.).
+   * requery: ask the game for the solution again before every tap (it is then always "from the current state").
+   */
+  async tapSolution(o: { upTo?: number; requery?: boolean; onTap?: (tap: MathTap, index: number) => Promise<void> } = {}): Promise<MathTap[]> {
+    const first = await this.mathTaps();
+    expect(first, 'no math exercise is open (mathTaps() is null)').not.toBeNull();
+    const done: MathTap[] = [];
+    const total = first!.length;
+    const n = Math.min(o.upTo ?? total, total);
+    for (let i = 0; i < n; i++) {
+      const tap = o.requery ? (await this.mathTaps())?.[0] : first![i];
+      if (!tap) break;
+      await this.tapTestid(tap.testid);
+      done.push(tap);
+      if (o.onTap) await o.onTap(tap, i);
+    }
+    return done;
+  }
+
+  /** One wrong real tap for the next expected entry. Returns the tap, or null when the game offers none. */
+  async tapWrong(): Promise<MathTap | null> {
+    const tap = await this.mathWrongTap();
+    if (tap) await this.tapTestid(tap.testid);
+    return tap;
+  }
+
+  /**
+   * Make the open math exercise a miss with real taps: wrong taps until the feedback panel shows.
+   * Vertical games reveal a cell after two wrong digits in it; a choice or tile game ends on one wrong tile;
+   * a field game (the well, fact typing) needs its entry confirmed, so from the second wrong tap on the
+   * enabled ✔ key is tapped too.
+   */
+  async tapUntilMiss(maxTaps = 8): Promise<void> {
+    const feedback = this.page.locator(tid('exercise-feedback'));
+    const ok = this.page.locator(`${tid('mkey-ok')}:not([disabled])`);
+    for (let i = 0; i < maxTaps; i++) {
+      if (await feedback.count()) return;
+      const tap = await this.tapWrong();
+      if (!tap) break;
+      await this.page.waitForTimeout(80);
+      if (i >= 1 && !(await feedback.count()) && (await ok.count())) await ok.first().tap();
+      await this.page.waitForTimeout(80);
+    }
+    await expect(feedback, 'wrong taps never produced the miss feedback').toBeVisible({ timeout: 5000 });
+  }
+
+  /** Solve (or fail) the math exercise that is open, with real taps. Does not close the overlay. */
+  async driveMath(wrong = false): Promise<void> {
+    if (wrong) await this.tapUntilMiss();
+    else await this.tapSolution();
+  }
+
+  /** waitExercise + real taps (correct or wrong). Returns the spec. */
+  async solveMathByTaps(wrong = false): Promise<MathExerciseSpec> {
+    const spec = await this.waitExercise();
+    await this.driveMath(wrong);
+    return spec;
+  }
+
+  /** The fuse of the current exercise (word or math); null when untimed. */
+  async fuse(): Promise<FuseDebug | null> {
+    await this.requireHooks('fuse');
+    return this.page.evaluate(() => (window as any).__hgram.fuse());
+  }
+
+  /** Wait until the current exercise has a fuse and return it. */
+  async waitFuse(timeout = 10_000): Promise<FuseDebug> {
+    await this.requireHooks('fuse');
+    const h = await this.page.waitForFunction(() => (window as any).__hgram.fuse() ?? false, null, { timeout });
+    return (await h.jsonValue()) as FuseDebug;
+  }
+
+  /** True under ?fakeclock=1. */
+  async clockIsFake(): Promise<boolean> {
+    await this.requireHooks('clock.fake');
+    return this.page.evaluate(() => (window as any).__hgram.clock.fake());
+  }
+
+  /**
+   * Advance the manual game clock (runs the fuse and exercise-time ticks).
+   * step: advance in chunks of that many ms, so ticks and pauses happen in order (default: one jump).
+   */
+  async advanceClock(ms: number, o: { step?: number } = {}): Promise<void> {
+    if (!(await this.clockIsFake())) throw new Error('advanceClock needs the manual clock: open the game with { fakeclock: true } (?fakeclock=1)');
+    const step = o.step && o.step > 0 ? o.step : ms;
+    let left = ms;
+    while (left > 0) {
+      const d = Math.min(step, left);
+      await this.page.evaluate((x) => (window as any).__hgram.clock.advance(x), d);
+      left -= d;
+    }
+  }
+
+  /** Advance the fake clock to limit + 1 ms on the current fuse; false when there is none. */
+  async expireFuse(): Promise<boolean> {
+    await this.requireHooks('expireFuse');
+    return this.page.evaluate(() => (window as any).__hgram.expireFuse());
+  }
+
+  // ───────────── IndexedDB and the v1 fixture ─────────────
+
+  /** Raw record of `hgram-<channel>` (default dev, store 'state'); undefined when absent. */
+  idbGet(key: string, store: 'state' | 'audio' = 'state', channel: Channel = 'dev'): Promise<unknown> {
+    return idbGet(this.page, channel, store, key);
+  }
+  idbKeys(store: 'state' | 'audio' = 'state', channel: Channel = 'dev'): Promise<string[]> {
+    return idbKeys(this.page, channel, store);
+  }
+
+  /**
+   * Boot the real app on the T2 v1 fixture (a months-old word-island save): seeds IndexedDB first, then opens the
+   * game, taps through the splash and lands on the world. Returns the fixture record that was seeded.
+   */
+  async openWithV1Fixture(o: V1LoadOpts & { seed?: number; fakeclock?: boolean } = {}): Promise<any> {
+    const record = await loadV1SaveFixture(this.page, o);
+    await this.reopen({ seed: o.seed, path: o.path, fakeclock: o.fakeclock });
+    await expect(this.page.locator('#ui')).toHaveAttribute('data-screen', 'world');
+    return record;
   }
 }
 

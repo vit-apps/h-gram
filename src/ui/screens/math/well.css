@@ -1,0 +1,350 @@
+/*
+ * מילוי הבאר (well math game). Math rows are left to right (dir="ltr" in markup), the rest of the UI is RTL:
+ * logical properties only, no left/right anywhere. Digits use the clear font at 40 px or more.
+ */
+
+.well-game {
+  --well: clamp(76px, 14vh, 96px);
+  --water-a: #3fa0ff;
+  --water-b: #7ce04a;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-block: auto;
+  padding-block: 4px;
+  padding-inline: 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+}
+
+/* ───── the wells ───── */
+.well-wells {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 12px;
+  inline-size: 100%;
+  block-size: var(--well);
+}
+.well-wrap {
+  position: relative;
+  z-index: 1;
+  inline-size: var(--well);
+  block-size: var(--well);
+  transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0.3s ease-out;
+}
+.well-wrap svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+}
+/* the second well waits underground until the first one overflows */
+.well-wrap[data-open='false'] {
+  opacity: 0;
+  transform: translateY(45%) scale(0.35);
+}
+.well-ring { fill: #8b8d93; stroke: #0e0b08; stroke-width: 2; }
+.well-bricks { fill: none; stroke: #bcbec4; stroke-width: 3; stroke-dasharray: 9 3; }
+.well-hole { fill: #171310; }
+
+.well-part {
+  fill: #243447;
+  stroke: #0e0b08;
+  stroke-width: 1.2;
+  transition: fill 0.22s ease-out;
+  transition-delay: calc(var(--i, 0) * 90ms);
+}
+.well-part.is-full[data-owner='a'] { fill: var(--water-a); }
+.well-part.is-full[data-owner='b'] { fill: var(--water-b); }
+/* the parts the child wrote */
+.well-part.is-mark {
+  stroke: #ffe27a;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.well-num {
+  font-family: var(--font-clear);
+  font-size: 15px;
+  font-weight: 800;
+  fill: #f6eedc;
+  stroke: #0e0b08;
+  stroke-width: 2.5px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+/* ───── the equation ───── */
+.well-eq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-inline-size: 100%;
+}
+.well-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--gold-hi, #ffe27a);
+  text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
+}
+.well-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-weight: 800;
+  line-height: 1;
+}
+.well-frac .well-num-t {
+  font-size: 40px;
+  font-family: var(--font-clear);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
+}
+.well-frac .well-den-t {
+  font-size: 40px;
+  font-family: var(--font-clear);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
+}
+.well-bar {
+  align-self: stretch;
+  block-size: 5px;
+  min-inline-size: 28px;
+  background: currentColor;
+  border: 1px solid var(--edge, #0e0b08);
+  box-sizing: border-box;
+}
+.well-frac-a { color: #8fc8ff; }
+.well-frac-b { color: #b6f08a; }
+.well-frac-ans { color: var(--ink, #f6eedc); gap: 2px; }
+
+/* ───── the answer boxes ───── */
+.well-answer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.well-field {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 52px;
+  min-block-size: 50px;
+  padding-inline: 6px;
+  padding-block: 0;
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  font-family: var(--font-clear);
+  font-variant-numeric: tabular-nums;
+  color: #f6eedc;
+  text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
+  background: #2a2622;
+  border: 3px dashed #6d6558;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 3px 0 var(--edge, #0e0b08);
+  box-sizing: border-box;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.well-field[data-state='filled'] {
+  border-style: solid;
+  border-color: var(--edge, #0e0b08);
+  background: linear-gradient(180deg, var(--stone-hi, #bcbec4) 0 12%, var(--stone, #8b8d93) 12% 88%, var(--stone-lo, #55575d) 88%);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.28), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 3px 0 var(--edge, #0e0b08);
+}
+.well-field[data-state='active'] {
+  border-style: solid;
+  border-color: var(--gold, #e8b93a);
+  animation: well-glow 1s ease-in-out infinite;
+}
+.well-field[data-state='right'] {
+  border-style: solid;
+  border-color: var(--edge, #0e0b08);
+  color: #fff6d0;
+  background: linear-gradient(180deg, #ffe27a 0 12%, #e8b93a 12% 88%, #a06f10 88%);
+  animation: well-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.well-field[data-state='reveal'] {
+  border-style: solid;
+  border-color: #6aa6d8;
+  color: #d8ecff;
+  background: linear-gradient(180deg, #7cb6e6 0 12%, #4f86b8 12% 88%, #2d5679 88%);
+}
+.well-field:active { transform: translateY(2px); }
+
+/* ───── hint line, help ───── */
+.well-note {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  inline-size: 100%;
+  min-block-size: 44px;
+}
+.well-hint,
+.well-help-text {
+  grid-area: 1 / 1;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  max-inline-size: 100%;
+  text-shadow: 1px 1px 0 rgba(14, 11, 8, 0.85);
+}
+.well-hint { color: var(--ink-dim, #c1b8a2); }
+.well-note[data-help='open'] .well-hint { visibility: hidden; }
+.well-help-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 10px;
+  color: var(--gold-hi, #ffe27a);
+  background: rgba(14, 11, 8, 0.72);
+  border: 2px solid var(--edge, #0e0b08);
+}
+.well-help-text:empty { display: none; }
+.well-help-eq {
+  font-size: 26px;
+  font-weight: 800;
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+.well-help-line { font-size: 16px; color: var(--ink, #f6eedc); }
+
+.well-help {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 48px;
+  min-block-size: 48px;
+  padding: 0;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--ink, #f6eedc);
+  background: linear-gradient(180deg, var(--stone-hi, #bcbec4), var(--stone, #8b8d93) 40%, var(--stone-lo, #55575d));
+  border: 3px solid var(--edge, #0e0b08);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.35), 0 3px 0 var(--edge, #0e0b08);
+  animation: well-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+  touch-action: manipulation;
+}
+.well-help[hidden] { display: none; }
+.well-help[aria-pressed='true'] { background: linear-gradient(180deg, #fff2a0, #e8b93a); }
+.well-help:active { transform: translateY(2px); }
+
+/* ───── the finish: glow, fountain, rainbow ───── */
+.well-game.is-right .well-wrap:not([data-open='false']) {
+  filter: drop-shadow(0 0 8px rgba(255, 226, 122, 0.9));
+  animation: well-bounce 0.55s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+/* the celebration word floats up from the top edge of the game: it never sits on the pies, the numbers or the boxes */
+.well-say {
+  position: absolute;
+  inset-inline: 10%; /* 80% x the 1.1 pop scale stays inside the stage */
+  inset-block-end: calc(100% - 4px);
+  text-align: center;
+  z-index: 3;
+  pointer-events: none;
+  font-weight: 800;
+  font-size: clamp(26px, 8vw, 36px);
+  line-height: 1.1;
+  color: var(--gold-hi);
+  text-shadow: 0 3px 0 var(--edge), 2px 2px 0 var(--edge), -2px 2px 0 var(--edge);
+  animation: well-say-rise 1.3s ease-out both;
+}
+@keyframes well-say-rise {
+  0% { opacity: 0; transform: translateY(10px) scale(0.8); }
+  20% { opacity: 1; transform: translateY(0) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-34px) scale(1); }
+}
+.well-game.is-miss .well-part.is-mark { stroke: #ff7a64; }
+.well-rainbow {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  margin-inline: auto;
+  inline-size: calc(var(--well) * 1.9);
+  block-size: calc(var(--well) * 0.95);
+  border-radius: 999px 999px 0 0;
+  background: radial-gradient(
+    circle at 50% 100%,
+    transparent 0 56%,
+    #ff5d5d 56% 63%,
+    #ffb347 63% 70%,
+    #ffe27a 70% 77%,
+    #7ce04a 77% 84%,
+    #3fa0ff 84% 91%,
+    #b07cff 91% 98%,
+    transparent 98%
+  );
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.5);
+  transform-origin: 50% 100%;
+}
+.well-rainbow[data-show='true'] {
+  opacity: 0.9;
+  transform: scale(1);
+  transition: opacity 0.4s ease-out, transform 0.6s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+/* one-shot effects, restarted from code */
+.well-shake { animation: well-shake 0.45s ease-in-out; }
+.well-pulse { animation: well-pop 0.3s ease-out; }
+.well-pop { animation: well-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1); }
+
+@keyframes well-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 185, 58, 0), inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 3px 0 var(--edge, #0e0b08); }
+  50% { box-shadow: 0 0 12px 2px rgba(232, 185, 58, 0.8), inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 3px 0 var(--edge, #0e0b08); }
+}
+@keyframes well-pop {
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes well-bounce {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(-10px) scale(1.05); }
+  100% { transform: translateY(0); }
+}
+@keyframes well-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .well-wrap,
+  .well-part,
+  .well-rainbow[data-show='true'] { transition: none; }
+  .well-field[data-state='active'],
+  .well-field[data-state='right'],
+  .well-help,
+  .well-shake,
+  .well-pulse,
+  .well-pop,
+  .well-game.is-right .well-wrap { animation: none; }
+  .well-say { animation: none; }
+}

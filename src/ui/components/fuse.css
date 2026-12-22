@@ -1,0 +1,54 @@
+/* The burning fuse (screens-dev U0). Logical properties only; no numbers, ever. */
+
+.fuse { --burn: 0; display: flex; align-items: center; gap: 6px; inline-size: 100%; block-size: 28px; }
+
+/* a block of dynamite at the end of the rope */
+.fuse-bomb {
+  position: relative; flex: none; inline-size: 24px; block-size: 24px;
+  background-color: #b3382a; background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.16));
+  border: 3px solid var(--edge); border-radius: 3px;
+  box-shadow: inset 2px 2px 0 var(--red-hi), inset -2px -2px 0 var(--red-lo);
+}
+.fuse-bomb::after { content: ""; position: absolute; inset-inline: 0; inset-block-start: 6px; block-size: 5px; background: var(--ink); opacity: 0.85; }
+
+.fuse-track {
+  position: relative; flex: 1 1 auto; block-size: 10px;
+  background: rgba(0, 0, 0, 0.55); border: 2px solid var(--edge); border-radius: 2px;
+}
+/* the rope is as long as the fuse that is left; the flame sits on its end and walks toward the dynamite */
+.fuse-rope {
+  position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: calc((1 - var(--burn)) * 100%);
+  background: repeating-linear-gradient(90deg, #d6c08c 0 6px, #8a6f3e 6px 12px);
+}
+.fuse-flame {
+  position: absolute; inset-inline-start: calc((1 - var(--burn)) * 100%); inset-block-start: 50%;
+  margin-inline-start: -9px; margin-block-start: -9px; inline-size: 18px; block-size: 18px;
+  background:
+    radial-gradient(circle at 50% 62%, #fff6c4 0 22%, rgba(255, 255, 255, 0) 24%),
+    linear-gradient(#ffd24a, #ff8a1f);
+  clip-path: polygon(50% 0, 78% 34%, 100% 70%, 78% 100%, 22% 100%, 0 70%, 22% 34%);
+  animation: fuse-flicker 0.28s steps(2) infinite;
+  pointer-events: none;
+}
+@keyframes fuse-flicker { 0% { transform: scale(1) rotate(-6deg); } 100% { transform: scale(0.86, 1.12) rotate(7deg); } }
+
+/* the last quarter: hotter colours and a shiver (still no number) */
+.fuse-low .fuse-rope { background: repeating-linear-gradient(90deg, #f2a35e 0 6px, #b8431e 6px 12px); }
+.fuse-low .fuse-bomb { animation: fuse-shiver 0.24s steps(2) infinite; }
+.fuse-low .fuse-flame { animation-duration: 0.16s; }
+@keyframes fuse-shiver { 0% { transform: rotate(-4deg); } 100% { transform: rotate(4deg); } }
+
+/* held (the voice is playing, a wrong-digit shake, the page is hidden) */
+.fuse.is-paused .fuse-flame, .fuse.is-paused .fuse-bomb { animation-play-state: paused; }
+.fuse.is-paused .fuse-flame { opacity: 0.5; filter: saturate(0.4); }
+
+/* burnt out: a soft "pff", the dynamite goes grey, nothing explodes */
+.fuse.is-out .fuse-flame { display: none; }
+.fuse.is-out .fuse-bomb { animation: fuse-pff 0.4s ease-out both; filter: grayscale(0.85) brightness(0.8); }
+@keyframes fuse-pff { 0% { transform: scale(1); } 40% { transform: scale(1.25, 0.8); } 100% { transform: scale(1); } }
+
+.ex-fuse { flex: none; display: flex; align-items: center; padding-inline: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fuse-flame, .fuse-bomb { animation: none !important; }
+}

@@ -2,7 +2,7 @@
 
 For the user. Run this on the **Samsung Galaxy S21** and on **one budget Android phone** (for example a Galaxy A-series with 3 to 4 GB RAM), in Chrome, on the preview build (`https://vit-apps.github.io/h-gram/preview/`). It covers what the automated tests can't: real voice quality, the microphone, WhatsApp, real book photos, real performance and, above all, whether it is fun.
 
-Mark each item pass or fail on each phone. Write down anything odd, even if you are not sure it is a bug. Total time: about 45 minutes, plus 20 minutes of play for the battery check.
+Mark each item pass or fail on each phone. Write down anything odd, even if you are not sure it is a bug. Total time: about 45 minutes for items 1 to 22, plus 20 minutes of play for the battery check, plus about 40 minutes for the math island (items 23 to 36).
 
 ## Setup
 
@@ -98,13 +98,75 @@ Mark each item pass or fail on each phone. Write down anything odd, even if you 
     Watch a child (or at least yourself) play for 10 minutes without helping.
     Expected: the child understands what to do without explanation, wants one more round, and is not frustrated by mistakes. This is the most important item: write down where the child got bored, confused or stuck.
 
-20. **Special events (new).**
+21. **Special events.**
     - After the first mining round of the day, a "אירוע מיוחד" chip appears on the island. Each day it rotates: secret lock (המנעול הסודי), wandering trader (הסוחר הנודד), treasure map crossword (מפת אוצר). Beating a boss also drops a treasure map.
     - Expected: each game is easy to understand without explanation, the crossword reads right to left, the lock's green/yellow/grey colors are clear, and finishing always opens a chest with an emerald. Pressing back mid-puzzle asks before leaving.
     - Tell me which of the three your child likes most and which is confusing.
-21. **Clue sign and hear button (new).**
+22. **Clue sign and hear button.**
     - In every exercise, the 💡 clue is a big parchment sign right above the word.
     - In exercises where the word isn't read aloud first, the blue button says "שמעו"; after it has played once it says "שמעו שוב".
+
+## The math island, אי המספרים (new)
+
+Run these on the **preview build, on a phone that already has a word-island save** (the migration is the point of item 23). Items 23 to 36 are for the user and, where marked, for a child. The user is not a math reviewer, but any answer that looks wrong is the most serious thing to report: write down the exact exercise and what the game said was correct.
+
+23. **An old save migrates with nothing lost.**
+    Use a phone that played the word island before this version (or restore an old backup file from the parents' area, which also has to work). Open the game.
+    Expected: you land on the word island exactly as you left it: the same world, blocks, bag, hearts, skins, parent lists, recordings, an active night if there was one, and the next heart comes after about the same number of right answers as before. The map shows the math island with "חדש!". Nothing on the math island exists until the first visit.
+    Note anything missing or different on the word island, even a small thing.
+
+24. **Switching islands.**
+    Open the map. Two tabs, אי המילים and אי המספרים. Tap the other island's tab: its path shows, and the big button "עוברים לאי" appears. Tap it.
+    Expected: a short portal swirl with a rising sound (under a second), then the new island. Two taps are needed, so it never happens by accident. Switching also works during a night. Close the game on the math island and reopen it: you land on the math island. Hearts, bag, emeralds and skins are the same on both islands; the world, the creatures and the bosses are separate. The Android back button on the map goes back to the island and never closes the game.
+
+25. **The first five minutes on the math island (watch a child if you can).**
+    On the first arrival there is a welcome chest (number stones, terracotta, wood, a torch). The first exercise points a finger at the ones column with "מתחילים מהאחדות". The first round is about 2 minutes. After it a סלע נוצץ appears next to the rails.
+    Expected: the child understands what to do without help, gets something broken or filled on every right digit, and wants a second round. Write down where the child stopped, asked or got bored.
+
+26. **Digit keypad and the largest layouts on 360×640.**
+    Open, on the budget phone: a 5-digit subtraction with borrow blocks (the canyon), a 3-digit by 2-digit tower (the mountains), and a mixed-number well (the meadow of wells). These come late in the ladder. If you do not want to play for days to see them, tell Claude and a preview link that opens them directly can be prepared (the test hooks allow it).
+    Expected: the whole exercise and the keypad are visible with no scrolling; the digits are big and clear; keys are easy to hit with a thumb; the phone's own keyboard never appears; numbers, columns and fractions read left to right as in a notebook, even though the rest of the screen is right to left.
+
+27. **The five games, one by one.**
+    Play each for a few minutes: מכרה העמודות (add and subtract in columns), מסילת הקרונות (facts), בניית המגדל (multiplication floors), מי גדול יותר? (fractions) and מילוי הבאר (adding fractions).
+    Expected, for every game: every right input breaks, fills or moves something at once; a wrong input is soft (a shake, no harsh sound); carry and borrow blocks are visible and make sense; the explanation after a miss is kind and short. In the well, write 11/8 where a mixed number is asked and check that it is a friendly nudge and does not cost a try or a heart. In the compare game, check the equal pair (2/4 and 1/2). In a subtraction, check a result with leading zeros (for example 10000 minus 9999).
+    Tell me which game the child likes most and which is confusing or boring.
+
+28. **Facts: the minecart.**
+    Expected: a streak speeds the cart up and lays track; a miss brakes it, but it never derails; in a mining round the single fact is a quick hop. A סלע נוצץ on the math island starts a ride of six facts that ends at a station where the loot spills.
+
+29. **The fuse (timer).**
+    Fight a boss on the **word island** and one on the math island. Let a fuse run out once on purpose.
+    Expected: a burning fuse is shown next to the exercise, and there is no number counting down. The first limits feel generous. When the fuse runs out it pops softly, shows the answer, costs exactly one heart and the item comes back at night; nothing else is lost. Switching to another app and back pauses the fuse. The first night on an island has no fuse. A fast creature (a lit fuse on its head, an orange glow, "זריז" in its name) shows up on later nights. A mining round and the golden apple never have a fuse.
+    Say how it felt: exciting, or stressful for the child.
+
+30. **The timer switch.**
+    In the parents' area, settings, turn the fuse off, then fight a boss and a night creature.
+    Expected: no fuse anywhere, no timeouts, and fast creatures look and act like normal ones. Turning it on again brings the fuse back.
+
+31. **The parents' math progress.**
+    After a few rounds, open the math progress screen in the parents' area.
+    Expected: each skill shows the highest level learned, in plain Hebrew; the multiplication table from 2 to 9 is a heat map (green learned, yellow in progress, red recent misses, grey unseen) with a strip for the ×10 facts; each island shows its worlds, the current world and how close the boss is. Facts you got wrong in the game are red. Open the parents' guide and read the math sections: do they match what you see?
+
+32. **Night on the math island.**
+    Make a few mistakes on purpose until a night falls on the math island.
+    Expected: creatures with a small number or sign badge; defeating one means solving a fresh exercise of the same kind and level; the same creature shows the same exercise if you close and reopen the game; creatures never destroy anything; a waiting night on one island does not block the other.
+
+33. **The boss and the fork.**
+    Play to the boss of the math island's third world (עמק הקרונות). If you do not want to wait, tell Claude and a preview link that gets you there can be prepared.
+    Expected: two warm-up facts in a cart ride, then six timed exercises from easy to hard; each right warm-up gives a spark that absorbs one lost heart; four right out of six win; afterwards two paths open on the map (towers and wells) and you can choose.
+
+34. **Performance, battery and offline on the math island.**
+    Repeat items 4, 17 and 19 and item 14 (offline launch) on the math island.
+    Expected: about 30 fps on the budget phone with the island, a number-block creature and the exercise overlay; no more battery use than the word island; after one online visit, the math island and all five games load and play in airplane mode.
+
+35. **Sound by ear.**
+    Listen on both phones to: the digit cracks (the pitch should rise one step per column), the carry "tok", the cart whistle and brake, the tower clunk, the well glug, the fuse hiss and soft pop, and the portal chord.
+    Expected: nothing harsh at normal volume; no clicks; each sound is easy to tell from the others. Note what you would change.
+
+36. **Is the math island fun?**
+    Watch a child (ideally one who finds math hard) play for 10 minutes without helping, then ask what the child would do next.
+    Expected: they want one more round and the fuse does not frighten them. This is the most important math item: write down where they got bored, confused, stuck or scared, and whether the first level was too easy or too hard.
 
 ## How to report
 

@@ -1,13 +1,15 @@
 /** Crafting: pay materials AND write the item's name after hearing it. The name is never shown on the card. */
 import type { Recipe } from '../../core/types';
 import { affordable, canCraft, craftExerciseType, invCount, payRecipe, recipeUnlocked } from '../../core/economy';
-import { nextGoal } from '../../core/goals';
+import { nextGoal, nextMathGoal } from '../../core/goals';
 import { G, itemName } from '../../i18n/he-game';
+import { MATH_FLOWS } from '../../i18n/math/flows';
 import { h } from '../dom';
 import { screenHeader } from '../components/panel';
 import { itemIcon } from '../components/icons';
-import { awardAchievements, beginRound, playItem } from '../flow';
+import { awardAchievements, playItem } from '../flow';
 import { isPlaceable, pinToHotbar, syncHotbar } from '../format';
+import { beginMathRound, onMathIsland, pickCraftFactRef, playMathItem } from '../math-flow';
 import { defineScreen } from '../screen-kit';
 import { session } from '../session';
 
@@ -24,7 +26,10 @@ export const craftingScreen = defineScreen({
 
     /** The recipe the world's goal chip points at (or the one passed from the chip). */
     const goalRecipe = (): string | undefined => {
-      const g = nextGoal(ctx.store.get(), ctx.content.all(), ctx.content.biomes(), ctx.content.recipes());
+      const s = ctx.store.get();
+      const g = onMathIsland(ctx)
+        ? nextMathGoal(s, ctx.math.catalog(), ctx.now(), ctx.content.recipes())
+        : nextGoal(s, ctx.content.all(), ctx.content.biomes(), ctx.content.recipes());
       return g.kind === 'craft' || g.kind === 'collect' ? g.recipe : env.params.recipe;
     };
 
@@ -77,15 +82,19 @@ export const craftingScreen = defineScreen({
         ctx.toast(G.crafting.missing);
         return;
       }
-      const word = ctx.content.get(recipe.wordId);
-      if (!word) { ctx.toast(G.error); return; }
+      // the word island asks for the recipe's word; the math island asks for one multiplication fact (untimed)
+      const math = onMathIsland(ctx);
+      const word = math ? undefined : ctx.content.get(recipe.wordId);
+      const factRef = math ? pickCraftFactRef(s, ctx.math.catalog(), ctx.rng, ctx.now()) : null;
+      if (math ? !factRef : !word) { ctx.toast(G.error); return; }
       busy = true;
       try {
-        beginRound();
-        const type = craftExerciseType(s.progress[word.id]);
-        const r = await playItem(ctx, el, word, { context: 'crafting', type });
+        beginMathRound();
+        const r = factRef
+          ? await playMathItem(ctx, el, factRef, { context: 'crafting', timed: false })
+          : await playItem(ctx, el, word!, { context: 'crafting', type: craftExerciseType(s.progress[word!.id]) });
         if (!env.alive()) return;
-        if (r.mustRest) { void ctx.router.go('recovery', { itemId: word.id }); return; }
+        if (r.mustRest) { void ctx.router.go('recovery', { itemId: factRef ? factRef.itemId : word!.id }); return; }
         if (r.outcome.correct) {
           ctx.store.update((st) => payRecipe(st, recipe));
           ctx.audio.sfx('craft');
@@ -111,7 +120,7 @@ export const craftingScreen = defineScreen({
 
     el.append(
       screenHeader(G.crafting.title, () => { void ctx.router.go('world'); }),
-      h('p', { class: 'lead' }, G.crafting.hint),
+      h('p', { class: 'lead' }, onMathIsland(ctx) ? MATH_FLOWS.crafting.hint : G.crafting.hint),
       grid,
     );
     render();

@@ -1,7 +1,9 @@
-import type { ContentItem, ItemProgress, Rng, SaveState } from './types';
+import type { ContentItem, ItemProgress, ItemRef, Rng, SaveState } from './types';
 import { ROUND_SIZE } from './types';
 import { ladderFor, LEARNED_LEVEL } from './mastery';
 import { todayKey } from './state';
+import { pickFastMobs } from './timer';
+import { isMathItemId } from './islands';
 
 /**
  * Round building, due items, night start/end. See design/specs/game-rules-tuning.md.
@@ -22,14 +24,23 @@ export const NIGHT = {
   missesTrigger: 5,
   /** The very first night comes sooner, so a new player meets mobs on day one. */
   firstNightMisses: 3,
+  /**
+   * Math island only: its first-ever night also falls after this many completed math rounds, even with fewer than
+   * firstNightMisses misses (a strong child must meet a night in session 1, gameplay §7.6). Topped up to
+   * firstNightMisses mobs with the weakest seen items.
+   */
+  firstMathNightRounds: 3,
   /** A session starts after this long without an exercise. */
   sessionGapMs: 30 * 60_000,
 } as const;
 
+/** night.fast, tolerating an old in-memory night without the field. */
+const fastOf = (state: SaveState): string[] => (Array.isArray(state.night.fast) ? state.night.fast : []);
+
 export const isDue = (p: ItemProgress | undefined, now: number): boolean => !!p && p.seen > 0 && p.due <= now;
 
-/** Ids of seen items whose review is due, most overdue first. */
-export function dueItems(state: SaveState, content: ContentItem[], now: number): string[] {
+/** Ids of seen items whose review is due, most overdue first. Any island's pool (words or math items). */
+export function dueItems(state: SaveState, content: readonly ItemRef[], now: number): string[] {
   return content
     .filter((c) => isDue(state.progress[c.id], now))
     .sort((a, b) => (state.progress[a.id] as ItemProgress).due - (state.progress[b.id] as ItemProgress).due)
@@ -165,31 +176,52 @@ export function isSessionStart(state: SaveState, now: number): boolean {
 
 /**
  * Night falls when (a) a session starts, no night yet today, and something is due; or
- * (b) 5+ misses are pending (3+ before the very first night). Never while a night is already active.
+ * (b) 5+ misses are pending (3+ before the very first night); or (c) math island only, before its first-ever
+ * night: 3+ completed math rounds (NIGHT.firstMathNightRounds) and a seen math item. Never while a night is active.
  * `sessionStart`: pass isSessionStart(state, now) on the first world-screen mount.
  * `content`: the current content pool. Only due items and misses that exist in it count, so items
  * of a deactivated or deleted parent list never trigger a (phantom) night. Omitting it falls back to
  * counting every progress entry; startNight still refuses to start an empty night in that case.
  */
-export function shouldStartNight(state: SaveState, now: number, sessionStart: boolean, content?: ContentItem[]): boolean {
+export function shouldStartNight(state: SaveState, now: number, sessionStart: boolean, content?: readonly ItemRef[]): boolean {
   if (state.night.active) return false;
   const known = content ? new Set(content.map((c) => c.id)) : null;
   const misses = known ? state.night.pendingMisses.filter((id) => known.has(id)) : state.night.pendingMisses;
   const trigger = state.night.lastNightDay === null ? NIGHT.firstNightMisses : NIGHT.missesTrigger;
   if (misses.length >= trigger) return true;
+  if (firstMathNight(state) && (state.explore?.miningRoundsDone ?? 0) >= NIGHT.firstMathNightRounds
+    && seenMathIds(state, content).length > 0) return true;
   if (!sessionStart || state.night.lastNightDay === todayKey(now)) return false;
   if (content) return dueItems(state, content, now).length > 0;
   return Object.values(state.progress).some((p) => isDue(p, now));
+}
+
+/** The math island's first-ever night is next (the child is on the math island and it never had a night). */
+function firstMathNight(state: SaveState): boolean {
+  return state.currentIsland === 'math' && state.night.lastNightDay === null;
+}
+
+/**
+ * Seen math items (of `content` when given), weakest first: lowest level, then most misses, then fewest correct,
+ * then least recently seen; pool order among equals. In-progress items (below learned) therefore lead.
+ */
+function seenMathIds(state: SaveState, content?: readonly ItemRef[]): string[] {
+  const ids = content ? content.map((c) => c.id) : Object.keys(state.progress);
+  const seen = ids.filter((id) => isMathItemId(id) && (state.progress[id]?.seen ?? 0) > 0);
+  const p = (id: string) => state.progress[id] as ItemProgress;
+  return seen.sort((a, b) => p(a).level - p(b).level || p(b).wrong - p(a).wrong || p(a).correct - p(b).correct
+    || p(a).lastSeen - p(b).lastSeen);
 }
 
 /**
  * Drops every id in night.mobs and night.pendingMisses that isn't in `content` (e.g. items of a
  * deactivated or deleted parent list). Returns the removed ids (unique; mobs first, then misses).
  * An active night with no mobs left ends, exactly as if the last mob had been defeated
- * (lastNightDay is kept: that night really happened). Call on world mount, night-screen mount and
+ * (lastNightDay is kept: that night really happened). night.fast stays ⊆ mobs. Pass the UNION of
+ * both islands' pools (Review Focus #2: a word-list edit must not prune math mobs). Call on world mount, night-screen mount and
  * after parent list edits; compare night.active before/after to know whether day just returned.
  */
-export function pruneNight(state: SaveState, content: ContentItem[]): string[] {
+export function pruneNight(state: SaveState, content: readonly ItemRef[]): string[] {
   const known = new Set(content.map((c) => c.id));
   const removed: string[] = [];
   const keep = (id: string) => {
@@ -199,17 +231,20 @@ export function pruneNight(state: SaveState, content: ContentItem[]): string[] {
   };
   state.night.mobs = state.night.mobs.filter(keep);
   state.night.pendingMisses = state.night.pendingMisses.filter(keep);
+  state.night.fast = fastOf(state).filter((id) => state.night.mobs.includes(id));
   if (state.night.active && state.night.mobs.length === 0) state.night.active = false;
   return removed;
 }
 
 /**
- * mobs = pending misses ∪ most-overdue due items (max 6), only items in `content`.
+ * mobs = pending misses ∪ most-overdue due items (max 6), only items in `content`. On the math island's first-ever
+ * night, topped up to 3 (NIGHT.firstNightMisses) with the weakest seen math items (in-progress ones first).
  * Unknown misses are pruned first. With no mob to fight nothing starts: the night stays inactive
  * and lastNightDay is not consumed (so no phantom night and no `first-night`).
- * Otherwise sets lastNightDay and clears the misses that became mobs.
+ * Otherwise picks the fast mobs (night.fast, core/timer.ts pickFastMobs), sets lastNightDay and
+ * clears the misses that became mobs. `content` is the CURRENT island's pool (word content or math items).
  */
-export function startNight(state: SaveState, content: ContentItem[], now: number): void {
+export function startNight(state: SaveState, content: readonly ItemRef[], now: number): void {
   pruneNight(state, content);
   const mobs: string[] = [];
   const push = (id: string) => {
@@ -217,11 +252,18 @@ export function startNight(state: SaveState, content: ContentItem[], now: number
   };
   for (const id of state.night.pendingMisses) push(id);
   for (const id of dueItems(state, content, now)) push(id);
+  // the math island's first-ever night is topped up to a small, sure night with the weakest seen items
+  if (firstMathNight(state)) {
+    for (const id of seenMathIds(state, content)) if (mobs.length < NIGHT.firstNightMisses) push(id);
+  }
   if (mobs.length === 0) {
     state.night.mobs = [];
+    state.night.fast = [];
     state.night.active = false;
     return;
   }
+  // before lastNightDay is set: pickFastMobs reads it to spot the island's first-ever night
+  state.night.fast = pickFastMobs(state, mobs, todayKey(now));
   state.night.mobs = mobs;
   state.night.active = true;
   state.night.lastNightDay = todayKey(now);
@@ -232,6 +274,7 @@ export function startNight(state: SaveState, content: ContentItem[], now: number
 export function defeatMob(state: SaveState, itemId: string): boolean {
   const before = state.night.mobs.length;
   state.night.mobs = state.night.mobs.filter((id) => id !== itemId);
+  state.night.fast = fastOf(state).filter((id) => id !== itemId);
   if (state.night.active && state.night.mobs.length === 0 && before > 0) {
     state.night.active = false;
     return true;

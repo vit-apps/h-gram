@@ -3,7 +3,7 @@
  * noise + hand-placed features) so the world looks identical on every phone.
  * Warm, limited palettes; ore speckles; no text.
  */
-import type { BlockId } from '../core/types';
+import type { BlockId, MathBlockId } from '../core/types';
 import type { BlockArt, Pattern } from './types';
 import { Grid, pick, rng } from './kit';
 
@@ -551,7 +551,7 @@ function grassBlock(): BlockArt {
   return { top: grassTop, side: grassSide, bottom: dirt };
 }
 
-export const BLOCK_ART: Record<BlockId, BlockArt> = {
+const WORD_BLOCK_ART: Record<Exclude<BlockId, MathBlockId>, BlockArt> = {
   grass: grassBlock(),
   dirt: same(dirt),
   stone: same(stone),
@@ -588,4 +588,270 @@ export const BLOCK_ART: Record<BlockId, BlockArt> = {
   fence: { top: fenceTop, side: fenceSide, bottom: fenceTop, transparent: true },
   bookshelf: { top: planks, side: bookshelfSide, bottom: planks },
   'crafting-table': { top: craftTop, side: craftSide, bottom: planks },
+};
+
+// ───────────────────────── math island ─────────────────────────
+
+/** The 3×5 numerals of the number stones, '#' = engraved. Shared by blocks, bosses, skins and the UI stones. */
+export const DIGIT_FONT: Record<number, string[]> = {
+  0: ['###', '#.#', '#.#', '#.#', '###'],
+  1: ['.#.', '##.', '.#.', '.#.', '###'],
+  2: ['###', '..#', '###', '#..', '###'],
+  3: ['###', '..#', '###', '..#', '###'],
+  4: ['#.#', '#.#', '###', '..#', '..#'],
+  5: ['###', '#..', '###', '..#', '###'],
+  6: ['###', '#..', '###', '#.#', '###'],
+  7: ['###', '..#', '..#', '.#.', '.#.'],
+  8: ['###', '#.#', '###', '#.#', '###'],
+  9: ['###', '#.#', '###', '..#', '###'],
+};
+
+/**
+ * Carve a numeral into a grid: `ch` is the engraved colour, `lip` (optional) the light edge
+ * that makes it look cut into the stone (one pixel down-right of the groove).
+ */
+export function stampDigit(g: Grid, x: number, y: number, d: number, scale: number, ch: string, lip?: string): void {
+  const glyph = DIGIT_FONT[d];
+  if (!glyph) return;
+  const on = (i: number, j: number): boolean => glyph[Math.floor(j / scale)]?.[Math.floor(i / scale)] === '#';
+  const w = 3 * scale;
+  const h = 5 * scale;
+  if (lip) {
+    for (let j = 0; j < h + 1; j++) {
+      for (let i = 0; i < w + 1; i++) {
+        if (!on(i, j) && on(i - 1, j - 1) && g.get(x + i, y + j) !== ch) g.px(x + i, y + j, lip);
+      }
+    }
+  }
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (on(i, j)) g.px(x + i, y + j, ch);
+}
+
+/** Number stone: warm sandstone-grey with a bevel and a carved numeral. */
+export const NUMBER_STONE_COLORS = {
+  a: '#cdb890', b: '#c0aa80', c: '#dcc9a2', d: '#9c8660', engrave: '#5b4631', lip: '#ead9b4',
+} as const;
+const STONE_NUM_PAL: Pal = {
+  a: NUMBER_STONE_COLORS.a, b: NUMBER_STONE_COLORS.b, c: NUMBER_STONE_COLORS.c, d: NUMBER_STONE_COLORS.d,
+  e: NUMBER_STONE_COLORS.engrave, l: NUMBER_STONE_COLORS.lip,
+};
+/** Where (and how big) the numeral sits on the 16×16 stone. */
+export const NUMBER_STONE_GLYPH = { x: 5, y: 3, scale: 2 } as const;
+
+function bevel(g: Grid, light: string, dark: string): void {
+  g.rect(0, 0, S, 1, light).rect(0, 0, 1, S, light).rect(0, S - 1, S, 1, dark).rect(S - 1, 0, 1, S, dark);
+  g.px(0, S - 1, dark).px(S - 1, 0, light);
+}
+
+/** One number stone (digit 0–9). Anything else gives a blank stone. */
+export function numberStonePattern(d: number | null): Pattern {
+  return tex(60, STONE_NUM_PAL, (g, r) => {
+    g.noise(r, 'aabc', [5, 4, 2, 1]);
+    g.speckle(r, 'd', 5);
+    bevel(g, 'c', 'd');
+    if (d !== null && Number.isInteger(d) && d >= 0 && d <= 9) stampDigit(g, NUMBER_STONE_GLYPH.x, NUMBER_STONE_GLYPH.y, d, NUMBER_STONE_GLYPH.scale, 'e', 'l');
+  });
+}
+
+const numberStoneTop = tex(61, STONE_NUM_PAL, (g, r) => {
+  g.noise(r, 'aabc', [5, 4, 2, 1]);
+  g.speckle(r, 'd', 4);
+  bevel(g, 'c', 'd');
+  for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]] as const) g.px(x, y, 'd').px(x + (x < 8 ? 1 : -1), y, 'c');
+});
+const numberStoneBottom = tex(62, STONE_NUM_PAL, (g, r) => {
+  g.noise(r, 'abbd', [3, 4, 3, 1]);
+  bevel(g, 'b', 'd');
+});
+
+const TERRA_PAL: Pal = { a: '#d4683f', b: '#c45a33', c: '#e17d52', d: '#a44a28', g: '#8f3f22', p: '#b24e2b' };
+/** Glazed tiles: four 8×8 tiles with a light top-left and a dark bottom-right edge, joints between. */
+function terraTiles(g: Grid, r: () => number, motif: boolean): void {
+  g.noise(r, 'aabc', [6, 4, 2, 0]);
+  g.speckle(r, 'p', 6);
+  for (const ty of [0, 8]) {
+    for (const tx of [0, 8]) {
+      g.rect(tx, ty, 7, 1, 'c').rect(tx, ty, 1, 7, 'c');
+      g.rect(tx + 1, ty + 6, 6, 1, 'd').rect(tx + 6, ty + 1, 1, 6, 'd');
+      if (motif) g.px(tx + 3, ty + 3, 'c').px(tx + 4, ty + 3, 'c').px(tx + 3, ty + 4, 'c').px(tx + 4, ty + 4, 'd');
+    }
+  }
+  g.rect(7, 0, 1, S, 'g').rect(15, 0, 1, S, 'g').rect(0, 7, S, 1, 'g').rect(0, 15, S, 1, 'g');
+}
+const terracottaTop = tex(63, TERRA_PAL, (g, r) => terraTiles(g, r, true));
+const terracottaSide = tex(64, TERRA_PAL, (g, r) => {
+  terraTiles(g, r, false);
+  // a roof-tile scallop along the bottom of each tile row
+  for (const y of [5, 13]) for (let x = 1; x < S; x += 4) g.px(x, y, 'g').px(x + 1, y + 1, 'g');
+});
+const terracottaBottom = tex(65, TERRA_PAL, (g, r) => {
+  g.noise(r, 'abpd', [4, 4, 3, 2]);
+  g.frame(0, 0, S, S, 'g');
+});
+
+const RAIL_PAL: Pal = {
+  a: '#6f6c68', b: '#605d5a', c: '#7e7b76', d: '#4f4d4a',
+  s: '#8a5a2e', t: '#744a25', u: '#a06b3a', k: '#4a2f17',
+  r: '#d5d9e0', e: '#9aa0ac',
+};
+const railTop = tex(66, RAIL_PAL, (g, r) => {
+  g.noise(r, 'abcd', [4, 4, 3, 2]);
+  // sleepers across the track, two rows thick, every four rows
+  for (let y = 1; y < S; y += 4) {
+    for (let x = 1; x < 15; x++) g.px(x, y, pick(r, 'su', [3, 2])).px(x, y + 1, pick(r, 'ts', [3, 2]));
+    g.px(1, y, 'k').px(14, y + 1, 'k').px(7, y + 1, 'k');
+  }
+  // two unbroken steel rails, each a light edge and a darker body
+  for (const x of [3, 11]) g.rect(x, 0, 1, S, 'r').rect(x + 1, 0, 1, S, 'e');
+});
+const railSide = tex(67, RAIL_PAL, (g, r) => {
+  g.noise(r, 'abcd', [4, 4, 3, 2]);
+  // the sleeper's end under the rail bed, then loose gravel
+  g.rect(0, 0, S, 3, 's');
+  for (let x = 0; x < S; x++) g.px(x, 0, pick(r, 'ut', [3, 2])).px(x, 2, pick(r, 'tk', [3, 1]));
+  g.rect(0, 3, S, 1, 'd');
+  g.rect(3, 0, 2, 1, 'r').rect(11, 0, 2, 1, 'r');
+});
+const railBottom = tex(68, RAIL_PAL, (g, r) => g.noise(r, 'abbd', [3, 4, 3, 2]));
+
+const BAND_PAL: Pal = {
+  c: '#ebd3a0', C: '#ddc08a', o: '#d79a3c', O: '#c4872c', y: '#e6b25a', R: '#b5482c', r: '#c75a38', t: '#8f3a24', T: '#7b3020', d: '#6a2a1c',
+};
+/** One band per place value: [colour, shade, rows]. */
+const BANDS: Array<[string, string, number]> = [
+  ['c', 'C', 2], ['o', 'O', 3], ['R', 'r', 2], ['y', 'o', 2], ['t', 'T', 2], ['c', 'y', 2], ['o', 'O', 2], ['R', 't', 1],
+];
+const rockBandSide = tex(69, BAND_PAL, (g, r) => {
+  let y = 0;
+  for (const [main, shade, rows] of BANDS) {
+    for (let j = 0; j < rows; j++, y++) for (let x = 0; x < S; x++) g.px(x, y, r() < 0.14 ? shade : main);
+    if (y < S) for (let x = 0; x < S; x++) if (r() < 0.12) g.px(x, y - 1, 'd');
+  }
+});
+const rockBandTop = tex(70, BAND_PAL, (g, r) => {
+  g.noise(r, 'ooyO', [5, 3, 3, 2]);
+  g.speckle(r, 'c', 4);
+  g.speckle(r, 'R', 3);
+  for (const [x, y] of [[3, 4], [4, 4], [10, 9], [11, 9], [11, 10], [6, 12]] as const) g.px(x, y, 'T');
+});
+const rockBandBottom = tex(71, BAND_PAL, (g, r) => g.noise(r, 'RrtT', [3, 3, 3, 2]));
+
+const BEAM_PAL: Pal = {
+  a: '#7d5028', b: '#6e4522', c: '#8d5d30', d: '#4a2d14', m: '#aaa49a', n: '#6e6a62',
+};
+const beamSide = tex(72, BEAM_PAL, (g, r) => {
+  for (let x = 0; x < S; x++) {
+    const col = x % 4 === 1 ? 'b' : x % 4 === 3 ? 'c' : 'a';
+    for (let y = 0; y < S; y++) g.px(x, y, r() < 0.1 ? 'b' : col);
+  }
+  g.frame(0, 0, S, S, 'd');
+  // an X brace and four iron bolts
+  for (let i = 2; i < 14; i++) g.px(i, i, 'd').px(15 - i, i, 'd');
+  for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]] as const) g.px(x, y, 'm').px(x + 1, y + 1, 'n');
+});
+const beamTop = tex(73, BEAM_PAL, (g) => {
+  g.frame(0, 0, S, S, 'd');
+  g.frame(1, 1, 14, 14, 'b');
+  g.rect(2, 2, 12, 12, 'a');
+  g.frame(4, 4, 8, 8, 'c');
+  g.rect(7, 7, 2, 2, 'm').px(8, 8, 'n');
+});
+const beamBottom = tex(74, BEAM_PAL, (g, r) => {
+  g.noise(r, 'abbd', [4, 4, 3, 1]);
+  g.frame(0, 0, S, S, 'd');
+});
+
+const SLATE_PAL: Pal = { a: '#5d6e8c', b: '#52627f', c: '#6d7f9e', d: '#44526b', e: '#394559', h: '#8497b6' };
+const slateSide = tex(75, SLATE_PAL, (g, r) => {
+  g.noise(r, 'abbc', [4, 4, 3, 2]);
+  // thin layers: a dark seam every three or four rows, broken here and there
+  let y = 3;
+  while (y < S) {
+    for (let x = 0; x < S; x++) if (r() > 0.18) g.px(x, y, 'e');
+    for (let x = 0; x < S; x++) if (r() < 0.2) g.px(x, y - 1, 'h');
+    y += 3 + (r() < 0.5 ? 1 : 0);
+  }
+  g.speckle(r, 'h', 3);
+});
+const slateTop = tex(76, SLATE_PAL, (g, r) => {
+  g.noise(r, 'abcc', [4, 4, 3, 2]);
+  // flagstone cells divided by dark cracks
+  for (let x = 0; x < 11; x++) g.px(x, 5, 'e');
+  for (let y = 5; y < 12; y++) g.px(10, y, 'e');
+  for (let x = 4; x < S; x++) g.px(x, 11, 'e');
+  for (let y = 0; y < 6; y++) g.px(6, y, 'e');
+  for (let y = 11; y < S; y++) g.px(5, y, 'e');
+  for (const [x, y] of [[1, 1], [8, 7], [13, 13], [2, 8], [13, 3]] as const) g.px(x, y, 'h');
+});
+const slateBottom = tex(77, SLATE_PAL, (g, r) => g.noise(r, 'abdd', [3, 4, 3, 2]));
+
+const WELLSTONE_PAL: Pal = { a: '#b4bcbd', b: '#a2acae', c: '#c6cdce', d: '#80898c', m: '#6fa05a', n: '#58854a' };
+/** Round cobbles: 5×3 stones with cut corners, rows offset, a dark joint between. */
+function cobbles(g: Grid, r: () => number, moss: boolean): void {
+  g.rect(0, 0, S, S, 'd');
+  for (let row = 0; row < 4; row++) {
+    const y = row * 4;
+    const off = row % 2 === 0 ? 0 : 3;
+    for (let x0 = off - 6; x0 < S; x0 += 6) {
+      for (let j = 0; j < 3; j++) {
+        for (let i = 0; i < 5; i++) {
+          const x = x0 + i;
+          if (x < 0 || x >= S) continue;
+          const corner = (i === 0 || i === 4) && (j === 0 || j === 2);
+          if (corner) continue;
+          g.px(x, y + j, j === 0 ? 'c' : j === 2 ? 'b' : pick(r, 'aab', [3, 3, 1]));
+        }
+      }
+    }
+  }
+  if (moss) {
+    for (let x = 0; x < S; x++) if (r() < 0.45) g.px(x, 15, r() < 0.5 ? 'm' : 'n');
+    for (let x = 0; x < S; x++) if (r() < 0.3) g.px(x, 14, 'n');
+  }
+}
+const wellStoneTop = tex(78, WELLSTONE_PAL, (g, r) => {
+  cobbles(g, r, false);
+  g.speckle(r, 'm', 3, (c) => c === 'd' || c === 'b');
+  g.px(2, 3, 'm').px(9, 8, 'n').px(12, 13, 'm');
+});
+const wellStoneSide = tex(79, WELLSTONE_PAL, (g, r) => cobbles(g, r, true));
+const wellStoneBottom = tex(80, WELLSTONE_PAL, (g, r) => g.noise(r, 'abdd', [3, 4, 3, 2]));
+
+const WATERGLASS_PAL: Pal = { f: '#cfe9f6', g: '#8fc3df', w: '#3f8fdc', x: '#74b9ee', y: '#2f6fb8', s: '#ffffff' };
+/** Glass pane with water behind it: a solid frame, a dithered pane (see-through where the dither leaves holes). */
+function waterPane(seed: number, holeMod: number): Pattern {
+  return tex(seed, WATERGLASS_PAL, (g, r) => {
+    g.frame(0, 0, S, S, 'f').frame(1, 1, 14, 14, 'g');
+    for (let y = 2; y < 14; y++) {
+      for (let x = 2; x < 14; x++) {
+        if ((x + y) % holeMod === 0) continue;
+        g.px(x, y, r() < 0.25 ? 'x' : y > 9 && r() < 0.35 ? 'y' : 'w');
+      }
+    }
+  });
+}
+const GLINT: Array<[number, number]> = [[3, 3], [4, 4], [5, 5], [3, 5], [4, 6]];
+const waterGlassSide = ((): Pattern => {
+  const p = waterPane(81, 2);
+  // a glassy glint across the top-left, only on pane pixels
+  const rows = p.rows.map((row) => row.split(''));
+  for (const [x, y] of GLINT) if (rows[y]![x] !== '.') rows[y]![x] = 's';
+  return { palette: p.palette, rows: rows.map((r) => r.join('')) };
+})();
+const waterGlassTop = waterPane(82, 3);
+const waterGlassBottom = waterPane(83, 2);
+
+const MATH_BLOCK_ART: Record<MathBlockId, BlockArt> = {
+  'number-stone': { top: numberStoneTop, side: numberStonePattern(8), bottom: numberStoneBottom },
+  terracotta: { top: terracottaTop, side: terracottaSide, bottom: terracottaBottom },
+  rail: { top: railTop, side: railSide, bottom: railBottom },
+  'rock-band': { top: rockBandTop, side: rockBandSide, bottom: rockBandBottom },
+  beam: { top: beamTop, side: beamSide, bottom: beamBottom },
+  slate: { top: slateTop, side: slateSide, bottom: slateBottom },
+  'well-stone': { top: wellStoneTop, side: wellStoneSide, bottom: wellStoneBottom },
+  'water-glass': { top: waterGlassTop, side: waterGlassSide, bottom: waterGlassBottom, transparent: true },
+};
+
+export const BLOCK_ART: Record<BlockId, BlockArt> = {
+  ...WORD_BLOCK_ART,
+  ...MATH_BLOCK_ART,
 };

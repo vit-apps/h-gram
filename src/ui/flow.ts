@@ -8,8 +8,8 @@
  */
 import type { AppCtx, BossKind, MobView } from '../app/contracts';
 import type {
-  AchievementId, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec, ExerciseType,
-  ItemProgress, SaveState,
+  AchievementId, AnyBiomeId, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec, ExerciseType,
+  ItemProgress, MathExerciseSpec, SaveState,
 } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 import { addXp } from '../core/economy';
@@ -23,8 +23,10 @@ import { NO_PUZZLE } from '../content/puzzle-exclusions';
 import { exploreOf, maybeSpawnOre, pruneExplore } from '../core/explore';
 import { dailyEventReady, grantBossMap, offerDailyEvent } from '../core/events';
 import { pruneNight, shouldStartNight, startNight } from '../core/scheduler';
+import { isFastMob, onTimedWrong, onTimeout, recordTimerSample, timerKeyOf } from '../core/timer';
 import { ACHIEVEMENTS, G } from '../i18n/he-game';
 import { itemIdOfMob, mobIdFor, mobKindFor, xpInfo } from './format';
+import { fuseFor, islandPool, knownPool, mobBadge } from './math-flow';
 import { showDialog } from './components/dialog';
 import { session } from './session';
 
@@ -93,15 +95,35 @@ export function gainXp(ctx: AppCtx, n: number): void {
 }
 
 /**
- * Record an outcome: stats, mastery, spaced repetition, +2 XP, the day streak
- * (core `recordExercise`), then achievements.
+ * The fuse's adaptation after one exercise of either island (core/timer.ts; gameplay §4.3). Call it inside a
+ * store update, once per answered exercise:
+ * - a timeout relaxes the key (×1.3; two in a row reset it);
+ * - a correct answer is a speed sample in every context but recovery (untimed mining gives the most honest data),
+ *   and a correct TIMED one also moves the factor;
+ * - a wrong answer in a timed fight relaxes it a little (×1.1); an untimed wrong answer changes nothing.
  */
-export function settleOutcome(ctx: AppCtx, outcome: ExerciseOutcome, context: ExerciseContext): void {
+export function adaptTimer(
+  state: SaveState,
+  spec: ExerciseSpec | MathExerciseSpec,
+  r: { correct: boolean; timedOut: boolean; timeMs: number },
+  o: { timed: boolean; context: ExerciseContext },
+): void {
+  if (r.timedOut) onTimeout(state, timerKeyOf(spec));
+  else if (r.correct) recordTimerSample(state, spec, r.timeMs, o);
+  else if (o.timed) onTimedWrong(state, timerKeyOf(spec));
+}
+
+/**
+ * Record an outcome: stats, mastery, spaced repetition, +2 XP, the day streak
+ * (core `recordExercise`), the fuse adaptation, then achievements. `timed`: the exercise ran with a fuse.
+ */
+export function settleOutcome(ctx: AppCtx, outcome: ExerciseOutcome, context: ExerciseContext, timed = false): void {
   let earned: AchievementId[] = [];
   const before = ctx.store.get().xp;
   const heartsBefore = ctx.store.get().hearts;
   ctx.store.update((s) => {
     recordExercise(s, outcome, ctx.now(), { context });
+    adaptTimer(s, outcome.spec, { correct: outcome.correct, timedOut: outcome.timedOut === true, timeMs: outcome.timeMs }, { timed, context });
     earned = checkAchievements(s, ctx.now(), { outcome });
   });
   announceLevelUp(ctx, before);
@@ -128,6 +150,10 @@ export interface PlayOpts {
   type?: ExerciseType;
   /** Offer the golden apple after a lost heart. Default true. */
   offerApple?: boolean;
+  /** false = never timed, whatever the context says (default: the core decides, see fuseFor). */
+  timed?: boolean;
+  /** Called before a heart is taken; true = absorbed (a math boss spark). */
+  absorbHeartLoss?: () => boolean;
 }
 
 export interface PlayResult {
@@ -152,12 +178,16 @@ export async function playItem(
   const spec = makeSpec(ctx, item, opts.type);
   const heartsBefore = ctx.store.get().hearts;
   const progressBefore = { ...progressOf(ctx, item) };
+  // bosses and fast night creatures burn a fuse (both islands); everything else is untimed
+  const timer = opts.timed === false ? null : fuseFor(ctx, spec, opts.context, item.id);
   const outcome = await ctx.runExercise(spec, {
     context: opts.context,
     progress: opts.progress,
     heartsAtStake: heartsAtStake(opts.context),
+    timer,
+    absorbHeartLoss: opts.absorbHeartLoss,
   });
-  settleOutcome(ctx, outcome, opts.context);
+  settleOutcome(ctx, outcome, opts.context, timer !== null);
   const state = ctx.store.get();
   const heartLost = state.hearts < heartsBefore;
   const rest = mustRest(state);
@@ -203,11 +233,16 @@ export async function offerGoldenApple(ctx: AppCtx, root: HTMLElement, item: Con
 // ───────────── night and mobs ─────────────
 
 export function mobViews(ctx: AppCtx): MobView[] {
-  return ctx.store.get().night.mobs.map((itemId) => ({
-    id: mobIdFor(itemId),
-    itemId,
-    kind: mobKindFor(itemId),
-  }));
+  const state = ctx.store.get();
+  return state.night.mobs.map((itemId) => {
+    const view: MobView = { id: mobIdFor(itemId), itemId, kind: mobKindFor(itemId) };
+    // a fast (timed) creature: lit fuse and glow in the world; false with the parents' timer switch off
+    if (isFastMob(state, itemId)) view.fast = true;
+    // a math creature wears its exercise: '7×8', '+', '−'
+    const badge = mobBadge(itemId);
+    if (badge) view.badge = badge;
+    return view;
+  });
 }
 
 /** Push the current night state into the 3D world. */
@@ -224,7 +259,8 @@ export function syncNightWorld(ctx: AppCtx, animate = false): void {
  * Returns true if the night just ended.
  */
 export function pruneNightNow(ctx: AppCtx): boolean {
-  const pool = ctx.content.all();
+  // the UNION of both islands: a word-list edit must not wipe the math creatures (and vice versa)
+  const pool = knownPool(ctx);
   const known = new Set(pool.map((c) => c.id));
   const n0 = ctx.store.get().night;
   const orphaned = [...n0.mobs, ...n0.pendingMisses].some((id) => !known.has(id));
@@ -245,11 +281,13 @@ export function maybeStartNight(ctx: AppCtx, sessionStart: boolean): boolean {
     syncNightWorld(ctx, false);
     return false;
   }
-  if (!shouldStartNight(s, ctx.now(), sessionStart, ctx.content.all())) {
+  // a night starts from the island the child is on (word items or math items)
+  const pool = islandPool(ctx);
+  if (!shouldStartNight(s, ctx.now(), sessionStart, pool)) {
     syncNightWorld(ctx, false);
     return false;
   }
-  ctx.store.update((st) => { startNight(st, ctx.content.all(), ctx.now()); });
+  ctx.store.update((st) => { startNight(st, pool, ctx.now()); });
   if (!ctx.store.get().night.active) {
     syncNightWorld(ctx, false);
     return false;
@@ -274,13 +312,19 @@ export { itemIdOfMob };
 
 // ───────────── bosses ─────────────
 
-export const BOSS_BY_BIOME: Record<BiomeId, BossKind> = {
+export const BOSS_BY_BIOME: Record<AnyBiomeId, BossKind> = {
   meadow: 'treant',
   forest: 'stone-giant',
   desert: 'sand-worm',
   mountains: 'yeti',
   caves: 'cave-dragon',
   fire: 'fire-king',
+  // math island (gameplay §1)
+  quarry: 'digit-golem',
+  canyon: 'borrow-crow',
+  valley: 'thunder-engine',
+  towers: 'tower-warden',
+  wells: 'well-spirit',
 };
 
 export function currentBossKind(ctx: AppCtx): BossKind {

@@ -51,6 +51,8 @@ Tonight's mobs are left out of mining rounds. The child should meet those words 
 |---|---|---|
 | `missesTrigger` | 5 | As in the plan. |
 | `firstNightMisses` | **3** (new) | **Wave 4.** The very first night (`lastNightDay === null`) falls at 3 pending misses. Night and mobs are the most exciting thing in the game, and with 5 misses plus "once per day at session start" a new player usually didn't see a mob until day 2. 3 mobs is about 30 seconds of fighting. |
+| `firstMathNightRounds` | **3** (new, math island only) | **Math review, 2026-12-22.** The math island's first-ever night (its own `lastNightDay === null`) also falls after 3 completed math rounds (`explore.miningRoundsDone` of the math island), even with fewer than 3 misses, as long as one math item of the pool has been seen. Reason: the night is the most exciting moment and §7.6 wants it in session 1 ("by ~10 min"). A strong child misses fewer than 3 times in that window and used to meet the first math night only at the next day's session start. 3 rounds is about 6 minutes; the pacing sim checks that a 0-miss child gets a night within 4 rounds. The word island keeps its rule (it has the daily event and quests for pacing; this review only concerned the math island). |
+| first math night top-up | up to `firstNightMisses` (3) mobs | That first math night is topped up to 3 creatures: pending misses first, then due items, then the weakest seen math items (lowest level, then most misses, then fewest correct, then least recently seen). In-progress items (below learned) therefore lead; if a child has fast-tracked everything, the weakest learned items come out, so the night still happens. Many misses are never trimmed (the cap stays `maxMobs`). Fast creatures stay off on a first night. Reason: 3 creatures is about 30 seconds, a real night but not a wall; fighting weak items is useful review. |
 | `maxMobs` | 6 | As in the plan. That's about one minute of fighting. |
 | `sessionGapMs` | 30 min | As in the plan. `isSessionStart(state, now)` measures the gap from the latest `progress.lastSeen`, because `SaveState` has no last-play timestamp. |
 
@@ -122,7 +124,7 @@ The streak goes up by 1 on the first exercise of a local day if `lastPlayDay` wa
 
 ## Achievements (`checkAchievements(state, now?, hints?)`)
 
-Derived from state: `first-block`, `first-boss`, `first-night` (a night happened and ended), streaks, builders, `first-diamond` (a diamond or diamond block in the inventory), `quest-done`, `all-biomes` (all 6 bosses beaten; also grants the `astronaut` skin), and `words-N` (distinct items answered correctly at least once; "words I know" is more meaningful than a count of correct answers and still arrives early, since 50 takes about 25 rounds).
+Derived from state: `first-block`, `first-boss`, `first-night` (a night happened and ended), streaks, builders, `first-diamond` (a diamond or diamond block in the inventory), `quest-done` (a parent-list quest **or** the math builder's first order), `all-biomes` (all 6 word bosses beaten, read from the word island even while it is parked; also grants the `astronaut` skin), `math-all-biomes` (both math forks, towers and wells, beaten), and `words-N` (distinct items answered correctly at least once; "words I know" is more meaningful than a count of correct answers and still arrives early, since 50 takes about 25 rounds).
 From event hints: `first-craft` (`{ crafted: true }`), `perfect-round` (`{ perfectRound: true }`), `robot-fixer` (a correct `broken-ai` outcome), `dictation-master` (a correct `dictation` outcome that brought the sentence to level ≥ 3).
 
 ## Quests and trades (`core/quests.ts`, `TRADE`)
@@ -243,7 +245,8 @@ Coordinates: a *cell* is integer `{x, y, z}`. A *position* is in world block uni
 | `firstOreAfterRound` | guaranteed after the first ever completed ⛏ round | A new player meets the feature on day one, right after learning what ⛏ does. |
 | `spawnChanceAfterRound` | 0.6 | Often enough that walking is worth it (about 3 of every 5 rounds), but not every round, so the glow stays special. |
 | `dailyGuaranteed` | 1 | On world mount, one ore is guaranteed while none has appeared yet that local day: the island greets a returning child with something to go to. Not before the first completed ⛏ round ever, so a brand-new player meets ⛏ first and old saves (0 rounds counted) start the same way. |
-| `maxSpawnsPerDay` | 4 | Rare materials stay earned; with 3-word rounds that's at most 12 extra words a day from ores. Resets on a new local day. |
+| `maxSpawnsPerDay` | 4 per island | Rare materials stay earned; with 3-word rounds that's at most 12 extra words a day from ores. Resets on a new local day. Counted per island since the math island (C3). |
+| `maxSpawnsPerDayTotal` | **5** for both islands together (C3, ADR-0050) | A child who plays both islands gets one more ore a day than a one-island child (more play is rewarded), but switching islands can't double the rare loot. The per-island cap stays 4 (gameplay §3.4 said 3), so a word-only child sees exactly the old 4; with 4 + 1 = 5 each island's daily guaranteed ore always still fits. |
 | `minDistFromAvatar` / `minDistBetween` | 3 / 3 | Walking is always needed (an ore is never already in reach), and ores spread over the island. |
 | placement | on top of a natural surface block (`candidate.y + 1`), never replacing a build | The child's builds are never touched. |
 | `roundSize` | 3 | Short enough to be a side quest, long enough to be real practice. Uses `buildRound` (due items first) with context `'mining'`: hearts at stake, mastery, XP and stats as in mining; no new context. |
@@ -273,3 +276,87 @@ Only a **completed** ⛏ round (all 5) counts (`countMiningRound` → `explore.m
 | `cooldownMs` | 15000 after a fight closes | Time to breathe and collect drops between fights; no chain of surprise fights. |
 
 Creatures never hurt outside the spelling fight (ADR-0008, ADR-0012). The approach pauses while an overlay is open.
+
+## Math island (`core/math-progression.ts`, `math-economy.ts`, `math-order.ts`) — C3
+
+Rules from `design/specs/math-island-gameplay.md`, as built. Everything reads the math island through `islandOf`, so the answers are right on either island (the map's 🔥 dot, the parents' screens). Core never imports `src/math`: the catalog is passed in. Word-island numbers above are unchanged unless a row says so.
+
+### Fact groups (`FACT_GROUPS`, `openFactGroups`)
+
+| Rule | Value | Reason |
+|---|---|---|
+| A (×2 ×5 ×10, 23 facts) | always open | The easiest tables first ([CALL] kept); the ×10 anchors are confidence builders. |
+| B (×3 ×4, 11) | when canyon unlocks **or** 70% of A learned | Biome progress opens it on schedule; a fact-strong child can get there earlier through the minecart. |
+| C (6–9, 10) | when valley unlocks **or** 70% of A∪B learned | Same rule one step up. |
+| `openShare` | 0.7 | High enough that the earlier table is really known, low enough that 2–3 stubborn facts never lock a group. |
+
+### Boss (`MATH_BOSS`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| ready | every level of the current biome at level ≥ 2 **and** `correct ≥ 2` (`minCorrect`); no mobs on the math island; hearts ≥ 3 (`BOSS.minHearts`); not beaten | A fast-track makes a level learned on one answer; `correct ≥ 2` makes sure the boss doesn't wake on a single lucky exercise. Word-island mobs don't block a math boss (each island has its own night). |
+| `factGate` | valley only: 6 of the 10 group-C facts learned | Valley is the facts biome. Facts don't gate quarry and canyon: at about one fact per round, 70% of group A would take about 70 rounds (gameplay §1.3). |
+| progress | `ready / needed` counts the levels plus the valley's facts gate | The goal chip and the boss screen show one honest number; otherwise valley would read "3 / 3" with the boss still asleep. |
+| `warmups` | 2 facts: a due fact first (most overdue), then the weakest learned fact (lowest level, box, least recent), then seen, then new; open groups only; at the fact's own step | Facts matter in the most exciting moment without deciding it (a spark per correct warm-up absorbs one fight heart, U7). |
+| `fight` | quarry add.1 add.2 fact-A add.3 add.4 add.4 · canyon sub.1 add.4 sub.2 sub.3 sub.4 add.5 · valley fact-C sub.5 fact-C add.6 fact-C sub.6 · towers fact (any open group) mul.1 mul.2 mul.2 mul.3 mul.4 · wells cmp.2 cmp.3 fadd.1 cmp.4 fadd.2 fadd.3 | Easy → hard so the fight builds to a climax, as on the word island. |
+| `minFightStep` | 1: never easier than `plain` (levels) / `fact-type` (facts) | The boss tests knowing it, not recognising it; a 3-option fact in a boss would be a coin toss. |
+| fight facts | avoid the warm-up facts and each other (valley: three different C facts) | Variety, and a warm-up miss doesn't become an instant boss miss. |
+| missing ladder level | the slot maps onto the biome's own levels, easy → hard | `math-ladders.md` may change level counts; the fight still has 6 real exercises. |
+| `reward` | first win: the biome's skin + 2 emeralds + 1 apple (`winMathBoss` applies it) | The biggest win on the island pays like a skin-week (gameplay §3.4). A repeat call pays nothing. |
+| unlock | quarry → canyon → valley → **towers and wells** (the fork); `current` → the first new biome (towers), and after a fork end → the other open, unbeaten fork | A child stuck on 2-digit multiplication still reaches fractions; there is always a live boss target until both forks are beaten. |
+
+### Recovery (`mathRecoveryRef`)
+
+A level item comes back as **the same item** at `guided` with `variant: 'recovery'`; the generator makes it one level easier (add.3 → an add.2-style exercise, add.1 → add.1 without carries). A fact comes back as `fact-choose`. Never timed; stats and streak only (as on the word island). Keeping the missed item's id means progress and stats stay keyed by what the child actually missed.
+
+### Drops (`MATH_DROP`, `mathDrop`)
+
+`tier = levelTier + floor(step / 2)`, capped at 5, where `step` is the shown exercise's ladder index (solo / fact-missing = 2). Then the same table as `rollDrop` (`tierDrop` in `economy.ts` is now shared, so word and math tiers can't drift).
+
+| Constant | Value | Reason |
+|---|---|---|
+| `tierBySkill` | add/sub 0 0 1 1 2 2 · mul 2 3 4 4 · cmp 2 2 3 3 · fadd 3 3 4 (by the level's order; past the end the last value) | Gameplay §3.2: rarer materials arrive with the later biomes, as on the word island. mul.4 reaches tier 5 (diamonds) only at `solo`. |
+| `tierByGroup` | A 0, B 1, C 2 | Used for the tier only; facts never roll rares (below). |
+| `longDigits` / `longExerciseCommon` | ≥ 6 written digits → the common stack is ×4 (tier ≤ 1), or a common ×4 **on top of** the tier drop (tier ≥ 2) | Drops are per answer, and a 50 s exercise must not pay less per minute than three 15 s words. At tier ≥ 2 the tier drop has no common stack, so ×4 "instead of ×3" would do nothing; the extra stack keeps building materials flowing on the long exercises of the later biomes. |
+| `factCommon` | 2, no rare roll, no coal | A fact takes 3 s; full drops would make the minecart the best farm in the game. |
+| night | `nightRareFactor` uses the **current** island's night only | A waiting word night must not tax math mining, and vice versa. |
+| common table | `COMMON_DROPS` of the current math biome (quarry number-stone 3, terracotta 2, wood 3, stone 1; canyon rock-band 3, sand 2, wood 2, stone 1; valley rail 2, grass 2, wood 3, coal-ore 0.5; towers beam 3, slate 2, brick 1, wood 2; wells well-stone 2, water-glass 2, flower 2, grass 1, wood 2) | Wood in every table, same reason as on the word island (planks feed most recipes). Each biome's own blocks drop where they are used. |
+
+### XP (`MATH_XP`, `mathXp`)
+
+Fact +1, other levels +2, mul.3–4 +3. XP is shared, so a 3 s fact must earn less than a 40 s column; the 2-digit-multiplier towers are the longest exercises in the game. `recordMathExercise` (C2) awards the same numbers; a test checks they agree for every catalog item.
+
+### Minecart ride (`MATH_RIDE`, `oreRideLoot`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `size` | 6 facts, untimed | About 30 s, the same effort as a 3-word ore round. |
+| units | `ceil(correct / 2)`, max 3, +1 at 6/6; each unit is the ore round's per-correct loot | A 6/6 ride pays exactly a 3/3 ore round, so neither island is the better ore farm. Pickaxe +1 per stack. |
+
+### Ores across islands
+
+Per island as on the word island (cap by unlocked biomes, the first ore after the island's first completed round, 0.6 after a round, 1 guaranteed per island per day), plus `maxSpawnsPerDayTotal` = 5 over both islands (see the ore table above). `miningRoundsDone` is per island, so the math island also starts with ⛏ before its first ore. Ore kinds by math biome: quarry coal 3, iron 1; canyon coal 2, iron 2, gold 0.5; valley coal 1, iron 2, gold 1; towers iron 2, gold 2, diamond 0.5; wells iron 1, gold 2, diamond 1.
+
+### Events across islands
+
+Events stay on the word island in phase 1: `eventsVisible` is false on the math island, so nothing is offered or shown there, and offers wait on the parked word island. The daily gate (`roundGate`, today's exercises) reads the shared `stats.daily`, so a math round opens the word island's gift: a reason to visit the other island.
+
+### Economy across islands (ADR-0050)
+
+- `recipeUnlocked` uses the **word** island's unlocked biomes wherever the child is. The math island has the same recipes (gameplay §3.5); without this, every recipe would look locked there (the math island's `biomes.unlocked` holds math ids).
+- `tradeableBlocks(state, biomes)` uses the unlocked biomes of **both** islands; pass word and math biome defs together (`BiomeBlocks` accepts both). So the villager's word trades work from the math island, and a math biome that lists a rare block (e.g. glass in wells) adds it.
+
+### The builder's daily order (`MATH_ORDER`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| ready | once per local day (`orderDay`), not during a math night, after a math round today | Mining comes first; the order is the day's bonus, like the word island's daily event. |
+| "a round today" | the math island's `miningRoundsDone ≥ 1` and today a level item **and** a fact were answered (`progress.lastSeen`) | The save has no per-day round counter. Every math round has both a level and a fact; a single mob fight has only one of them. Close enough without a contract change; a `mathRoundDay` field would make it exact. |
+| rounds | 2 × 4: level slots from the 3 weakest seen levels (lowest level, then most overdue), ≤ 2 copies of one level per round, 1 fact at slot 3; facts unique across the order (weakest seen, then new from open groups) | The order is targeted review. With fewer seen levels the empty slots become facts (quick, never a wall of the same exercise). With nothing seen yet: the current biome's first level. Tonight's mobs are left out. |
+| reward | +1 emerald, 2 of the current biome's signature block (`SIGNATURE_BLOCK`: number-stone, rock-band, rail, beam, well-stone), `quest-done` the first time | Mirrors the word island's daily gift; the signature block is something to build with on the island right away. A second call on the same day pays nothing. |
+
+### Goal chip on the math island (`MATH_GOAL`, `nextMathGoal`)
+
+rest → night (this island's mobs) → **mine until the island's first completed math round** → boss ready → ore (the minecart ride) → the builder's order → a new affordable recipe (word recipes, optional 4th argument) → boss progress → mine. Boss progress shows whenever the current boss isn't beaten, not only when close: the math pool is small (4–7 levels per biome), and a named goal on screen from the first round ("גולם הספרות מתעורר: 1 / 4") is what pulls a child through §7.6's first five minutes. No events or list quests on the math island. The builder's order uses the existing `{ kind: 'quest' }` (on the math island the UI routes it to `math-order`), so no `Goal` kind was added and the exhaustive goal-chip switch keeps compiling.
+
+**First-round gate (math review, 2026-12-22).** While the math island's `explore.miningRoundsDone === 0`, `nextMathGoal` returns `{ kind: 'mine' }` (shown as "כורים במ…" with the quarry's name) after rest and night, before everything else. Reason: the welcome gift includes wood, so a word recipe became affordable and the chip said "let's craft planks" and pulsed the craft button: the child's first tap on the new island led away from the new game (§7.6 0:05 "⛏ כורים במחצבה"). A ready boss, an ore or a recipe can wait one round; in practice none of them can be ready before the first round anyway, except the welcome gift's recipe. Word-island rounds don't open the gate (each island has its own `explore`).

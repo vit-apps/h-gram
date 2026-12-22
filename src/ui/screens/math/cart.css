@@ -1,0 +1,304 @@
+/*
+ * מסילת הקרונות (cart math game, screens-dev U2). Everything is scoped under .cart-game.
+ * Logical properties only (the stage is dir="ltr", the UI around it RTL).
+ * Digits use the clear font at 40px or more; every tap target is 48px or more.
+ * Motion is CSS-only so the global reduced-motion rule (and the block at the end) can silence it.
+ */
+
+.cart-game, .cart-game *, .cart-game *::before, .cart-game *::after { box-sizing: border-box; }
+.cart-game {
+  --cart-speed: 1;
+  --cart-gold: #ffd24a;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 8px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+}
+
+/* ───────── the track and the cart ───────── */
+
+.cart-track {
+  position: relative;
+  flex: none;
+  block-size: 96px;
+  overflow: hidden;
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  background: linear-gradient(#34506b 0%, #5d86a8 52%, #4a3a2a 52%, #2e2418 100%);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.12), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 4px 0 var(--edge);
+}
+
+/* sleepers and the two rails, scrolling past at the speed of the cart */
+.cart-ground {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 34px;
+  overflow: hidden;
+}
+.cart-ground::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inline-size: 200%;
+  inset-inline-start: 0;
+  background:
+    linear-gradient(#b9bcc4, #b9bcc4) 0 6px / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, #6b4a27 0 10px, transparent 10px 36px) 0 9px / 100% 12px no-repeat;
+  animation: cart-scroll calc(1.6s / var(--cart-speed)) linear infinite;
+}
+@keyframes cart-scroll { from { transform: translateX(0); } to { transform: translateX(-36px); } }
+
+/* rail pieces laid by right answers (3 each) */
+.cart-rails {
+  position: absolute;
+  inset-inline: 6px;
+  inset-block-end: 3px;
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+  block-size: 10px;
+  pointer-events: none;
+}
+.cart-rail {
+  flex: none;
+  inline-size: 12px;
+  block-size: 8px;
+  background: linear-gradient(#d3d6dd 0 25%, #7a5230 25% 100%);
+  border: 1px solid var(--edge);
+}
+.cart-rail-new { animation: cart-rail-in 0.35s calc(var(--i, 0) * 70ms) both cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes cart-rail-in { from { transform: translateY(-26px) scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.cart-wind {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.cart-wind i {
+  position: absolute;
+  inline-size: 38px;
+  block-size: 3px;
+  background: rgba(255, 255, 255, 0.55);
+  animation: cart-wind calc(0.7s / var(--cart-speed)) linear infinite;
+}
+.cart-wind i:nth-child(1) { inset-block-start: 22px; inset-inline-start: 4%; }
+.cart-wind i:nth-child(2) { inset-block-start: 40px; inset-inline-start: 36%; animation-delay: -0.25s; }
+.cart-wind i:nth-child(3) { inset-block-start: 56px; inset-inline-start: 68%; animation-delay: -0.5s; }
+@keyframes cart-wind { from { transform: translateX(-30px); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(60px); opacity: 0; } }
+.cart-track.has-wind .cart-wind { opacity: 1; }
+
+/* the cart: position and the hop across the screen; the sprite bobs and jumps */
+.cart {
+  position: absolute;
+  inset-block-end: 20px;
+  inset-inline-start: 56%;
+  inline-size: 78px;
+  block-size: 50px;
+}
+.cart-sprite {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  transform-origin: 50% 100%;
+  animation: cart-bob calc(0.5s / var(--cart-speed)) ease-in-out infinite;
+}
+.cart-sprite .ico { display: block; inline-size: 100%; block-size: 100%; }
+.cart-sprite svg { inline-size: 100%; block-size: 100%; }
+@keyframes cart-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-2px) rotate(-1.2deg); } }
+
+/* a right answer: the cart surges ahead, crosses the screen once and comes back in from the far side */
+.cart.cart-boost .cart-sprite { animation: cart-surge 0.4s ease-out both, cart-bob calc(0.5s / var(--cart-speed)) 0.4s ease-in-out infinite; }
+@keyframes cart-surge { 0% { transform: scale(1); } 35% { transform: scale(1.18, 0.9); } 100% { transform: scale(1); } }
+.cart.cart-hop { animation: cart-hop var(--hop-ms, 900ms) ease-in-out both; }
+@keyframes cart-hop {
+  0% { inset-inline-start: 56%; }
+  49% { inset-inline-start: -32%; }
+  50% { inset-inline-start: 112%; }
+  100% { inset-inline-start: 56%; }
+}
+
+/* streak 5: jump a gap, a small parabola */
+.cart.cart-jump .cart-sprite { animation: cart-jump 0.8s ease-out both; }
+@keyframes cart-jump { 0% { transform: translateY(0) rotate(0); } 45% { transform: translateY(-38px) rotate(-10deg); } 100% { transform: translateY(0) rotate(0); } }
+
+/* a miss: brakes with a squash and a little backwards lean, and the wheels spit sparks; never derails */
+.cart.cart-brake .cart-sprite { animation: cart-brake 0.6s ease-out both; }
+@keyframes cart-brake { 0% { transform: translateX(0) rotate(0); } 25% { transform: translateX(-6px) rotate(4deg) scale(1.06, 0.94); } 100% { transform: none; } }
+
+.cart-sparks { position: absolute; inset-inline-end: -4px; inset-block-end: 0; inline-size: 20px; block-size: 14px; opacity: 0; pointer-events: none; }
+.cart-sparks i {
+  position: absolute;
+  inline-size: 4px;
+  block-size: 4px;
+  background: var(--cart-gold);
+  animation: cart-spark calc(0.45s / var(--cart-speed)) ease-out infinite;
+}
+.cart-sparks i:nth-child(2) { animation-delay: -0.15s; inset-block-end: 3px; }
+.cart-sparks i:nth-child(3) { animation-delay: -0.3s; inset-block-end: 6px; }
+@keyframes cart-spark { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(14px, -10px); opacity: 0; } }
+.cart.has-sparks .cart-sparks { opacity: 1; }
+.cart.cart-brake .cart-sparks { opacity: 1; }
+
+/* the streak counter rides on the cart */
+.cart-streak {
+  position: absolute;
+  inset-block-start: -19px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  min-inline-size: 38px;
+  padding: 0 8px;
+  text-align: center;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: 18px;
+  line-height: 22px;
+  color: #2b1d00;
+  background: var(--cart-gold);
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 2px 2px 0 #fff0a0, 0 3px 0 var(--edge);
+  white-space: nowrap;
+}
+.cart-streak.is-bump { animation: cart-streak-bump 0.4s ease-out; }
+@keyframes cart-streak-bump { 0% { transform: translateX(-50%) scale(0.6); } 60% { transform: translateX(-50%) scale(1.3); } 100% { transform: translateX(-50%) scale(1); } }
+
+/* ───────── the question ───────── */
+
+.cart-hint {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.cart-eq {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  direction: ltr;
+  font-family: var(--font-clear);
+  font-weight: 800;
+}
+.cart-part {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 44px;
+}
+.cart-num, .cart-sign {
+  font-size: 48px;
+  line-height: 1.1;
+  color: var(--ink);
+  text-shadow: 0 3px 0 var(--edge);
+}
+.cart-sign { color: var(--gold-hi); }
+
+/* the answer slot: a hollow block that fills with the answer */
+.cart-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 76px;
+  min-block-size: 64px;
+  padding-inline: 8px;
+  font-family: var(--font-clear);
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.45);
+  border: 3px dashed var(--stone-hi);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5);
+}
+.cart-slot:empty::after {
+  content: "";
+  inline-size: 4px;
+  block-size: 40px;
+  background: var(--gold-hi);
+  animation: blink 1s steps(1) infinite;
+}
+.cart-slot.is-right { color: #0e2a08; background: var(--good); border-style: solid; animation: cart-slot-pop 0.5s ease-out; }
+.cart-slot.is-reveal { color: #2b1d00; background: var(--cart-gold); border-style: solid; animation: cart-slot-pop 0.5s ease-out; }
+@keyframes cart-slot-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+/* ───────── three big answer blocks ───────── */
+
+.cart-opts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  direction: ltr;
+}
+.cart-opt {
+  position: relative;
+  min-block-size: 76px;
+  min-inline-size: 48px;
+  padding: 4px 6px;
+  font-family: var(--font-clear);
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.1)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  image-rendering: pixelated;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  touch-action: manipulation;
+  transition: transform 0.06s;
+}
+.cart-opt:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: inset 3px 3px 0 var(--stone-lo), inset -3px -3px 0 var(--stone-hi), 0 2px 0 var(--edge);
+}
+.cart-opt:disabled { cursor: default; }
+.cart-opt.is-correct {
+  background-color: var(--green);
+  box-shadow: inset 3px 3px 0 var(--green-hi), inset -3px -3px 0 var(--green-lo), 0 5px 0 var(--edge);
+  animation: bounce 0.55s ease-out;
+}
+.cart-opt.is-wrong {
+  background-color: var(--red);
+  box-shadow: inset 3px 3px 0 var(--red-hi), inset -3px -3px 0 var(--red-lo), 0 5px 0 var(--edge);
+  animation: shake 0.5s ease-out;
+}
+.cart-opt.is-answer {
+  background-color: var(--gold);
+  color: #2b1d00;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.4);
+  box-shadow: inset 3px 3px 0 var(--gold-hi), inset -3px -3px 0 var(--gold-lo), 0 5px 0 var(--edge);
+  animation: cart-slot-pop 0.5s 0.15s ease-out both;
+}
+
+/* small screens: 360×640 with the keypad below must fit without scrolling */
+@media (max-height: 700px) {
+  .cart-track { block-size: 88px; }
+  .cart { inline-size: 66px; block-size: 42px; inset-block-end: 18px; }
+  .cart-num, .cart-sign, .cart-slot { font-size: 44px; }
+  .cart-slot { min-block-size: 56px; }
+  .cart-opt { min-block-size: 64px; font-size: 44px; }
+  .cart-hint { font-size: 14px; }
+}
+@media (max-height: 600px) {
+  .cart-game { gap: 4px; }
+  .cart-hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cart-game *, .cart-game *::before, .cart-game *::after { animation: none !important; transition: none !important; }
+}

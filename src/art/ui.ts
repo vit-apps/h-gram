@@ -2,10 +2,10 @@
  * UI art as SVG strings / CSS: logo, hearts, robot, portraits, stone button
  * tile, biome background tiles. Pixel art with crispEdges, no text anywhere.
  */
-import type { BiomeId, SkinId } from '../core/types';
+import type { AnyBiomeId, IslandId, SkinId } from '../core/types';
 import type { BossKind, MobKind } from '../app/contracts';
 import type { VoxelModel } from './types';
-import { BLOCK_ART } from './blocks';
+import { BLOCK_ART, NUMBER_STONE_COLORS, numberStonePattern } from './blocks';
 import { MOBS, VILLAGER } from './mobs';
 import { BOSSES } from './bosses';
 import { avatarModel } from './avatar';
@@ -253,17 +253,23 @@ export function stoneButtonBg(): string {
   return dataUrl(rasterToSvg(patternToRaster(BLOCK_ART.stone.top)));
 }
 
-const BIOME_TILE: Record<BiomeId, { block: keyof typeof BLOCK_ART; face: 'top' | 'side'; tint: string }> = {
+const BIOME_TILE: Record<AnyBiomeId, { block: keyof typeof BLOCK_ART; face: 'top' | 'side'; tint: string }> = {
   meadow: { block: 'grass', face: 'top', tint: '#2f5a2a' },
   forest: { block: 'leaves', face: 'top', tint: '#1f4a28' },
   desert: { block: 'sand', face: 'top', tint: '#7a5a2a' },
   mountains: { block: 'snow', face: 'top', tint: '#3a5878' },
   caves: { block: 'stone', face: 'top', tint: '#2a2a33' },
   fire: { block: 'lava-rock', face: 'top', tint: '#3a1a14' },
+  // math island: the ground of each biome, dimmed and tinted like the word biomes
+  quarry: { block: 'number-stone', face: 'top', tint: '#5a3a22' },
+  canyon: { block: 'rock-band', face: 'side', tint: '#5e2a1a' },
+  valley: { block: 'rail', face: 'top', tint: '#2c3a2a' },
+  towers: { block: 'slate', face: 'top', tint: '#2a3a5a' },
+  wells: { block: 'well-stone', face: 'top', tint: '#2a4a5a' },
 };
 
 /** Ready-to-use CSS declarations (a dim tiled texture of the biome's ground) for a screen background. */
-export function bgPatternCss(biome: BiomeId): string {
+export function bgPatternCss(biome: AnyBiomeId): string {
   const def = BIOME_TILE[biome] ?? BIOME_TILE.meadow;
   const p = BLOCK_ART[def.block][def.face];
   const raster = stretchPattern(p, 16, 16);
@@ -442,4 +448,293 @@ export function clueSignBg(): string {
   for (const [x, y] of [[8, 2], [13, 8], [2, 5], [6, 12], [14, 1], [4, 15]] as const) g.px(x, y, 'h');
   const pal = { p: EVENT_PAL.p!, q: mix(EVENT_PAL.p!, EVENT_PAL.q!, 0.55), h: mix(EVENT_PAL.p!, '#ffffff', 0.5) };
   return dataUrl(rasterToSvg(patternToRaster(g.pattern(pal))));
+}
+
+// ───────────── math island UI art ─────────────
+//
+// Pixel art for the five math games and the island switch. Every raster function is pure and
+// returns a colour buffer (crisp, no text); every `*Svg` wraps it and is cached. Numbers are
+// engraved as pixel shapes of the shared 3×5 font, never as text.
+
+/** One stone with a carved numeral, 16×16 (no outline: it carries its own bevel). Not 0–9 → a blank stone. */
+export function numberStoneRaster(d: number): Raster {
+  return patternToRaster(numberStonePattern(d));
+}
+
+/** The column game's building block: a number stone showing digit `d`. Not 0–9 → a blank stone. */
+export function numberStoneSvg(d: number): string {
+  const ok = Number.isInteger(d) && d >= 0 && d <= 9;
+  return cached(`stone:${ok ? d : 'blank'}`, () => rasterToSvg(numberStoneRaster(ok ? d : Number.NaN)));
+}
+
+const CART_PAL: Record<string, string> = {
+  m: '#b4bac6', n: '#8b92a0', i: '#767d8c', j: '#5d6371', k: '#454a55', h: '#d9dde6', w: '#ffffff',
+  g: '#f6cf45', G: '#fff0a0', o: '#c99a1a', c: '#2f2f36', p: '#ff9a8a', e: '#2b2433', s: '#7a3b4a',
+};
+
+/** The minecart with an ore pile and a friendly face, 28×20 plus a 1px outline. */
+export function cartRaster(): Raster {
+  const g = new Grid(28, 20);
+  // ore heaped above the rim: gold nuggets with a few lumps of coal
+  g.rect(6, 1, 16, 2, 'g').rect(8, 0, 5, 1, 'g').rect(15, 0, 4, 1, 'g');
+  g.px(9, 0, 'G').px(10, 1, 'G').px(16, 0, 'G').px(18, 1, 'G').px(7, 2, 'o').px(13, 2, 'o').px(20, 2, 'o');
+  g.rect(11, 1, 2, 2, 'c').px(11, 1, 'k').rect(19, 0, 2, 2, 'c').px(19, 0, 'k');
+  // the box: steel rim, riveted body, darker lower band
+  g.rect(0, 3, 28, 2, 'm').rect(0, 3, 28, 1, 'h');
+  g.rect(1, 5, 26, 8, 'i').rect(1, 5, 26, 1, 'n').rect(1, 11, 26, 2, 'j');
+  g.rect(0, 5, 1, 8, 'n').rect(27, 5, 1, 8, 'j');
+  for (const x of [3, 24]) g.px(x, 6, 'h').px(x, 11, 'h');
+  g.rect(13, 5, 2, 6, 'n').px(13, 5, 'h');
+  // little face on the side: two eyes and a smile
+  g.rect(6, 6, 3, 3, 'w').rect(7, 7, 2, 2, 'e').px(7, 7, 'w');
+  g.rect(18, 6, 3, 3, 'w').rect(19, 7, 2, 2, 'e').px(19, 7, 'w');
+  g.px(5, 9, 'p').px(6, 9, 'p').px(21, 9, 'p').px(22, 9, 'p');
+  g.rect(10, 9, 8, 1, 's').px(9, 8, 's').px(18, 8, 's');
+  // wheels
+  for (const cx of [7, 20]) {
+    g.rect(cx - 2, 13, 5, 7, 'k').rect(cx - 3, 14, 7, 5, 'k');
+    g.rect(cx - 1, 15, 3, 3, 'm').px(cx, 16, 'k');
+  }
+  return outline(patternToRaster(g.pattern(CART_PAL)));
+}
+export function cartSvg(): string {
+  return cached('cart', () => rasterToSvg(cartRaster()));
+}
+
+const FLOOR_PAL: Record<string, string> = {
+  a: '#9c6a38', b: '#8a5a2e', d: '#5e3a1c', m: '#aaa49a', r: '#b4513c', s: '#a14532', t: '#c8654b', j: '#d6c9b2',
+  q: '#9fd8ff', Q: '#d9f1ff', y: '#ffe37a',
+};
+
+/** One floor of the tower: timber beams above and below, a brick wall and a window. 32×14 plus outline. */
+export function towerFloorRaster(): Raster {
+  const g = new Grid(32, 14);
+  g.rect(0, 0, 32, 14, 'j');
+  // brick courses
+  for (let row = 0; row < 3; row++) {
+    const y = 2 + row * 3;
+    const off = row % 2 === 0 ? 0 : 4;
+    for (let x0 = off - 8; x0 < 32; x0 += 8) {
+      for (let x = x0 + 1; x < x0 + 8; x++) {
+        if (x < 0 || x >= 32) continue;
+        g.px(x, y, 't').px(x, y + 1, 'r').px(x, y + 2, 's');
+      }
+    }
+  }
+  // timber beam above and below, uprights at both ends
+  g.rect(0, 0, 32, 1, 'a').rect(0, 1, 32, 1, 'b').rect(0, 12, 32, 1, 'b').rect(0, 13, 32, 1, 'd');
+  g.rect(0, 2, 2, 10, 'b').rect(30, 2, 2, 10, 'b').rect(0, 2, 1, 10, 'a').rect(31, 2, 1, 10, 'd');
+  g.px(1, 1, 'm').px(30, 1, 'm').px(1, 12, 'm').px(30, 12, 'm');
+  // window with a frame, a glint and a sunny curtain
+  g.rect(12, 3, 8, 7, 'd').rect(13, 4, 6, 5, 'q').rect(13, 4, 2, 1, 'Q').px(13, 5, 'Q').rect(15, 4, 1, 5, 'd').rect(13, 6, 6, 1, 'd');
+  g.rect(16, 7, 3, 2, 'y').px(17, 7, 'Q');
+  g.rect(11, 10, 10, 1, 'a').rect(11, 11, 10, 1, 'b');
+  return outline(patternToRaster(g.pattern(FLOOR_PAL)));
+}
+export function towerFloorSvg(): string {
+  return cached('floor', () => rasterToSvg(towerFloorRaster()));
+}
+
+const PORTAL_PAL: Record<string, string> = {
+  a: '#c8643a', b: '#b0542e', c: '#d8c08f', d: '#c0aa80', j: '#7a4a2a', g: '#ffd23f', h: '#fff0a0',
+  T: '#6ff0e0', t: '#2bc4c4', u: '#1b7f9a', y: '#ffd23f', w: '#ffffff',
+};
+
+/** The island portal: an arch of terracotta and number stones around a swirl of turquoise and gold. 22×32 plus outline. */
+export function portalRaster(): Raster {
+  const W = 22;
+  const H = 32;
+  const g = new Grid(W, H);
+  const cx = W / 2;
+  const topCy = 11;
+  const inArch = (x: number, y: number, rad: number, floorY: number): boolean => {
+    const dx = x + 0.5 - cx;
+    if (Math.abs(dx) > rad || y >= floorY) return false;
+    return y + 0.5 >= topCy || dx * dx + (y + 0.5 - topCy) ** 2 <= rad * rad;
+  };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!inArch(x, y, 11, H)) continue;
+      // stones: alternating terracotta and sandstone blocks, 4×4, with dark joints
+      const bx = Math.floor((x + (Math.floor(y / 4) % 2) * 2) / 4);
+      const by = Math.floor(y / 4);
+      const terra = (bx + by) % 2 === 0;
+      const edgeX = (x + (by % 2) * 2) % 4 === 0;
+      const edgeY = y % 4 === 0;
+      g.px(x, y, edgeX || edgeY ? 'j' : terra ? ((x + y) % 5 === 0 ? 'b' : 'a') : ((x + y) % 5 === 0 ? 'd' : 'c'));
+    }
+  }
+  // threshold slab
+  g.rect(0, 28, W, 4, 'c').rect(0, 28, W, 1, 'j').rect(0, 31, W, 1, 'j');
+  for (let x = 0; x < W; x += 5) g.px(x, 29, 'd').px(x + 1, 30, 'd');
+  // the opening: a spiral of colour around the centre
+  const sx = cx;
+  const sy = 17;
+  for (let y = 0; y < 28; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!inArch(x, y, 7, 28)) continue;
+      const dx = x + 0.5 - sx;
+      const dy = y + 0.5 - sy;
+      const r = Math.hypot(dx, dy);
+      const th = (Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI);
+      const v = (th + r / 3.6) % 1;
+      g.px(x, y, v < 0.22 ? 'T' : v < 0.5 ? 't' : v < 0.74 ? 'u' : 'y');
+    }
+  }
+  // sparkles in the swirl, placed symmetrically
+  for (const [x, y] of [[8, 12], [13, 12], [9, 22], [12, 22], [10, 17], [11, 17]] as const) g.px(x, y, 'w');
+  // gold studs on the arch
+  for (const [x, y] of [[2, 14], [19, 14], [2, 24], [19, 24], [10, 1], [11, 1]] as const) g.px(x, y, 'g');
+  g.px(10, 2, 'h').px(11, 2, 'h');
+  return outline(patternToRaster(g.pattern(PORTAL_PAL)));
+}
+export function portalSvg(): string {
+  return cached('portal', () => rasterToSvg(portalRaster()));
+}
+
+/** The island switch icons, 32×32: the word island is the logo (block and pencil), the math island a number-stone block. */
+export function islandTabRaster(island: IslandId): Raster {
+  if (island === 'word') return logoRaster(32);
+  const n = 32;
+  const r = newRaster(n, n);
+  const cw = Math.round(n * 0.78);
+  blit(r, outline(cubeRaster(BLOCK_ART['number-stone'], cw), '#2a2118'), 0, Math.round(n * 0.2));
+  // a gold plus and a little sparkle where the logo has its pencil and stars
+  const put = (x: number, y: number, c: string): void => { if (x >= 0 && y >= 0 && x < n && y < n) r.px[y * n + x] = c; };
+  for (const [dx, dy] of [[0, 0], [1, 0], [2, 0], [1, -1], [1, 1], [1, -2], [1, 2], [0, 1], [2, 1]] as const) put(25 + dx, 6 + dy, dx === 1 || dy === 0 ? '#ffd23f' : '#fff3a0');
+  sparkle(r, 5, 4, '#fff3a0');
+  sparkle(r, 28, 24, '#ffffff');
+  return r;
+}
+export function islandTabSvg(island: IslandId): string {
+  return cached(`tab:${island}`, () => rasterToSvg(islandTabRaster(island)));
+}
+
+// ───────────── the well (fraction picture) ─────────────
+
+export const WELL_COLORS = {
+  water: ['#3d9be9', '#6cbcf5'],
+  dry: ['#4a4f5c', '#434855'],
+  divider: '#c9d3d6',
+  rim: ['#a9b5b8', '#98a5a9', '#bcc7c9', '#7d888c'],
+  sparkle: ['#ffffff', '#d6f3ff'],
+} as const;
+
+const WELL_SIZE = 36;
+const WELL_R_IN = 13.5;
+const WELL_R_OUT = 17.6;
+const WELL_MAX_PARTS = 16;
+
+/** Clamp a well to 1..16 parts and 0..parts filled; NaN counts as 1 part, nothing filled. */
+function normWell(parts: number, filled: number): [number, number] {
+  const n = Number.isNaN(parts) ? 1 : Math.min(WELL_MAX_PARTS, Math.max(1, Math.floor(parts)));
+  const k = Number.isNaN(filled) ? 0 : Math.min(n, Math.max(0, Math.floor(filled)));
+  return [n, k];
+}
+
+/**
+ * A round well seen from above, cut into `parts` equal sectors; the first `filled` sectors,
+ * clockwise from twelve o'clock, hold water. Out-of-range input is clamped, never thrown.
+ * A full well sparkles. 36×36 plus outline.
+ */
+export function wellRaster(parts: number, filled: number): Raster {
+  const [n, k] = normWell(parts, filled);
+  const r = newRaster(WELL_SIZE, WELL_SIZE);
+  const c = WELL_SIZE / 2;
+  const sector = (2 * Math.PI) / n;
+  // a stone post in the middle; thicker when many thin sectors meet there
+  const hub = n > 6 ? 4 : 2.2;
+  for (let y = 0; y < WELL_SIZE; y++) {
+    for (let x = 0; x < WELL_SIZE; x++) {
+      const dx = x + 0.5 - c;
+      const dy = y + 0.5 - c;
+      const rad = Math.hypot(dx, dy);
+      let col = '';
+      if (rad > WELL_R_OUT) continue;
+      if (rad > WELL_R_IN) {
+        // cobbled rim, lit from the top left
+        const lit = (-dx - dy) / (2 * WELL_R_OUT);
+        const h = (x * 7 + y * 13 + (x >> 1) * 5 + (y >> 1)) % 5;
+        col = lit > 0.35 ? WELL_COLORS.rim[2] : lit < -0.35 ? WELL_COLORS.rim[3] : h === 0 ? WELL_COLORS.rim[1] : WELL_COLORS.rim[0];
+      } else {
+        const th = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI);
+        const idx = Math.floor(th / sector) % n;
+        const nearest = Math.round(th / sector);
+        const perp = rad * Math.sin(Math.abs(th - nearest * sector));
+        const ripple = (x * 3 + y * 7) % 11 < 2;
+        if (n > 1 && rad > hub && perp < 0.55) col = WELL_COLORS.divider;
+        else if (rad <= hub && n > 1) col = WELL_COLORS.rim[0];
+        else col = idx < k ? WELL_COLORS.water[ripple ? 1 : 0] : WELL_COLORS.dry[ripple ? 1 : 0];
+      }
+      r.px[y * WELL_SIZE + x] = col;
+    }
+  }
+  if (k === n) {
+    // a full well sparkles
+    for (const [x, y, w] of [[12, 12, 0], [24, 10, 1], [10, 24, 1], [25, 25, 0]] as const) {
+      const spark = WELL_COLORS.sparkle;
+      for (const [ddx, ddy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const px = x + ddx;
+        const py = y + ddy;
+        const here = r.px[py * WELL_SIZE + px] ?? '';
+        if (here === WELL_COLORS.water[0] || here === WELL_COLORS.water[1]) r.px[py * WELL_SIZE + px] = spark[ddx === 0 && ddy === 0 ? 0 : w];
+      }
+    }
+  }
+  return outline(r);
+}
+export function wellSvg(parts: number, filled: number): string {
+  const [n, k] = normWell(parts, filled);
+  return cached(`well:${n}:${k}`, () => rasterToSvg(wellRaster(n, k)));
+}
+
+// ───────────── the fuse (timer, no numbers) ─────────────
+
+export const FUSE_STEPS = 24;
+export const FUSE_COLORS = {
+  rope: ['#e8d9a8', '#cbb77c'],
+  ash: ['#5b5560', '#443f4a'],
+  spark: ['#fff7c0', '#ffd23f', '#ff9d1c'],
+} as const;
+
+const FUSE_PAL: Record<string, string> = {
+  r: FUSE_COLORS.rope[0], R: FUSE_COLORS.rope[1], x: FUSE_COLORS.ash[0], X: FUSE_COLORS.ash[1],
+  w: FUSE_COLORS.spark[0], y: FUSE_COLORS.spark[1], o: FUSE_COLORS.spark[2],
+  a: '#a06b3a', b: '#8a5a2e', c: '#b9824a', d: '#5e3a1c', m: '#8e8898', n: '#6e6a74',
+};
+const FUSE_X0 = 4;
+const FUSE_LEN = 48;
+
+/**
+ * The burning fuse, 64×10 plus outline. `progress` is the burnt share, 0 = just lit, 1 = burnt out
+ * (the same fraction the fuse model reports); it is clamped and rounded to FUSE_STEPS steps.
+ * The rope runs left to right into a small powder keg; flip it with CSS for a right-to-left layout.
+ */
+export function fuseRaster(progress: number): Raster {
+  const p = Number.isNaN(progress) ? 0 : Math.min(1, Math.max(0, progress));
+  const burnt = Math.round(p * FUSE_STEPS) * (FUSE_LEN / FUSE_STEPS);
+  const g = new Grid(64, 10);
+  // the keg: wooden staves, two iron hoops, a friendly lighter-wood lid
+  const kx = FUSE_X0 + FUSE_LEN;
+  g.rect(kx, 0, 12, 10, 'a').rect(kx, 0, 12, 1, 'c').rect(kx, 9, 12, 1, 'd');
+  for (const x of [kx + 3, kx + 7]) g.rect(x, 1, 1, 8, 'b');
+  g.rect(kx, 2, 12, 1, 'm').rect(kx, 7, 12, 1, 'm').px(kx + 1, 2, 'n').px(kx + 10, 7, 'n');
+  g.rect(kx + 1, 3, 2, 3, 'c').px(kx + 1, 3, 'c');
+  // the rope: alternating twists; ash behind the flame, rope ahead of it
+  for (let i = 0; i < FUSE_LEN; i++) {
+    const x = FUSE_X0 + i;
+    if (i < burnt) g.px(x, 4, (i + 1) % 2 ? 'x' : 'X').px(x, 5, i % 2 ? 'x' : 'X');
+    else g.px(x, 4, i % 2 ? 'r' : 'R').px(x, 5, i % 2 ? 'R' : 'r');
+  }
+  if (burnt < FUSE_LEN) {
+    const sx = FUSE_X0 + burnt;
+    g.rect(sx, 4, 2, 2, 'w');
+    g.px(sx - 1, 3, 'o').px(sx + 1, 3, 'y').px(sx, 2, 'y').px(sx + 1, 6, 'o').px(sx - 1, 6, 'y').px(sx, 7, 'o').px(sx - 2, 5, 'o');
+  }
+  return outline(patternToRaster(g.pattern(FUSE_PAL)));
+}
+export function fuseSvg(progress: number): string {
+  const p = Number.isNaN(progress) ? 0 : Math.min(1, Math.max(0, progress));
+  const step = Math.round(p * FUSE_STEPS);
+  return cached(`fuse:${step}`, () => rasterToSvg(fuseRaster(step / FUSE_STEPS)));
 }

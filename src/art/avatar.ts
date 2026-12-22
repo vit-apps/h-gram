@@ -4,10 +4,11 @@
  * clothing details and adds hats / backpacks / capes, so a child can tell
  * them apart at a glance.
  */
-import type { SkinId } from '../core/types';
+import type { MathSkinId, SkinId } from '../core/types';
 import type { BoxPart, VoxelModel } from './types';
 import type { Grid } from './kit';
 import { box, pair, type FaceSpec } from './boxes';
+import { stampDigit } from './blocks';
 
 type Painter = (g: Grid, r: () => number) => void;
 
@@ -125,7 +126,7 @@ function solid(name: string, size: [number, number, number], pos: [number, numbe
   return box(name, size, pos, { pal: { z: c, ...extraPal }, base: 'z', seed: 310 + Math.round(pos[1]), front, back: front, side, top });
 }
 
-const SKINS: Record<SkinId, SkinDef> = {
+const WORD_SKINS: Record<Exclude<SkinId, MathSkinId>, SkinDef> = {
   classic: {
     skin: '#d9a67a', skinDark: '#b88658', hair: '#3a2a22', eye: '#3a5a2a',
     shirt: '#f2b632', shirtDark: '#d0951c', shirtLight: '#ffd35e', pants: '#2f6f7a', pantsDark: '#245a63', shoes: '#4a3622',
@@ -279,6 +280,115 @@ const SKINS: Record<SkinId, SkinDef> = {
     ],
   },
 };
+
+// ───────────── math island skins ─────────────
+//
+// One per math biome, so the reward for each boss looks like the place it came from:
+// digit-miner (quarry), canyon-ranger (canyon), rail-rider (valley), tower-builder (towers),
+// well-keeper (wells).
+
+const MATH_SKIN_DEFS: Record<MathSkinId, SkinDef> = {
+  'digit-miner': {
+    skin: '#d9a67a', skinDark: '#b88658', hair: '#3a2a22', eye: '#3a5a2a',
+    shirt: '#c9b58a', shirtDark: '#a8946a', shirtLight: '#ddcba4', pants: '#7a5a3a', pantsDark: '#5e4429', shoes: '#4a3622',
+    sleeve: 5,
+    chest: (g) => {
+      // a numeral carved into the tunic, like a number stone
+      stampDigit(g, 1, 1, 4, 2, 'q', 'c');
+      g.rect(0, 9, 8, 1, 'b');
+    },
+    extras: () => [
+      box('band', [9, 2.5, 9], [0, 30.8, 0], {
+        pal: { t: '#c8643a', u: '#a54f2c', y: '#ffd23f' }, base: 'ttu', weights: [4, 3, 1], seed: 501,
+        front: (g) => g.rect(3, 0, 3, 2, 'y'),
+      }),
+      box('digit-hat', [5, 5, 5], [0, 34.7, 0], {
+        pal: { a: '#cdb890', b: '#c0aa80', c: '#dcc9a2', d: '#9c8660', e: '#5b4631', l: '#ead9b4' }, base: 'aabc', weights: [5, 4, 2, 1], seed: 502,
+        front: (g) => stampDigit(g, 1, 0, 3, 1, 'e', 'l'),
+        side: (g) => g.rect(0, 4, 5, 1, 'd'),
+      }),
+    ],
+  },
+  'canyon-ranger': {
+    skin: '#e8b890', skinDark: '#c99770', hair: '#5a3a22', eye: '#3a5a2a',
+    shirt: '#b5482c', shirtDark: '#933a22', shirtLight: '#cf6a46', pants: '#8a5a3a', pantsDark: '#6e4529', shoes: '#4a3622',
+    sleeve: 12,
+    chest: (g) => {
+      // ochre braces and a rope loop on the belt
+      g.rect(2, 0, 1, 11, 'y').rect(5, 0, 1, 11, 'y').rect(0, 8, 8, 1, 'q').px(3, 9, 'g').px(4, 9, 'g');
+    },
+    extras: () => [
+      box('ranger-brim', [13, 1, 13], [0, 32.5, 0], { pal: { o: '#d79a3c', O: '#b97d28' }, base: 'oooO', weights: [4, 3, 2, 1], seed: 511 }),
+      box('ranger-crown', [9, 3.5, 9], [0, 34.7, 0], {
+        pal: { o: '#d79a3c', O: '#b97d28', r: '#b5482c' }, base: 'ooO', weights: [4, 3, 1], seed: 512,
+        front: (g) => g.rect(0, 2, 9, 1, 'r'), side: (g) => g.rect(0, 2, 9, 1, 'r'), back: (g) => g.rect(0, 2, 9, 1, 'r'),
+      }),
+      box('bandana', [9, 2, 5], [0, 25, 0], { pal: { c: '#ebd3a0', d: '#d79a3c' }, base: 'ccd', weights: [4, 3, 1], seed: 513, front: (g) => g.px(4, 1, 'd') }),
+    ],
+  },
+  'rail-rider': {
+    skin: '#d9a67a', skinDark: '#b88658', hair: '#2a2420', eye: '#3a5a2a',
+    shirt: '#3f6fb5', shirtDark: '#2f5594', shirtLight: '#5287cc', pants: '#2f3a5a', pantsDark: '#232c46', shoes: '#2b2b35',
+    sleeve: 12,
+    chest: (g) => {
+      // pinstripes and a gold pocket watch
+      for (const x of [1, 3, 5, 7]) g.rect(x, 0, 1, 11, 'c');
+      g.rect(5, 5, 2, 2, 'g').px(5, 5, 'y');
+    },
+    extras: () => [
+      box('cap', [9, 3, 9], [0, 33, 0], {
+        pal: { n: '#2a3a6a', m: '#1f2c52', g: '#f2c94c' }, base: 'nnm', weights: [4, 3, 1], seed: 521,
+        front: (g) => g.rect(3, 1, 3, 1, 'g'), side: (g) => g.rect(0, 2, 9, 1, 'm'),
+      }),
+      box('cap-brim', [9, 1, 3.5], [0, 31.7, 5.9], { pal: { m: '#1f2c52' }, base: 'm', seed: 522 }),
+      box('lamp', [3, 2, 1.6], [0, 33.3, 4.9], { pal: { l: '#fff3b0', y: '#ffd23f' }, base: 'ly', weights: [2, 1], seed: 523 }),
+    ],
+  },
+  'tower-builder': {
+    skin: '#f2c9a0', skinDark: '#d1a67e', hair: null, eye: '#3a5a2a',
+    shirt: '#f08a24', shirtDark: '#c9701a', shirtLight: '#ffa84a', pants: '#4a5568', pantsDark: '#38414f', shoes: '#4a3622',
+    sleeve: 12,
+    chest: (g) => {
+      // hi-vis vest: reflective stripes and a centre zip
+      g.rect(0, 3, 8, 1, 'y').rect(0, 6, 8, 1, 'y').rect(3, 0, 2, 11, 'b');
+    },
+    extras: () => [
+      box('hardhat', [9, 4, 9], [0, 34, 0], {
+        pal: { h: '#f4f4f0', i: '#f2c94c', d: '#cfd2dc' }, base: 'hhd', weights: [5, 3, 1], seed: 531,
+        front: (g) => g.rect(3, 0, 3, 4, 'i'), top: (g) => g.rect(3, 0, 3, 9, 'i'),
+      }),
+      box('hardhat-brim', [9, 1, 3], [0, 32.4, 5.7], { pal: { h: '#e9e9e4' }, base: 'h', seed: 532 }),
+      box('bricks', [7, 8, 4], [0, 19, -4], {
+        pal: { r: '#b4513c', s: '#a14532', j: '#d6c9b2' }, base: 'r', seed: 533,
+        back: (g) => g.rect(0, 2, 7, 1, 'j').rect(0, 5, 7, 1, 'j').rect(3, 0, 1, 2, 'j').rect(1, 3, 1, 2, 'j').rect(5, 3, 1, 2, 'j').rect(3, 6, 1, 2, 'j'),
+      }),
+    ],
+  },
+  'well-keeper': {
+    skin: '#e8b890', skinDark: '#c99770', hair: '#6a4a2a', eye: '#3a5a2a',
+    shirt: '#2f9e9b', shirtDark: '#238481', shirtLight: '#58c4c0', pants: '#245a63', pantsDark: '#1b464d', shoes: '#4a3622',
+    sleeve: 12,
+    hairStyle: 'long',
+    chest: (g) => {
+      // a drop of water on the tunic
+      g.rect(3, 2, 2, 1, 'u').rect(2, 4, 4, 3, 'u').rect(3, 3, 2, 1, 'u').rect(3, 7, 2, 1, 'u').px(3, 5, 'w');
+      g.rect(0, 9, 8, 1, 'b');
+    },
+    extras: () => [
+      box('straw-brim', [13, 1, 13], [0, 32.5, 0], { pal: { e: '#e8d28f', f: '#cdb56f' }, base: 'eeef', weights: [4, 3, 2, 1], seed: 541 }),
+      box('straw-crown', [8, 3, 8], [0, 34.5, 0], {
+        pal: { e: '#e8d28f', f: '#cdb56f', t: '#2f9e9b' }, base: 'eef', weights: [4, 3, 1], seed: 542,
+        front: (g) => g.rect(0, 2, 8, 1, 't'), side: (g) => g.rect(0, 2, 8, 1, 't'), back: (g) => g.rect(0, 2, 8, 1, 't'),
+      }),
+      box('bucket', [6, 6, 4], [0, 17.5, -4], {
+        pal: { w: '#b98349', d: '#8a5c30', i: '#8e8898', u: '#3d9be9', o: '#6cbcf5' }, base: 'wwd', weights: [4, 3, 1], seed: 543,
+        back: (g) => g.rect(0, 1, 6, 1, 'i').rect(0, 4, 6, 1, 'i'), top: (g) => g.rect(0, 0, 6, 4, 'u').rect(1, 1, 2, 1, 'o'),
+      }),
+    ],
+  },
+};
+
+const SKINS: Record<SkinId, SkinDef> = { ...WORD_SKINS, ...MATH_SKIN_DEFS };
 
 const cache = new Map<SkinId, VoxelModel>();
 

@@ -3,7 +3,7 @@
  * canvas textures for three.js; SVG strings for UI icons. No image files
  * from outside the repo (concept §4.4).
  */
-import type { BlockId, CraftId, InventoryId, SkinId } from '../core/types';
+import type { BlockId, CraftId, InventoryId, IslandId, SkinId } from '../core/types';
 import type { BossKind, MobKind } from '../app/contracts';
 
 /**
@@ -45,6 +45,9 @@ export interface VoxelModel {
   scale?: number;
 }
 
+/** The look of one island (sky gradient, fog, clouds, night tint, rim block). */
+export interface IslandPalette { skyTop: string; skyBottom: string; fog: string; cloud: string; nightTint: string; rim: BlockId }
+
 export interface ArtLibrary {
   blocks: Record<BlockId, BlockArt>;
   mobs: Record<MobKind, VoxelModel>;
@@ -54,4 +57,6 @@ export interface ArtLibrary {
   avatar(skin: SkinId): VoxelModel;
   /** Inventory / recipe icon as a self-contained SVG string (crispEdges pixel art). */
   icon(id: InventoryId | CraftId): string;
+  /** Sky, fog, clouds and rim of an island. */
+  islandPalette(island: IslandId): IslandPalette;
 }

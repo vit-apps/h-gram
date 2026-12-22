@@ -100,6 +100,11 @@ function blocks(): Record<BlockId, BlockArt> {
     chest: { top: planks(), side: chest, bottom: planks() }, lantern: cube(lantern, { transparent: true, emissive: true }),
     fence: cube(fence, { transparent: true }), bookshelf: { top: planks(), side: books, bottom: planks() },
     'crafting-table': { top: ctTop, side: ctSide, bottom: planks() },
+    // dev-art versions of the math blocks (the real textures are in src/art)
+    'number-stone': cube(stone()), terracotta: cube(noise({ a: '#c8643a', b: '#b0542e' }, 'aab')),
+    rail: cube(planks(), { transparent: true }), 'rock-band': cube(noise({ a: '#b8502e', b: '#d08a3a' }, 'ab')),
+    beam: cube(planks()), slate: cube(noise({ a: '#4a5a78', b: '#3a4a68' }, 'aab')),
+    'well-stone': cube(stone()), 'water-glass': cube(noise({ a: '#5ab0e8', b: '#4aa0d8' }, 'aab'), { transparent: true }),
   };
 }
 
@@ -165,6 +170,12 @@ function bosses(): Record<BossKind, VoxelModel> {
     'stone-giant': humanoid('#8a8a8a', '#7a7a7a', '#6a6a6a', '#5a5a5a', '#ffb030', 1 / 7),
     'cave-dragon': spider(1 / 7),
     'fire-king': humanoid('#e85a2a', '#c83a1a', '#8a2a1a', '#ffd040', '#fff080', 1 / 7),
+    // dev-art versions of the math bosses (the real models are in src/art)
+    'digit-golem': humanoid('#c8643a', '#b0542e', '#8a3a1a', '#e8d0a0', '#ffd040', 1 / 7),
+    'borrow-crow': spider(1 / 7),
+    'thunder-engine': slime('#3a3a4a', 1 / 6),
+    'tower-warden': humanoid('#4a5a78', '#3a4a68', '#2a3a58', '#d0d8e8', '#ffd040', 1 / 7),
+    'well-spirit': slime('#5ab0e8', 1 / 6),
   };
 }
 
@@ -178,6 +189,12 @@ const SKINS: Record<SkinId, [string, string, string, string]> = {
   'fire-hero': ['#e0b08a', '#e85a1a', '#8a1a1a', '#ffd040'],
   ninja: ['#e0b08a', '#1a1a2a', '#1a1a2a', '#1a1a2a'],
   astronaut: ['#f0f0f0', '#f0f0f0', '#c8c8d0', '#80a0c0'],
+  // dev-art versions of the math skins (the real skins are in src/art)
+  'digit-miner': ['#d8a07a', '#c8643a', '#3a3a3a', '#e8c020'],
+  'canyon-ranger': ['#c8905a', '#b8502e', '#6a3a1a', '#2a1a0a'],
+  'rail-rider': ['#e0b08a', '#3a3a4a', '#2a2a3a', '#c83a3a'],
+  'tower-builder': ['#e0b08a', '#4a5a78', '#3a3a4a', '#e8c020'],
+  'well-keeper': ['#e0b08a', '#5ab0e8', '#3a5a8a', '#3a2a1a'],
 };
 
 export function createDevArt(): ArtLibrary {
@@ -195,5 +212,9 @@ export function createDevArt(): ArtLibrary {
       return a;
     },
     icon: () => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect width="16" height="16" fill="#888"/></svg>',
+    // dev palettes (the real ones: ART.islandPalette in src/art)
+    islandPalette: (island) => island === 'math'
+      ? { skyTop: '#f7c58a', skyBottom: '#fde9c8', fog: '#f3d6ae', cloud: '#fff6e8', nightTint: '#3a2f5a', rim: 'terracotta' }
+      : { skyTop: '#7ec8f0', skyBottom: '#d8f0ff', fog: '#cfe8f8', cloud: '#ffffff', nightTint: '#2a3a6a', rim: 'dirt' },
   };
 }

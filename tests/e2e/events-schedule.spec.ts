@@ -271,6 +271,10 @@ test.describe('test hooks for events', () => {
 
 void knownProgress; void openEvent;
 
+// A full 1.7 h run once lost 14 min of wall clock to host sleep mid-test (passes alone). One retry absorbs that.
+test.describe('parents guide', () => {
+  test.describe.configure({ retries: 1 });
+
 test('parents guide explains the special events and stays Hebrew only', async ({ game, page }) => {
   await game.open();
   await game.go('parent-guide');
@@ -279,4 +283,5 @@ test('parents guide explains the special events and stays Hebrew only', async ({
   expect(text).toContain('מפת אוצר');
   expect(text).toContain('לבבות אף פעם לא נלקחים');
   expect(await latinLeaks(page)).toEqual([]);
+});
 });

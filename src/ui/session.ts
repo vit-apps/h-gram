@@ -10,6 +10,8 @@ export const session = {
   heartGainAt: 0,
   /** Boss fight in progress: hits landed so far and hits needed (the overlay shows the foe's health). */
   bossFight: null as { hits: number; max: number } | null,
+  /** Math exercises solved in the current round: the bag on the top bar counts them (reset at a round's first exercise). */
+  mathBag: 0,
   /** After a craft: the world shows the "place it" hint until this time (or until a block is placed). */
   placeHintUntil: 0,
   /** When the last night fight closed (null: none yet). Creatures wait NIGHT_APPROACH.cooldownMs after it. */

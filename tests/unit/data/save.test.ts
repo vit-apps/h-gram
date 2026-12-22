@@ -15,7 +15,7 @@ function goodState(): SaveState {
   s.inventory = { wood: 0, planks: 5, diamond: 2 } as SaveState['inventory'];
   s.progress['w-shulchan'] = { level: 2, box: 1, due: NOW + 1000, streak: 1, seen: 4, correct: 3, wrong: 1, lastSeen: NOW };
   s.biomes = { unlocked: ['meadow', 'forest'], current: 'forest', bossesBeaten: ['meadow'] };
-  s.night = { active: true, mobs: ['w-a'], lastNightDay: '2026-12-12', pendingMisses: ['w-b'] };
+  s.night = { active: true, mobs: ['w-a'], lastNightDay: '2026-12-12', pendingMisses: ['w-b'], fast: [] };
   s.achievements = { 'first-block': NOW };
   s.skins = ['classic', 'explorer'];
   s.stats.daily = [{ day: '2026-12-12', exercises: 10, correct: 8, minutes: 5 }];
@@ -48,7 +48,8 @@ describe('validateState', () => {
       mut(s);
       return validateState(s);
     };
-    expect(bad((s) => { s.version = 2; })).toBe(false);
+    expect(bad((s) => { s.version = 1; })).toBe(false);
+    expect(bad((s) => { s.version = 3; })).toBe(false);
     expect(bad((s) => { s.hearts = 6; })).toBe(false);
     expect(bad((s) => { s.hearts = -1; })).toBe(false);
     expect(bad((s) => { s.hearts = 2.5; })).toBe(false);
@@ -94,7 +95,7 @@ describe('migrate', () => {
 
   it('accepts an old state with no version field', () => {
     const m = migrate({ profile: { name: 'א', skin: 'classic', onboarded: false }, hearts: 2 });
-    expect(m.version).toBe(1);
+    expect(m.version).toBe(2);
     expect(m.hearts).toBe(2);
   });
 
@@ -345,7 +346,7 @@ describe('events: migrate', () => {
     delete s.events;
     const m = migrate(s);
     expect(m.events).toEqual({ lastDailyDay: null, pending: [], done: {} });
-    expect(m.version).toBe(1);
+    expect(m.version).toBe(2);
     expect(validateState(m)).toBe(true);
   });
 
@@ -546,7 +547,7 @@ describe('explore: migrate', () => {
     const m = migrate(s);
     expect(m.explore).toEqual(EMPTY_EXPLORE);
     expect(m.explore.tutorial).toEqual({ walk: false, ring: false, skipped: false });
-    expect(m.version).toBe(1);
+    expect(m.version).toBe(2);
     expect(m.profile.name).toBe('דנה');
     expect(validateState(m)).toBe(true);
   });

@@ -5,6 +5,10 @@
  * It collects and checks one answer, plays the feedback, subtracts the heart
  * when `heartsAtStake`, and resolves with the outcome. Mastery, XP, drops and
  * the golden-apple offer are handled by the flow that called it (ui/flow.ts).
+ *
+ * With `opts.timer` a fuse burns next to the exercise (ADR-0047): running out is exactly a
+ * regular miss (`timedOut: true`, `timeMs` = the limit). The fuse starts after the first
+ * voice playback, pauses during every replay, and waits while the page is hidden.
  */
 import type { AppCtx, ExerciseRunOptions } from '../../app/contracts';
 import { exerciseClosed, exerciseShown } from '../../app/exercise-bridge';
@@ -14,6 +18,8 @@ import type {
 } from '../../core/types';
 import { bgPatternCss, robotSvg } from '../../art/ui';
 import { G } from '../../i18n/he-game';
+import { MATH_COMMON } from '../../i18n/math/common';
+import { MATH_OVERLAY } from '../../i18n/math/overlay';
 import { h, markup, pulse, sleep } from '../dom';
 import { TextBuffer, TileTray, diffSegments, findMobCorrectWord, makeAnswerFor } from '../exercise-model';
 import { BOSS_BY_BIOME, loseHeartNow } from '../flow';
@@ -24,6 +30,8 @@ import { stoneButton } from '../components/button';
 import { burstFrom, floatWord, pick, PARTICLE_PALETTES } from '../components/feedback';
 import { createFoe } from '../components/foe';
 import type { FoeView } from '../components/foe';
+import { createFuse, usableTimer } from '../components/fuse';
+import type { FuseView } from '../components/fuse';
 import { createHearts } from '../components/hearts';
 import { flushToasts } from '../components/toast';
 import { createHebrewKeyboard, keyboardSetDisabled, keyboardSetSubmit } from '../components/keyboard';
@@ -55,6 +63,8 @@ interface Env {
   speak(): Promise<void>;
   setPrompt(text: string): void;
   sfxKey(): void;
+  /** Hold (on) or release (off) the fuse for a named reason; a no-op without a fuse. */
+  holdFuse(reason: string, on: boolean): void;
 }
 
 const AUTOPLAY: ReadonlySet<ExerciseType> = new Set(['sound-alike', 'hear-tiles', 'hear-type', 'missing-word', 'dictation']);
@@ -362,6 +372,7 @@ function buildBrokenAi(env: Env, spec: Extract<ExerciseSpec, { type: 'broken-ai'
     bubble.textContent = G.exercise.robot.broken;
     env.setPrompt(G.exercise.prompt['broken-ai']);
     kb.hidden = false;
+    env.holdFuse('robot', false);
     env.changed();
   };
 
@@ -395,6 +406,7 @@ function buildBrokenAi(env: Env, spec: Extract<ExerciseSpec, { type: 'broken-ai'
     getAnswer: () => (phase === 'fix' && buffer.length > 0 ? { kind: 'text', value: buffer.value() } : null),
     fill: (a) => {
       phase = 'fix';
+      env.holdFuse('robot', false);
       listenControls.hidden = true;
       lineWrap.hidden = false;
       kb.hidden = false;
@@ -440,12 +452,15 @@ export function runExerciseOverlay(
   opts: ExerciseRunOptions,
 ): Promise<ExerciseOutcome> {
   return new Promise<ExerciseOutcome>((resolve) => {
-    const startedAt = ctx.now();
+    const startedAt = ctx.clock.now();
     const item = ctx.content.get(spec.itemId);
     let replayed = false;
     let hearedOnce = false;
     let phase: 'answering' | 'checking' | 'feedback' | 'celebrate' | 'closed' = 'answering';
     let result: ExerciseOutcome | null = null;
+    const timer = usableTimer(opts.timer);
+    let fuse: FuseView | null = null;
+    let fuseLit = false;
 
     // ── chrome ──
     const hearts = createHearts(ctx.store.get().hearts, { testid: 'exercise-hearts' });
@@ -475,6 +490,9 @@ export function runExerciseOverlay(
       }
       return null;
     }
+    const fastBadge = timer && opts.context === 'mob'
+      ? h('span', { class: 'fast-badge', testid: 'fast-mob-badge', role: 'img', 'aria-label': MATH_COMMON.fastLabel }, '🧨')
+      : null;
     // a heart that just came back by spelling pops once
     if (opts.heartsAtStake && Date.now() - session.heartGainAt < 4000) {
       session.heartGainAt = 0;
@@ -513,9 +531,18 @@ export function runExerciseOverlay(
     }, h('span', { class: 'hear-ico', 'aria-hidden': 'true' }, '🔊'), hearLabelEl);
     const canSpeak = ctx.tts.available() && spec.speak !== false;
     hearBtn.hidden = !canSpeak;
+    if (timer) {
+      fuse = createFuse(ctx.clock, timer.limitMs, onTimeout, timer.key);
+      // hear types: the fuse starts after the first playback, not while the child is still listening
+      if (canSpeak && AUTOPLAY.has(spec.type)) fuse.pause('intro');
+      // the robot reads and types its broken sentence first: the fuse starts when the child can fix it (buildBrokenAi)
+      if (spec.type === 'broken-ai') fuse.pause('robot');
+      lightFuse();
+    }
 
     async function speak(): Promise<void> {
       hearBtn.classList.add('is-speaking');
+      fuse?.pause('tts');
       try {
         if (item) await ctx.tts.sayItem(item);
         else await ctx.tts.say(spec.answer);
@@ -526,6 +553,21 @@ export function runExerciseOverlay(
         /* a failing voice never blocks the exercise */
       }
       hearBtn.classList.remove('is-speaking');
+      // the fuse burns on after the voice: the first playback also ends the hold that kept it unlit
+      fuse?.resume('tts');
+      releaseFuse('intro');
+    }
+
+    // ── the fuse (ADR-0047) ──
+    function lightFuse(): void {
+      if (fuseLit || !fuse || fuse.debug().paused) return;
+      fuseLit = true;
+      ctx.audio.sfx('fuse-hiss');
+    }
+    function releaseFuse(reason: string): void {
+      if (!fuse) return;
+      fuse.resume(reason);
+      lightFuse();
     }
 
     const submitBtn = stoneButton({ label: G.exercise.submit, icon: '✔', variant: 'green', big: true, testid: 'exercise-submit', disabled: true });
@@ -542,6 +584,7 @@ export function runExerciseOverlay(
       speak,
       setPrompt,
       sfxKey: () => ctx.audio.sfx('key'),
+      holdFuse: (reason, on) => { if (on) fuse?.pause(reason); else releaseFuse(reason); },
     };
     const ui = buildType(env);
     stageHost.appendChild(ui.stage);
@@ -577,7 +620,7 @@ export function runExerciseOverlay(
 
     // ── overlay shell ──
     const overlay = h('div', {
-      class: ['ex-overlay', `ex-${spec.type}`],
+      class: ['ex-overlay', `ex-${spec.type}`, timer && 'is-timed'],
       role: 'dialog',
       'aria-modal': 'true',
       testid: 'exercise',
@@ -586,7 +629,8 @@ export function runExerciseOverlay(
       'data-item': spec.itemId,
     },
       topbar,
-      foe ? h('div', { class: 'ex-foe' }, foe.el) : null,
+      fuse ? h('div', { class: 'ex-fuse' }, fuse.el) : null,
+      foe || fastBadge ? h('div', { class: 'ex-foe' }, foe?.el, fastBadge) : null,
       promptEl,
       hearBtn,
       hint,
@@ -603,10 +647,11 @@ export function runExerciseOverlay(
     function submitAnswer(answer: ExerciseAnswer): void {
       if (phase !== 'answering') return;
       phase = 'checking';
+      fuse?.stop();
       ui.dispose?.();
       ctx.tts.cancel();
       const checked: CheckResult = checkAnswer(spec, answer, item ?? fallbackItem(spec));
-      const timeMs = Math.max(0, ctx.now() - startedAt);
+      const timeMs = Math.max(0, ctx.clock.now() - startedAt);
       result = { spec, correct: checked.correct, timeMs, replayed };
       submitBtn.disabled = true;
       if (keyboard) keyboardSetDisabled(keyboard, true);
@@ -619,7 +664,22 @@ export function runExerciseOverlay(
       const answer = makeAnswerFor(spec, correct);
       ui.fill?.(answer);
       submitAnswer(answer);
-    });
+    }, { fuse: () => fuse?.debug() ?? null });
+
+    /** The fuse ran out: exactly a regular miss (nothing else is taken away). */
+    function onTimeout(): void {
+      if (phase !== 'answering') return;
+      phase = 'checking';
+      ui.dispose?.();
+      ctx.tts.cancel();
+      ctx.audio.sfx('fuse-pop');
+      const nothing: ExerciseAnswer = { kind: 'text', value: '' };
+      const checked: CheckResult = { ...checkAnswer(spec, nothing, item ?? fallbackItem(spec)), correct: false };
+      result = { spec, correct: false, timeMs: timer?.limitMs ?? 0, replayed, timedOut: true };
+      submitBtn.disabled = true;
+      if (keyboard) keyboardSetDisabled(keyboard, true);
+      void showWrong(nothing, checked, true);
+    }
 
     async function celebrate(): Promise<void> {
       phase = 'celebrate';
@@ -647,22 +707,27 @@ export function runExerciseOverlay(
       close();
     }
 
-    async function showWrong(answer: ExerciseAnswer, checked: CheckResult): Promise<void> {
+    async function showWrong(answer: ExerciseAnswer, checked: CheckResult, timedOut = false): Promise<void> {
       phase = 'feedback';
-      ctx.audio.sfx('wrong');
+      if (!timedOut) ctx.audio.sfx('wrong');
       overlay.classList.add('is-wrong', 'has-feedback');
       pulse(stageHost, 'shake', 520);
       foe?.stomp();
       ui.reveal?.();
       let shieldSaved = false;
       let heartLost = false;
+      let sparkSaved = false;
       if (opts.heartsAtStake) {
-        const res = loseHeartNow(ctx);
-        shieldSaved = res.shieldUsed;
-        heartLost = res.lost;
-        hearts.set(ctx.store.get().hearts);
-        if (heartLost) {
-          setTimeout(() => { ctx.audio.sfx('heart-lose'); hearts.animateLoss(); }, 240);
+        if (opts.absorbHeartLoss?.()) {
+          sparkSaved = true; // a boss spark takes the hit instead of a heart (the miss still counts)
+        } else {
+          const res = loseHeartNow(ctx);
+          shieldSaved = res.shieldUsed;
+          heartLost = res.lost;
+          hearts.set(ctx.store.get().hearts);
+          if (heartLost) {
+            setTimeout(() => { ctx.audio.sfx('heart-lose'); hearts.animateLoss(); }, 240);
+          }
         }
       }
       const expected = checked.expected || spec.answer;
@@ -670,13 +735,16 @@ export function runExerciseOverlay(
       const expectedEl = h('div', { class: ['expected', byWord && 'expected-words'], testid: 'exercise-expected', 'data-expected': expected },
         segments.map((seg) => h('span', { class: ['seg', seg.bad && 'seg-bad'] }, seg.text, byWord ? ' ' : '')));
       const wrote = answer.value.trim();
-      const note = shieldSaved
+      const note = sparkSaved
+        ? h('div', { class: 'chip chip-good', testid: 'spark-note' }, '⚡ ', MATH_OVERLAY.sparkSaved)
+        : shieldSaved
         ? h('div', { class: 'chip chip-good', testid: 'shield-note' }, '🛡 ', G.exercise.shieldSaved)
         : heartLost
           ? h('div', { class: 'chip chip-bad', testid: 'heart-lost-note' }, '💔 ', G.exercise.heartLost)
           : null;
       const panel = h('div', { class: 'feedback', testid: 'exercise-feedback' },
-        h('h2', { class: 'feedback-title pixel' }, pick(G.exercise.gentle)),
+        h('h2', { class: 'feedback-title pixel' }, timedOut ? MATH_OVERLAY.timeout.title : pick(G.exercise.gentle)),
+        timedOut ? h('div', { class: 'chip chip-long', testid: 'timeout-note' }, '🧨 ', MATH_OVERLAY.timeout.body) : null,
         note,
         h('div', { class: 'feedback-label' }, G.exercise.correctIs),
         expectedEl,
@@ -705,10 +773,11 @@ export function runExerciseOverlay(
     function close(): void {
       if (phase === 'closed') return;
       phase = 'closed';
+      fuse?.stop();
       ui.dispose?.();
       overlay.classList.add('ex-out');
       exerciseClosed();
-      const out = result ?? { spec, correct: false, timeMs: Math.max(0, ctx.now() - startedAt), replayed };
+      const out = result ?? { spec, correct: false, timeMs: Math.max(0, ctx.clock.now() - startedAt), replayed };
       setTimeout(() => { overlay.remove(); flushToasts(root); }, 200);
       resolve(out);
     }

@@ -1,0 +1,56 @@
+/* Math flows (screens-dev U7): night cards of math and fast creatures, the round summary's skyline. Logical properties only. */
+
+.mob-card { position: relative; }
+
+/* the exercise a math creature wears: '7×8', '+'. Digits read left to right inside the right-to-left card. */
+.mob-card .mob-badge {
+  position: absolute; inset-block-start: 6px; inset-inline-start: 6px; direction: ltr; unicode-bidi: isolate;
+  min-block-size: 0; padding: 2px 8px; font-family: var(--font-clear); font-weight: 800; font-size: 18px; line-height: 1.2;
+}
+
+/* a fast (timed) creature: orange glow, a fuse mark that bobs. The fact badge is ltr, so its inline start is the physical left;
+   the fuse sits at the card's inline start (the right in this RTL page): the two never share a corner */
+.mob-card-fast { border-color: #ffb050; box-shadow: 0 0 0 2px rgba(255, 140, 40, 0.35), 0 0 14px rgba(255, 140, 40, 0.55); }
+.mob-card .fast-badge {
+  position: absolute; inset-block-start: 4px; inset-inline-start: 6px; font-size: 24px; line-height: 1;
+  filter: drop-shadow(0 2px 0 var(--edge)); animation: float-y 0.8s ease-in-out infinite;
+}
+
+/* the perfect round's gift: a star tile of its own, apart from the drops, so it never looks like a duplicate */
+.bonus-tile {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-block-start: 8px; padding: 8px 12px;
+  border: 3px solid var(--gold); border-radius: 8px; background: linear-gradient(rgba(255, 226, 122, 0.24), rgba(120, 80, 10, 0.4));
+  box-shadow: 0 0 16px rgba(255, 210, 74, 0.5), inset 2px 2px 0 rgba(255, 255, 255, 0.25); animation: pop-in 0.35s 0.35s both;
+}
+.bonus-star { font-size: 30px; line-height: 1; animation: float-y 1.4s ease-in-out infinite; }
+.bonus-label { font-family: var(--font-pixel); font-size: 22px; color: var(--gold-hi); text-shadow: 0 3px 0 var(--edge); }
+.bonus-items { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.bonus-item { display: inline-flex; align-items: center; gap: 2px; font-family: var(--font-pixel); font-weight: 700; font-size: 22px; color: var(--gold-hi); }
+.bonus-item .item-ico { inline-size: 36px; block-size: 36px; }
+
+/* the level badge and the experience bar: the bar fills while the child watches, a level-up pops the badge */
+.xp-line { display: flex; flex-direction: column; align-items: stretch; gap: 6px; inline-size: 100%; margin-block-start: 6px; }
+.xp-row { display: flex; align-items: center; gap: 10px; }
+.level-badge {
+  flex: none; display: grid; place-items: center; inline-size: 46px; block-size: 46px; border: 3px solid var(--edge); border-radius: 6px;
+  font-family: var(--font-pixel); font-size: 26px; line-height: 1; color: #2b1d00;
+  background: linear-gradient(var(--gold-hi) 0 18%, var(--gold) 18% 82%, #a06f10 82%);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.5), 0 3px 0 var(--edge);
+}
+.level-badge.is-popped { animation: badge-pop 0.7s cubic-bezier(.3, 1.7, .5, 1); }
+@keyframes badge-pop { 0% { transform: scale(1); } 35% { transform: scale(1.7) rotate(-8deg); filter: brightness(1.5); box-shadow: 0 0 22px rgba(255, 226, 122, 0.9); } 100% { transform: none; } }
+.xp-bar { flex: 1 1 auto; block-size: 18px; border: 3px solid var(--edge); border-radius: 4px; background: #0f0c09; overflow: hidden; }
+.xp-fill { display: block; block-size: 100%; background: linear-gradient(var(--green-hi) 0 35%, var(--green) 35%); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25); }
+.xp-bar[data-state="filling"] .xp-fill { filter: brightness(1.15); }
+.level-up-host { min-block-size: 0; }
+.level-up-line {
+  text-align: center; font-family: var(--font-pixel); font-size: 24px; line-height: 1.2; color: var(--gold-hi);
+  text-shadow: 0 3px 0 var(--edge), 2px 2px 0 var(--edge), -2px 2px 0 var(--edge); animation: pop-in 0.4s cubic-bezier(.3, 1.6, .5, 1) both;
+}
+
+/* the round summary's side-by-side towers */
+.summary-skyline { display: flex; flex-direction: column; align-items: center; gap: 4px; inline-size: 100%; overflow-x: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mob-card .fast-badge, .bonus-star, .bonus-tile, .level-badge.is-popped, .level-up-line { animation: none; }
+}
