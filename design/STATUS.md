@@ -4,7 +4,8 @@
 - **Live** (`vit-apps.github.io/h-gram/`): build `08b43a5`. Renamed to אי הבונים; tap-to-walk; math island phase 1 with timers. Promoted 2026-12-22.
 - **Preview** (`/preview/`): the same build `08b43a5`. Nothing newer has been published.
 
-## Work in progress (branch `wip/three-tracks`, not merged to main)
+## Work in progress: LOCAL branch `wip/three-tracks` (commit be465ca), not pushed and not merged to main
+`input/` (the school worksheets and English practice pages) is gitignored and never committed, because the repo is public. The files stay only on disk.
 Three parallel tracks requested on 2026-12-23:
 
 1. **Math phase 2**
@@ -22,7 +23,7 @@ The merged plan for tracks 1–2 is `design/plans/2026-12-23-math2-spelling-adva
 - It was paused mid-integration.
 
 ## To resume
-1. `git checkout wip/three-tracks`, then check `npx tsc --noEmit`, `npx vitest run` and `node scripts/check-no-latin.mjs`.
+1. `git checkout wip/three-tracks` (local), then check `npx tsc --noEmit`, `npx vitest run` and `node scripts/check-no-latin.mjs`.
 2. Re-run the continuation workflow from its script: `.../workflows/scripts/three-tracks-continue-wf_59510b16-3e6.js`, run `wf_59510b16-3e6` (or write a fresh one). The order is:
    1. A2 + E0-P2
    2. integrate loop
