@@ -1,7 +1,12 @@
 /**
  * The world map (U6, gameplay §5.1): two stone tabs for the two islands, the shown island's biome path (the math
- * island's path forks), and a big "עוברים לאי" button that plays the portal and switches. Tapping a biome of the
- * island the child is on makes it the current one; the other island's path is a preview until the child goes there.
+ * island's path forks into three lanes and rejoins at the village, plan 2026-12-23 §A.6), and a big "עוברים לאי"
+ * button that plays the portal and switches. Tapping a biome of the island the child is on makes it the current one;
+ * the other island's path is a preview until the child goes there.
+ *
+ * Phase 2: an open, unbeaten biome of the island the child is on carries a "קפיצת יהלום" button under its card (the
+ * jump challenge, `jump-<biome>`), and a beaten biome that grew new levels carries a ✨ dot (`awake-<biome>`).
+ * Test ids: `biome-<id>`, `biome-fork`, `jump-<id>`, `awake-<id>`, `island-tab-*`, `switch-island`.
  */
 import { islandOf } from '../../core/islands';
 import type { AnyBiomeId, IslandId } from '../../core/types';
@@ -20,6 +25,7 @@ import '../island-nav.css';
 const BIOME_ICON: Record<AnyBiomeId, string> = {
   meadow: '🌿', forest: '🌲', desert: '🏜', mountains: '🏔', caves: '🕳', fire: '🔥',
   quarry: '🧱', canyon: '🏞', valley: '🚂', towers: '🏰', wells: '⛲',
+  falls: '💧', farm: '🐑', temple: '💎', village: '🏘',
 };
 
 const ISLANDS: readonly IslandId[] = ['word', 'math'];
@@ -87,7 +93,10 @@ export const mapScreen = defineScreen({
         'data-boss': BOSS_BY_BIOME[n.id],
         onclick: () => {
           if (!onThisIsland) { ctx.toast(MATH_NAV.viewOnly); return; }
-          if (!n.unlocked) { ctx.toast(G.map.lockedToast); return; }
+          if (!n.unlocked) {
+            ctx.toast(n.requires.length >= 2 ? MATH_NAV.lockedBoth(BIOME_NAMES[n.requires[0]!], BIOME_NAMES[n.requires[1]!]) : G.map.lockedToast);
+            return;
+          }
           if (!n.current) {
             ctx.store.update((st) => { st.biomes.current = n.id; });
             ctx.audio.sfx('unlock');
@@ -106,23 +115,51 @@ export const mapScreen = defineScreen({
         h('div', { class: 'biome-tag' },
           n.current && n.unlocked ? h('span', { class: 'chip chip-good' }, onThisIsland ? G.map.current : MATH_NAV.resume) : null,
           n.beaten ? h('span', { class: 'chip' }, `🏆 ${G.map.bossBeaten}`) : null,
+          n.awakened
+            ? h('span', { class: 'chip awake-dot', testid: `awake-${n.id}`, 'data-biome': n.id, role: 'img', 'aria-label': MATH_NAV.awake.aria(BIOME_NAMES[n.id]) },
+              `✨ ${MATH_NAV.awake.dot}`)
+            : null,
           !n.unlocked ? h('span', { class: 'chip' }, G.map.locked) : null,
         ),
       );
     }
 
+    /** The card, and under it the jump button (a sibling: a button inside a button is invalid and eats taps). */
+    function biomeBlock(path: IslandPath, n: PathNode, compact: boolean): HTMLElement {
+      const offered = path.island === 'math' && path.island === ctx.store.get().currentIsland && n.unlocked && n.jump;
+      const jump = offered
+        ? stoneButton({
+          label: MATH_NAV.jump.button, icon: '💎', variant: 'gold', testid: `jump-${n.id}`, aria: MATH_NAV.jump.aria(BIOME_NAMES[n.id]),
+          onClick: () => {
+            ctx.audio.sfx('tap');
+            void ctx.router.go('math-jump', { biome: n.id });
+          },
+        })
+        : null;
+      jump?.classList.add('biome-jump');
+      return h('div', { class: ['biome-wrap', compact && 'biome-wrap-compact'], 'data-biome': n.id }, biomeCard(path, n, compact), jump);
+    }
+
     const renderList = (): void => {
-      const path = islandPath(ctx.store.get(), shown, navData(ctx));
+      const path = islandPath(ctx.store.get(), shown, navData(ctx), ctx.now());
       const kids: HTMLElement[] = [];
+      const link = (): HTMLElement => h('i', { class: 'path-link', 'aria-hidden': 'true' });
       path.line.forEach((n, i) => {
-        if (i > 0) kids.push(h('i', { class: 'path-link', 'aria-hidden': 'true' }));
-        kids.push(biomeCard(path, n, false));
+        if (i > 0) kids.push(link());
+        kids.push(biomeBlock(path, n, false));
       });
-      if (path.fork.length > 0) {
-        kids.push(h('div', { class: 'path-fork', testid: 'biome-fork', role: 'group', 'aria-label': MATH_NAV.forkLabel },
+      if (path.lanes.length > 0) {
+        kids.push(h('div', { class: 'path-fork', testid: 'biome-fork', role: 'group', 'aria-label': MATH_NAV.forkLabel, style: { '--lanes': String(path.lanes.length) } },
           h('i', { class: 'fork-split', 'aria-hidden': 'true' }),
-          h('div', { class: 'fork-branches' }, ...path.fork.map((n) => biomeCard(path, n, true)))));
+          h('div', { class: 'fork-branches' }, ...path.lanes.map((lane, li) =>
+            h('div', { class: 'fork-lane', 'data-lane': String(li) },
+              ...lane.flatMap((n, i) => (i > 0 ? [h('i', { class: 'path-link lane-link', 'aria-hidden': 'true' }), biomeBlock(path, n, true)] : [biomeBlock(path, n, true)]))))),
+          path.join.length > 0 ? h('i', { class: 'fork-merge', 'aria-hidden': 'true' }) : null));
       }
+      path.join.forEach((n, i) => {
+        if (i > 0 || path.lanes.length === 0) kids.push(link());
+        kids.push(biomeBlock(path, n, false));
+      });
       list.dataset.island = path.island;
       list.replaceChildren(...kids);
     };

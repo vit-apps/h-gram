@@ -266,6 +266,11 @@ const BIOME_TILE: Record<AnyBiomeId, { block: keyof typeof BLOCK_ART; face: 'top
   valley: { block: 'rail', face: 'top', tint: '#2c3a2a' },
   towers: { block: 'slate', face: 'top', tint: '#2a3a5a' },
   wells: { block: 'well-stone', face: 'top', tint: '#2a4a5a' },
+  // phase 2: the ground of each new biome (falls: wet cascade rock, farm: hay, temple: rune slabs, village: market awning)
+  falls: { block: 'cascade-stone', face: 'top', tint: '#2a4a5a' },
+  farm: { block: 'hay', face: 'top', tint: '#5a4a22' },
+  temple: { block: 'temple-stone', face: 'top', tint: '#2a2840' },
+  village: { block: 'market-stall', face: 'top', tint: '#5a3a2a' },
 };
 
 /** Ready-to-use CSS declarations (a dim tiled texture of the biome's ground) for a screen background. */

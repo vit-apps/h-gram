@@ -36,12 +36,14 @@ export function mathStepFor(id: MathItemId, p?: ItemProgress): MathStep | FactSt
 
 /**
  * +2 levels at once: the first-ever attempt at the item, correct, no wrong entry, no help, no reveal,
- * no timeout, not a recovery exercise, and quick (facts < 3 s; others < 0.6 × expectedMs).
+ * no timeout, not a recovery exercise, not the table challenge, and quick (facts < 3 s; others < 0.6 × expectedMs).
  * `p` is the progress as it was when the exercise was shown.
  */
 export function isMathFastTrack(o: MathOutcome, p: ItemProgress, expectedMs: number): boolean {
   if (p.seen !== 0 || !o.correct || o.timedOut || o.revealed || o.helpUsed || o.wrongEntries > 0) return false;
   if (o.spec.variant === 'recovery') return false;
+  // the table challenge is earned fact by fact (phase 2 §1.3): a row is never a shortcut to +2 levels
+  if (o.spec.game === 'table') return false;
   if (o.spec.game === 'fact') return o.timeMs < MATH_FAST_TRACK.factMs;
   if (!Number.isFinite(expectedMs) || expectedMs <= 0) return false;
   return o.timeMs < MATH_FAST_TRACK.levelRatio * expectedMs;

@@ -42,8 +42,25 @@ describe('placeholder scanner', () => {
   });
 });
 
-describe('no PLACEHOLDER(math) left (enabled in Wave 4, L1)', () => {
+// A full sync scan of src/: can take over 5 s while the property suites saturate the CPU.
+describe('no PLACEHOLDER(math) left (enabled in Wave 4, L1)', { timeout: 30_000 }, () => {
   it('src/ has no marker', () => {
     expect(placeholderSites()).toEqual([]);
+  });
+});
+
+/**
+ * Phase 2 (plan 2026-12-23 §A.8): the contract task's signature stubs carry PLACEHOLDER(p2). Every build task removes
+ * its own markers; the lead enables this guard in the final task (L2) by turning `it.skip` into `it`.
+ */
+const MARKER_P2 = 'PLACEHOLDER' + '(p2)';
+function sitesOf(marker: string, dir = join(ROOT, 'src')): string[] {
+  return files(dir).flatMap((f) => readFileSync(f, 'utf8').split('\n')
+    .flatMap((line, i) => (line.includes(marker) ? [`${relative(ROOT, f)}:${i + 1}`] : [])));
+}
+
+describe('no PLACEHOLDER(p2) left (enabled by the lead in L2)', { timeout: 30_000 }, () => {
+  it('src/ has no phase-2 marker', () => {
+    expect(sitesOf(MARKER_P2)).toEqual([]);
   });
 });

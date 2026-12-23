@@ -12,6 +12,7 @@ const EVERY: Record<ScreenId, true> = {
   'parent-gate': true, 'parent-home': true, 'parent-lists': true, 'parent-list-edit': true, 'parent-progress': true,
   'parent-settings': true, 'parent-guide': true,
   'math-mining': true, 'math-boss': true, 'math-ride': true, 'math-order': true, 'parent-math': true,
+  'math-table': true, 'math-jump': true, citadel: true, 'citadel-station': true,
 };
 
 describe('SCREENS', () => {

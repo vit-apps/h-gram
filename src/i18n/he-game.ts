@@ -11,6 +11,8 @@ import { MATH_COMMON } from './math/common';
 
 // math-island string tables (src/i18n/math/*, per-task files)
 export * from './math/index';
+// citadel string tables (src/i18n/citadel/*, per-task files)
+export * from './citadel/index';
 
 export const G = {
   appName: 'אי הבונים',
@@ -210,6 +212,14 @@ export const G = {
       prefix: 'אות שימוש',
       'plural-suffix': 'ים או ות',
       basic: 'אות נכונה',
+      root: 'אותיות השורש',
+      binyan: 'צורת הפועל',
+      'prefix-merge': 'ה׳ הידיעה',
+      smichut: 'צירוף מילים',
+      possessive: 'סיומת שייכות',
+      homophone: 'מילים שנשמעות דומה',
+      'final-inflect': 'אות סופית או רגילה',
+      'mater-edge': 'ו או י: מקרה מיוחד',
     } satisfies Record<SpellTag, string>,
   },
 
@@ -563,6 +573,7 @@ export const SKIN_NAMES: Record<SkinId, string> = {
   'fire-hero': 'גיבור האש',
   ninja: 'נינג׳ה',
   astronaut: 'אסטרונאוט',
+  'citadel-knight': 'אביר המצודה',
   ...MATH_COMMON.skinNames,
 };
 
@@ -576,6 +587,7 @@ export const SKIN_HINTS: Record<SkinId, string> = {
   'fire-hero': 'נצחו את הבוס של עולם האש',
   ninja: 'קנו מתושב הכפר ב-5 אזמרגדים',
   astronaut: 'קנו מתושב הכפר או פתחו את כל העולמות',
+  'citadel-knight': 'נצחו את דרקון הדיו במגילת הסיפור',
   ...MATH_COMMON.skinHints,
 };
 
@@ -595,6 +607,7 @@ export const BOSS_NAMES: Record<BossKind, string> = {
   yeti: 'אדם השלג',
   'cave-dragon': 'דרקון המערה',
   'fire-king': 'מלך האש',
+  'ink-dragon': 'דרקון הדיו',
   ...MATH_COMMON.bossNames,
 };
 
@@ -621,6 +634,22 @@ export const ACHIEVEMENTS: Record<AchievementId, { name: string; desc: string; i
   'robot-fixer': { name: 'הרובוט תוקן', desc: 'תקנו את הרובוט', icon: '🤖' },
   'all-biomes': { name: 'כל העולמות', desc: 'פתחו את כל העולמות', icon: '🗺️' },
   'math-all-biomes': MATH_COMMON.achievement,
+  // phase 2 (final names, hebrew-expert HE1). Row 1 of the table is the free foundation, so "a full row" is row 2..10.
+  'table-first-row': { name: 'השורה הראשונה', desc: 'צרו שורה שלמה בלוח הכפל', icon: '🔢' },
+  'table-complete': { name: 'חומת הכפל', desc: 'השלימו את כל לוח הכפל', icon: '🏯' },
+  'table-gold': { name: 'לוח של זהב', desc: 'הפכו את כל אבני לוח הכפל לזהב', icon: '🌟' },
+  'math-island-complete': {
+    name: 'כל אי המספרים שלכם',
+    desc: `נצחו את הבוס של ${MATH_COMMON.biomeNames.village}`,
+    icon: '🏆',
+  },
+  'citadel-open': { name: 'המצודה נפתחה', desc: 'פתחו את התחנה הראשונה במצודת האתגרים', icon: '🏰' },
+  'root-shelf': { name: 'מדף השורשים', desc: 'השלימו 10 משפחות מילים בנפחיית השורשים', icon: '⚒️' },
+  'detective-diamond': { name: 'בלש היהלום', desc: 'תקנו פתק בדרגת יהלום בלי לאבד פנס', icon: '🔍' },
+  'arena-500': { name: 'חמש מאות בזירה', desc: 'צברו 500 נקודות בזירת האיות', icon: '🏟️' },
+  'duel-flawless': { name: 'דו־קרב מושלם', desc: 'נצחו בדו־קרב המילים בלי לאבד פנס', icon: '⚔️' },
+  'scroll-master': { name: 'ספריית המגילות', desc: 'השלימו את כל המגילות במצודה', icon: '📜' },
+  'gold-seal-25': { name: 'עשרים וחמישה חותמות', desc: 'קבלו חותם זהב על 25 מילים', icon: '🥇' },
 };
 
 export const ACHIEVEMENT_ORDER: AchievementId[] = Object.keys(ACHIEVEMENTS) as AchievementId[];

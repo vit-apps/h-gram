@@ -5,7 +5,7 @@ import { BIOME_NAMES, BLOCK_NAMES, BOSS_FEMININE, BOSS_NAMES, G, SKIN_HINTS, SKI
 function strings(value: unknown, out: string[] = []): string[] {
   if (typeof value === 'string') out.push(value);
   else if (typeof value === 'function') {
-    const r = (value as (...a: unknown[]) => unknown)('דוגמה', 3);
+    const r = (value as (...a: unknown[]) => unknown)('דוגמה', 3, 4); // enough arguments for the 3-parameter strings
     if (typeof r === 'string') out.push(r);
   } else if (Array.isArray(value)) value.forEach((v) => strings(v, out));
   else if (value && typeof value === 'object') Object.values(value).forEach((v) => strings(v, out));

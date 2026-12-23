@@ -49,7 +49,8 @@ describe('validateState', () => {
       return validateState(s);
     };
     expect(bad((s) => { s.version = 1; })).toBe(false);
-    expect(bad((s) => { s.version = 3; })).toBe(false);
+    expect(bad((s) => { s.version = 2; })).toBe(false);
+    expect(bad((s) => { s.version = 4; })).toBe(false);
     expect(bad((s) => { s.hearts = 6; })).toBe(false);
     expect(bad((s) => { s.hearts = -1; })).toBe(false);
     expect(bad((s) => { s.hearts = 2.5; })).toBe(false);
@@ -95,7 +96,7 @@ describe('migrate', () => {
 
   it('accepts an old state with no version field', () => {
     const m = migrate({ profile: { name: 'א', skin: 'classic', onboarded: false }, hearts: 2 });
-    expect(m.version).toBe(2);
+    expect(m.version).toBe(3);
     expect(m.hearts).toBe(2);
   });
 
@@ -346,7 +347,7 @@ describe('events: migrate', () => {
     delete s.events;
     const m = migrate(s);
     expect(m.events).toEqual({ lastDailyDay: null, pending: [], done: {} });
-    expect(m.version).toBe(2);
+    expect(m.version).toBe(3);
     expect(validateState(m)).toBe(true);
   });
 
@@ -547,7 +548,7 @@ describe('explore: migrate', () => {
     const m = migrate(s);
     expect(m.explore).toEqual(EMPTY_EXPLORE);
     expect(m.explore.tutorial).toEqual({ walk: false, ring: false, skipped: false });
-    expect(m.version).toBe(2);
+    expect(m.version).toBe(3);
     expect(m.profile.name).toBe('דנה');
     expect(validateState(m)).toBe(true);
   });

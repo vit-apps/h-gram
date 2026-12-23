@@ -67,7 +67,10 @@ const ROUND_MINUENDS = [10000, 20000, 30000, 40000, 50000, 60000, 70000, 80000, 
 
 const SEEDS = 2000;
 const STEPS: MathStep[] = ['guided', 'plain', 'solo'];
-const LEVELS: LevelDef[] = [...MATH_LEVELS.add, ...MATH_LEVELS.sub];
+/** The phase-1 levels add.1–6 / sub.1–6 (order 0–5). The phase-2 levels (add.7–8, sub.7–8) have their own suite, column-p2.property.test.ts. */
+const PHASE1 = (list: readonly LevelDef[]): LevelDef[] => list.filter((d) => d.order <= 5);
+const ADD1 = PHASE1(MATH_LEVELS.add), SUB1 = PHASE1(MATH_LEVELS.sub);
+const LEVELS: LevelDef[] = [...ADD1, ...SUB1];
 
 function paramsOf(def: LevelDef, step: MathStep): ColumnParams {
   const p = def.params!;
@@ -151,9 +154,9 @@ function assertFitsLevel(s: ColumnSpec, p: ColumnParams): { edge: boolean } {
 // ───────────────────────── Tests ─────────────────────────
 
 describe('the add/sub ladder data', () => {
-  it('has 6 levels per skill, in order, each with column params of the right op', () => {
-    expect(MATH_LEVELS.add.map((d) => d.id)).toEqual(['add.1', 'add.2', 'add.3', 'add.4', 'add.5', 'add.6']);
-    expect(MATH_LEVELS.sub.map((d) => d.id)).toEqual(['sub.1', 'sub.2', 'sub.3', 'sub.4', 'sub.5', 'sub.6']);
+  it('has 6 phase-1 levels per skill, in order, each with column params of the right op', () => {
+    expect(ADD1.map((d) => d.id)).toEqual(['add.1', 'add.2', 'add.3', 'add.4', 'add.5', 'add.6']);
+    expect(SUB1.map((d) => d.id)).toEqual(['sub.1', 'sub.2', 'sub.3', 'sub.4', 'sub.5', 'sub.6']);
     for (const d of LEVELS) {
       expect(d.params?.kind).toBe('column');
       expect(d.params?.op).toBe(d.skill === 'add' ? '+' : '-');
@@ -161,8 +164,8 @@ describe('the add/sub ladder data', () => {
     }
   });
 
-  it('climbs one thing at a time: digits never shrink along a skill', () => {
-    for (const list of [MATH_LEVELS.add, MATH_LEVELS.sub]) {
+  it('climbs one thing at a time: digits never shrink along a skill (phase 1)', () => {
+    for (const list of [ADD1, SUB1]) {
       for (let i = 1; i < list.length; i++) expect(list[i]!.params!.topDigits).toBeGreaterThanOrEqual(list[i - 1]!.params!.topDigits);
     }
   });

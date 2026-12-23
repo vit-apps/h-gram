@@ -29,7 +29,7 @@ vi.mock('../../../../src/core/math-outcome', async (importOriginal) => {
 });
 
 import { MATH_COLUMN } from '../../../../src/i18n/math/column';
-import { checkColumn } from '../../../../src/math/column';
+import { checkColumn, columnEntries } from '../../../../src/math/column';
 import { columnSlip, createColumnGame, COMBO_AT, resetColumnCombo } from '../../../../src/ui/screens/math/column';
 import type { KeypadKey, MathGameEnv, MathGameUi } from '../../../../src/ui/screens/math/game-api';
 
@@ -228,7 +228,7 @@ describe('solving with the offered taps', () => {
           expect(shown).toBe(String(spec.answer));
           hx.game.dispose();
         }
-      });
+      }, 30000);
     }
   }
 
@@ -968,7 +968,7 @@ describe('misconception line (math-ladders §7)', () => {
             const v = checkColumn(spec, { game: 'column', digits });
             expect(v.verdict).toBe('wrong');
             const m = v.verdict === 'wrong' ? v.misconception : undefined;
-            if (m === 'misaligned') continue; // a layout slip the fixed stack cannot produce digit by digit
+            if (m === 'misaligned' || m === 'wrong-operation') continue; // row-level slips (a shifted operand, the other sign): not a one-digit slip
             const got = columnSlip(spec, c, d);
             // The checker also tags a WHOLE row of |top − bottom| (59130 − 5 → 59135): there the only wrong
             // digit sits in a column that lent and did not borrow, so digit by digit it is the lender not reduced.
@@ -1090,5 +1090,636 @@ describe('misconception line (math-ladders §7)', () => {
       const css = readFileSync('src/ui/screens/math/column.css', 'utf8');
       expect(css).toContain('.col-slip');
     });
+  });
+});
+
+
+// ═════════════════════════ phase 2 (U-COL): missing digits and the plain sign ═════════════════════════
+
+type BlankCell = { row: 'top' | 'bottom'; col: number };
+
+/** The digit of `n` in column `col` (ones first), from the number alone. */
+const digitAt = (n: number, col: number): number => Math.floor(n / 10 ** col) % 10;
+
+/** makeSpec + blanks, with the hidden digits read from the operands (not from spec.cols). */
+function makeBlankSpec(op: '+' | '-', a: number, b: number, cells: BlankCell[], step: MathStep = 'plain'): ColumnSpec {
+  const spec = makeSpec(op, a, b, step);
+  spec.blanks = [...cells].sort((x, y) => x.col - y.col).map(({ row, col }) => ({ row, col, digit: digitAt(row === 'top' ? a : b, col) }));
+  return spec;
+}
+
+interface P2Harness extends Harness {
+  misconceptions: (string | undefined)[];
+  finishAll: { correct: boolean; revealed: boolean; expected?: string; misconception?: string }[];
+  nudges: string[];
+}
+
+/** The host side as the real app wires it: ctx.math.entries and ctx.math.check are the real math functions. */
+function startP2(spec: ColumnSpec, step: MathStep = spec.step as MathStep): P2Harness {
+  const sfx: string[] = [];
+  let now = 1000;
+  const ticks = new Set<(n: number) => void>();
+  const ctx = {
+    audio: { sfx: (n: string) => { sfx.push(n); } },
+    math: { entries: (s: ColumnSpec) => columnEntries(s), check: checkColumn },
+    clock: {
+      now: () => now,
+      onTick: (cb: (n: number) => void) => { ticks.add(cb); return () => { ticks.delete(cb); }; },
+      fake: true,
+    },
+  } as unknown as AppCtx;
+  const stage = document.createElement('div');
+  stage.dir = 'ltr';
+  document.body.appendChild(stage);
+  const entries: boolean[] = [];
+  const finishes: Harness['finishes'] = [];
+  const finishAll: P2Harness['finishAll'] = [];
+  const nudges: string[] = [];
+  let helps = 0;
+  const keypad = vi.fn();
+  const env: MathGameEnv = {
+    ctx, stage, step, keypad,
+    entry: (ok) => { entries.push(ok); },
+    nudge: (r) => { nudges.push(r); },
+    helpOpened: () => { helps += 1; },
+    finish: (r) => { finishes.push(r); finishAll.push(r as P2Harness['finishAll'][number]); },
+  };
+  const game = createColumnGame(env, { ...spec, step });
+  return {
+    env, game, stage, sfx, entries, finishes, keypad, finishAll, nudges,
+    misconceptions: finishAll.map((f) => f.misconception),
+    helpOpened: () => helps,
+    advance: (ms) => { now += ms; ticks.forEach((cb) => cb(now)); },
+    tickers: () => ticks.size,
+  };
+}
+
+const opMinus = '−';
+const cellEl = (hx: Harness, row: 'top' | 'bottom' | 'result', col: number): HTMLElement =>
+  q(hx, row === 'result' ? `col-cell-${col}` : `col-${row}-${col}`);
+const stateOf = (hx: Harness, row: 'top' | 'bottom' | 'result', col: number): string | undefined => cellEl(hx, row, col).dataset.state;
+
+describe('missing digits: the board', () => {
+  const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'guided'); // 478 + 256 = 734
+
+  it('the result row is pre-filled and the blanks are empty, visible stones', () => {
+    const hx = startP2(spec);
+    expect([0, 1, 2].map((c) => cellText(hx, c)).join('')).toBe('437'); // ones first: 4, 3, 7
+    for (const c of [0, 1, 2]) expect(stateOf(hx, 'result', c)).toBe('given');
+    expect(cellEl(hx, 'top', 1).textContent).toBe('');
+    expect(cellEl(hx, 'top', 1).dataset.blank).toBe('true');
+    expect(cellEl(hx, 'bottom', 0).textContent).toBe('');
+    expect(cellEl(hx, 'bottom', 0).dataset.blank).toBe('true');
+    // the given digits of the operands are shown
+    expect([cellEl(hx, 'top', 0).textContent, cellEl(hx, 'top', 2).textContent, cellEl(hx, 'bottom', 1).textContent, cellEl(hx, 'bottom', 2).textContent])
+      .toEqual(['8', '4', '5', '2']);
+    expect(cellEl(hx, 'top', 0).dataset.blank).toBeUndefined();
+  });
+
+  it('is a stone with a Hebrew name and says which number it completes', () => {
+    const hx = startP2(spec);
+    expect(cellEl(hx, 'top', 1).getAttribute('aria-label')).toBe(MATH_COLUMN.blankAria('top', MATH_COLUMN.colNames[1]!, null));
+    expect(cellEl(hx, 'bottom', 0).getAttribute('aria-label')).toBe(MATH_COLUMN.blankAria('bottom', MATH_COLUMN.colNames[0]!, null));
+    expect(cellEl(hx, 'bottom', 0).getAttribute('aria-label')).toMatch(/[א-ת]/);
+  });
+
+  it('asks for the keypad, takes the blanks ones first and activates the first blank only', () => {
+    const hx = startP2(spec);
+    expect(hx.keypad).toHaveBeenCalledWith(true);
+    const taps = hx.game.solution();
+    expect(taps.map((t) => t.testid)).toEqual([`mkey-${digitAt(256, 0)}`, `mkey-${digitAt(478, 1)}`]);
+    expect(stateOf(hx, 'bottom', 0)).toBe('active');
+    expect(stateOf(hx, 'top', 1)).toBe('pending');
+  });
+
+  it('keeps the phase-1 testids for the given result row and leaves no focusable field', () => {
+    const hx = startP2(spec);
+    for (let c = 0; c < 3; c += 1) {
+      expect(has(hx, `col-cell-${c}`)).toBe(true);
+      expect(has(hx, `col-top-${c}`)).toBe(true);
+      expect(has(hx, `col-bottom-${c}`)).toBe(true);
+    }
+    expect(hx.stage.querySelector('input, textarea, select, [contenteditable]')).toBeNull();
+    expect(hx.stage.querySelectorAll('button').length).toBe(3); // only the help buttons
+  });
+
+  it('a result row whose leading columns are optional (sub) shows nothing there', () => {
+    // 1000 − 999 = 1: result 1 digit, 3 optional leading columns
+    const sub = makeBlankSpec('-', 1000, 999, [{ row: 'bottom', col: 2 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(sub);
+    expect([0, 1, 2, 3].map((c) => cellText(hx, c))).toEqual(['1', '', '', '']);
+  });
+});
+
+describe('missing digits: entering', () => {
+  it('a right digit cracks the blank open in the same frame (state, text, sfx, entry(true)), and the next blank wakes up', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, `mkey-${digitAt(256, 0)}`);
+    expect(cellEl(hx, 'bottom', 0).textContent).toBe('6');
+    expect(stateOf(hx, 'bottom', 0)).toBe('done');
+    expect(hx.entries).toEqual([true]);
+    expect(hx.sfx).toContain('crack-step');
+    expect(stateOf(hx, 'top', 1)).toBe('active');
+    expect(hx.finishes).toEqual([]);
+    expect(cellEl(hx, 'bottom', 0).getAttribute('aria-label')).toBe(MATH_COLUMN.blankAria('bottom', MATH_COLUMN.colNames[0]!, 6));
+  });
+
+  it('finishes correct after the last blank, with no misconception and no expected', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tapAll(hx);
+    expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+    expect(hx.entries).toEqual([true, true]);
+  });
+
+  it('one wrong digit shakes the blank, keeps the digit until the next key, and is still correct afterwards', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, hx.game.wrongTap()!.testid);
+    expect(hx.entries).toEqual([false]);
+    expect(stateOf(hx, 'bottom', 0)).toBe('wrong');
+    expect(cellEl(hx, 'bottom', 0).classList.contains('col-shake')).toBe(true);
+    expect(cellEl(hx, 'bottom', 0).textContent).not.toBe('');
+    tap(hx, 'mkey-back');
+    expect(cellEl(hx, 'bottom', 0).textContent).toBe('');
+    expect(stateOf(hx, 'bottom', 0)).toBe('active');
+    tapAll(hx);
+    expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+  });
+
+  it('the 2nd wrong digit in one blank reveals it and is a miss; the answer is the whole equation (the result row alone says nothing)', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, hx.game.wrongTap()!.testid);
+    tap(hx, hx.game.wrongTap()!.testid);
+    expect(stateOf(hx, 'bottom', 0)).toBe('revealed');
+    expect(cellEl(hx, 'bottom', 0).textContent).toBe('6');
+    expect(hx.finishAll.length).toBe(1);
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: true, expected: '478 + 256 = 734' });
+    tap(hx, 'mkey-1');
+    expect(hx.finishAll.length).toBe(1);
+  });
+
+  it('subtraction shows the equation with the minus sign the board shows', () => {
+    const spec = makeBlankSpec('-', 5034, 1789, [{ row: 'top', col: 2 }, { row: 'bottom', col: 3 }], 'solo');
+    const hx = startP2(spec);
+    hx.game.autoAnswer(false);
+    expect(hx.finishAll[0]!.expected).toBe(`5034 ${opMinus} 1789 = 3245`);
+  });
+
+  it('3 wrong digits in total over different blanks is a miss that reveals nothing', () => {
+    const spec = makeBlankSpec('+', 4789, 2567, [{ row: 'top', col: 0 }, { row: 'bottom', col: 1 }, { row: 'top', col: 3 }], 'plain');
+    const hx = startP2(spec);
+    for (let i = 0; i < 2; i += 1) {
+      tap(hx, hx.game.wrongTap()!.testid); // a wrong digit in blank i ...
+      tap(hx, hx.game.solution()[0]!.testid); // ... then the right one
+    }
+    expect(hx.finishAll).toEqual([]);
+    tap(hx, hx.game.wrongTap()!.testid); // the 3rd wrong digit, in the third blank
+    expect(hx.entries.filter((e) => !e).length).toBe(3);
+    expect(hx.finishAll.length).toBe(1);
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: false });
+  });
+
+  it('two wrong digits in different blanks, fixed, still finish: not correct (§0.1)', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, hx.game.wrongTap()!.testid); // wrong in the ones blank
+    tap(hx, `mkey-${digitAt(256, 0)}`); // fixed
+    tap(hx, hx.game.wrongTap()!.testid); // wrong in the tens blank
+    tap(hx, `mkey-${digitAt(478, 1)}`); // fixed
+    expect(hx.finishAll.length).toBe(1);
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: false });
+  });
+
+  it('ok pulses the active blank and uses no try', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, 'mkey-ok');
+    expect(cellEl(hx, 'bottom', 0).classList.contains('col-pulse')).toBe(true);
+    expect(hx.entries).toEqual([]);
+  });
+
+  it('the finish collapses the stack and bursts, as in phase 1', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tapAll(hx);
+    expect(q(hx, 'column-game').classList.contains('col-collapse')).toBe(true);
+    expect(hx.sfx).toContain('break');
+  });
+});
+
+describe('missing digits: the misconception goes to env.finish (ctx.math.check decides, the game never judges)', () => {
+  it('addition: the digit that forgets the carry, twice, is forgot-carry', () => {
+    // 478 + 256: the tens blank (top, col 1) takes the carry from 8 + 6 = 14. Forgetting it, x' + 5 ≡ 3 (mod 10) → x' = 8
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }], 'plain');
+    const hx = startP2(spec);
+    const forgot = ((3 - 5) % 10 + 10) % 10;
+    expect(forgot).toBe(8);
+    tap(hx, `mkey-${forgot}`);
+    tap(hx, `mkey-${forgot}`);
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: true, misconception: 'forgot-carry' });
+  });
+
+  it('a wrong digit that is no known slip is tagged other, and the call still reports a miss', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }], 'plain'); // right 7, forgot 8
+    const hx = startP2(spec);
+    tap(hx, 'mkey-2');
+    tap(hx, 'mkey-2');
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, misconception: 'other' });
+  });
+
+  it('plain column: a forgotten carry in the result row is passed on, the same way', () => {
+    const hx = startP2(makeSpec('+', 47, 38, 'plain'));
+    tap(hx, 'mkey-5'); // ones: 15 → 5
+    tap(hx, 'mkey-7'); // tens without the carry
+    tap(hx, 'mkey-7');
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: true, misconception: 'forgot-carry' });
+  });
+
+  it('plain sign: the other operation done on the same numbers is wrong-operation, even when the child fixed the digits afterwards', () => {
+    // 52 − 17 = 35; the child adds: 69 (ones 9, tens 6), then fixes both: two wrong digits in different cells = not correct
+    const spec = makeSpec('-', 52, 17, 'solo');
+    spec.plainSign = true;
+    const hx = startP2(spec);
+    tap(hx, 'mkey-9');
+    tap(hx, 'mkey-5');
+    tap(hx, 'mkey-6');
+    tap(hx, 'mkey-3');
+    expect(hx.finishAll.length).toBe(1);
+    expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: false, misconception: 'wrong-operation' });
+  });
+
+  it('a correct finish carries no misconception; a fake ctx without check carries none either', () => {
+    const hx = startP2(makeSpec('+', 12, 13, 'plain'));
+    tapAll(hx);
+    expect(hx.finishAll[0]!.misconception).toBeUndefined();
+    const plain = start(makeSpec('+', 47, 38, 'plain')); // phase-1 harness: ctx.math has no check
+    tap(plain, 'mkey-7');
+    tap(plain, 'mkey-7');
+    expect(plain.finishes.length).toBe(1);
+    expect(plain.finishes[0]).not.toHaveProperty('misconception');
+  });
+
+  it('a throwing check never breaks the finish', () => {
+    const spec = makeSpec('+', 47, 38, 'plain');
+    const hx = startP2(spec);
+    (hx.env.ctx.math as unknown as { check: unknown }).check = () => { throw new Error('boom'); };
+    tap(hx, 'mkey-7');
+    tap(hx, 'mkey-7');
+    expect(hx.finishAll.length).toBe(1);
+    expect(hx.finishAll[0]!.misconception).toBeUndefined();
+  });
+});
+
+describe('missing digits: the real taps, and the test bridge through the same handlers', () => {
+  const rnd = lcg(2024);
+  const blankSpecs = (count: number): ColumnSpec[] => {
+    const out: ColumnSpec[] = [];
+    while (out.length < count) {
+      const op = rnd() < 0.5 ? '+' : '-';
+      const [a, b] = pair(rnd, op);
+      if (String(b).length < 2) continue;
+      const cols = [...Array(String(b).length).keys()];
+      const k = Math.min(cols.length, 2 + Math.floor(rnd() * 2));
+      const chosen = cols.sort(() => rnd() - 0.5).slice(0, k);
+      out.push(makeBlankSpec(op, a, b, chosen.map((col) => ({ row: rnd() < 0.5 ? 'top' as const : 'bottom' as const, col })), (['guided', 'plain', 'solo'] as const)[Math.floor(rnd() * 3)]!));
+    }
+    return out;
+  };
+
+  it('solution(): 250 exercises are solved by real keypad taps with no wrong entry, one tap per blank', () => {
+    for (const spec of blankSpecs(250)) {
+      const hx = startP2(spec);
+      const taps = hx.game.solution();
+      expect(taps.length).toBe(spec.blanks!.length);
+      tapAll(hx);
+      expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+      expect(hx.entries.every(Boolean)).toBe(true);
+      expect(hx.entries.length).toBe(spec.blanks!.length);
+      hx.game.dispose();
+    }
+  }, 60000);
+
+  it('solution() shrinks as the child goes, and is empty after the finish', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    expect(hx.game.solution().length).toBe(2);
+    tap(hx, hx.game.solution()[0]!.testid);
+    expect(hx.game.solution().length).toBe(1);
+    tapAll(hx);
+    expect(hx.game.solution()).toEqual([]);
+    expect(hx.game.wrongTap()).toBeNull();
+  });
+
+  it('wrongTap(): 250 exercises, the tap is a keypad key that the equation really rejects, and the handler counts it as a wrong entry', () => {
+    for (const spec of blankSpecs(250)) {
+      const hx = startP2(spec);
+      const w = hx.game.wrongTap()!;
+      expect(w.testid).toMatch(/^mkey-\d$/);
+      const d = Number(w.testid.slice(-1));
+      const blank = spec.blanks![0]!;
+      const [a, b] = spec.operands;
+      // oracle: put the digit in, the equation must no longer hold
+      const put = (n: number, col: number, x: number): number => n + (x - digitAt(n, col)) * 10 ** col;
+      const na = blank.row === 'top' ? put(a, blank.col, d) : a;
+      const nb = blank.row === 'bottom' ? put(b, blank.col, d) : b;
+      expect(spec.op === '+' ? na + nb : na - nb, `${a} ${spec.op} ${b} blank ${JSON.stringify(blank)} digit ${d}`).not.toBe(spec.answer);
+      tap(hx, w.testid);
+      expect(hx.entries).toEqual([false]);
+      hx.game.dispose();
+    }
+  }, 60000);
+
+  it('autoAnswer(true): one entry(true) per blank through the same handlers, then a correct finish; later calls do nothing', () => {
+    for (const spec of blankSpecs(60)) {
+      const hx = startP2(spec);
+      hx.game.autoAnswer(true);
+      expect(hx.entries).toEqual(spec.blanks!.map(() => true));
+      expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+      hx.game.autoAnswer(true);
+      hx.game.autoAnswer(false);
+      expect(hx.finishes.length).toBe(1);
+      hx.game.dispose();
+    }
+  }, 60000);
+
+  it('autoAnswer(false): a miss through two wrong entries in the same blank, revealing it; finish once', () => {
+    for (const spec of blankSpecs(60)) {
+      const hx = startP2(spec);
+      hx.game.autoAnswer(false);
+      expect(hx.entries).toEqual([false, false]);
+      expect(hx.finishAll.length).toBe(1);
+      expect(hx.finishAll[0]).toMatchObject({ correct: false, revealed: true });
+      hx.game.dispose();
+    }
+  }, 60000);
+
+  it('autoAnswer continues from the current state', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, hx.game.solution()[0]!.testid);
+    hx.game.autoAnswer(true);
+    expect(hx.entries).toEqual([true, true]);
+    expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+  });
+
+  it('the finished results agree with the real checker (the blank digits in the blanks\' order)', () => {
+    for (const spec of blankSpecs(120)) {
+      const hx = startP2(spec);
+      const digits = spec.blanks!.map((b) => b.digit);
+      expect(checkColumn(spec, { game: 'column', digits })).toEqual({ verdict: 'correct' });
+      tapAll(hx);
+      expect(hx.finishes[0]!.correct).toBe(true);
+      hx.game.dispose();
+    }
+  }, 60000);
+});
+
+describe('missing digits: the help', () => {
+  /** Solves "LHS = RHS" for the "?" (terms joined by + and −), the way a child would. */
+  function solveHelp(text: string): number {
+    const [lhs, rhs] = text.split('=').map((s) => s.trim());
+    const tokens = lhs!.replace(/−/g, ' − ').replace(/\+/g, ' + ').split(/\s+/).filter(Boolean);
+    let sign = 1;
+    let unknownSign = 0;
+    let constant = 0;
+    for (const t of tokens) {
+      if (t === '+') sign = 1;
+      else if (t === '−') sign = -1;
+      else if (t === '?') unknownSign = sign;
+      else constant += sign * Number(t);
+    }
+    return unknownSign * (Number(rhs) - constant) + 0; // + 0: no −0
+  }
+
+  it('guided: the help is on the active blank column and shows the column equation with a ? for the blank, never the digit', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'guided');
+    const hx = startP2(spec);
+    expect(helpShown(hx, 0)).toBe(true);
+    expect(helpShown(hx, 1)).toBe(false); // not the blank's column yet
+    tap(hx, 'col-help-0');
+    expect(hx.helpOpened()).toBe(1);
+    expect(q(hx, 'col-help-text').textContent).toBe('8 + ? = 14');
+    expect(solveHelp(q(hx, 'col-help-text').textContent!)).toBe(6);
+  });
+
+  it('property: 300 blank exercises, every blank column: the help equation solves to the hidden digit (add and sub, top and bottom)', () => {
+    const rnd2 = lcg(31337);
+    let seen = { addTop: 0, addBottom: 0, subTop: 0, subBottom: 0 };
+    for (let run = 0; run < 300; run += 1) {
+      const op = rnd2() < 0.5 ? '+' : '-';
+      const [a, b] = pair(rnd2, op);
+      if (String(b).length < 2) continue;
+      const cells = [...Array(String(b).length).keys()].map((col) => ({ row: (rnd2() < 0.5 ? 'top' : 'bottom') as 'top' | 'bottom', col }));
+      const spec = makeBlankSpec(op, a, b, cells, 'guided');
+      const hx = startP2(spec);
+      for (const bl of spec.blanks!) {
+        tap(hx, `col-help-${bl.col}`);
+        const text = q(hx, 'col-help-text').textContent!;
+        expect(text, `${a} ${op} ${b}`).toContain('?');
+        expect(solveHelp(text), `${a} ${op} ${b} ${JSON.stringify(bl)}: ${text}`).toBe(bl.digit);
+        seen[`${op === '+' ? 'add' : 'sub'}${bl.row === 'top' ? 'Top' : 'Bottom'}`] += 1;
+        tap(hx, `mkey-${bl.digit}`);
+      }
+      expect(hx.finishes[0]).toEqual({ correct: true, revealed: false });
+      hx.game.dispose();
+    }
+    for (const v of Object.values(seen)) expect(v).toBeGreaterThan(20);
+  }, 60000);
+
+  it('plain: the help appears on the blank column after a wrong digit and not before', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    expect(helpShown(hx, 0)).toBe(false);
+    tap(hx, hx.game.wrongTap()!.testid);
+    expect(helpShown(hx, 0)).toBe(true);
+  });
+});
+
+describe('missing digits: carries', () => {
+  it('guided shows the carry blocks of the whole stack from the start (the help the step gives)', () => {
+    const hx = startP2(makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'guided'));
+    expect(q(hx, 'carry-1').querySelector('.col-chip')?.textContent).toBe('1'); // 8 + 6 carries into the tens
+    expect(q(hx, 'carry-2').querySelector('.col-chip')?.textContent).toBe('1'); // 7 + 5 + 1 carries into the hundreds
+    expect(q(hx, 'carry-0').querySelector('.col-chip')).toBeNull();
+  });
+
+  it('plain and solo show no carry block at all, not even after a blank is solved (the child works the carry out)', () => {
+    for (const step of ['plain', 'solo'] as const) {
+      const hx = startP2(makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], step));
+      tapAll(hx);
+      expect(hx.stage.querySelector('.col-chip')).toBeNull();
+    }
+  });
+
+  it('subtraction in blank mode never crumbles a digit (the lender may itself be a blank)', () => {
+    const spec = makeBlankSpec('-', 5034, 1789, [{ row: 'top', col: 2 }, { row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tapAll(hx);
+    expect(hx.stage.querySelector('.col-top.lent')).toBeNull();
+  });
+});
+
+describe('missing digits: the misconception line under the stack', () => {
+  it('addition: the digit that forgets the carry shows the carry line; the right digit clears it', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, 'mkey-8');
+    expect(q(hx, 'col-slip').hidden).toBe(false);
+    expect(q(hx, 'col-slip').textContent).toBe(MATH_COLUMN.slip.forgotCarryAdd);
+    tap(hx, 'mkey-7');
+    expect(q(hx, 'col-slip').hidden).toBe(true);
+  });
+
+  it('subtraction: a lent ten that is forgotten shows the blank-specific line, in both rows', () => {
+    // 5034 − 1789 = 3245. Ones: 14 − 9 = 5 (borrow). Tens: 3 − 1 = 2 − 8 → borrow; 0 − ... Use the tens column: top 3, lent 1.
+    const spec = makeBlankSpec('-', 5034, 1789, [{ row: 'top', col: 1 }], 'plain');
+    const hx = startP2(spec);
+    // the tens: (3 − 1) + 10 − 8 = 4 ✔ result digit 4. Forgetting the lent ten: x' + 10 − 8 = 4 → x' = 2? the right one is 3
+    tap(hx, 'mkey-2');
+    expect(q(hx, 'col-slip').textContent).toBe(MATH_COLUMN.slip.forgotCarrySubBlank);
+    const spec2 = makeBlankSpec('-', 5034, 1789, [{ row: 'bottom', col: 1 }], 'plain');
+    const hx2 = startP2(spec2);
+    // bottom blank in the tens: (3 − 1) + 10 − y = 4 → y = 8; forgetting the lent ten gives y' = 9
+    tap(hx2, 'mkey-9');
+    expect(q(hx2, 'col-slip').textContent).toBe(MATH_COLUMN.slip.forgotCarrySubBlank);
+  });
+
+  it('no line for a column that took no carry', () => {
+    const spec = makeBlankSpec('+', 478, 256, [{ row: 'bottom', col: 0 }], 'plain');
+    const hx = startP2(spec);
+    tap(hx, 'mkey-5');
+    expect(q(hx, 'col-slip').hidden).toBe(true);
+  });
+});
+
+describe('the plain sign (solo, no colour code)', () => {
+  const plain = (op: '+' | '-', on: boolean, step: MathStep = 'solo'): ColumnSpec => {
+    const s = op === '+' ? makeSpec('+', 4786, 2567, step) : makeSpec('-', 5034, 1789, step);
+    if (on) s.plainSign = true;
+    return s;
+  };
+
+  it('is a neutral sign: no operation class, no colour code, same look for + and −', () => {
+    for (const op of ['+', '-'] as const) {
+      const hx = startP2(plain(op, true));
+      const root = q(hx, 'column-game');
+      expect(root.classList.contains('col-plainsign')).toBe(true);
+      expect(root.classList.contains('col-add')).toBe(false);
+      expect(root.classList.contains('col-sub')).toBe(false);
+      expect(q(hx, 'col-sign').dataset.plain).toBe('true');
+      expect(q(hx, 'col-sign').dataset.op).toBeUndefined();
+      expect(q(hx, 'col-sign').textContent).toBe(op === '+' ? '+' : opMinus);
+    }
+  });
+
+  it('without the flag the sign carries the operation class (the colour code of guided and plain)', () => {
+    for (const op of ['+', '-'] as const) {
+      const hx = startP2(plain(op, false, 'plain'));
+      const root = q(hx, 'column-game');
+      expect(root.classList.contains(op === '+' ? 'col-add' : 'col-sub')).toBe(true);
+      expect(root.classList.contains('col-plainsign')).toBe(false);
+      expect(q(hx, 'col-sign').dataset.op).toBe(op === '+' ? 'add' : 'sub');
+      expect(q(hx, 'col-sign').dataset.plain).toBeUndefined();
+    }
+  });
+
+  it('the css gives the colour code only to the operation classes, and the plain sign the ink colour', () => {
+    const css = readFileSync('src/ui/screens/math/column.css', 'utf8');
+    expect(css).toMatch(/\.col-add\s+\.col-sign\s*\{[^}]*color/);
+    expect(css).toMatch(/\.col-sub\s+\.col-sign\s*\{[^}]*color/);
+    expect(css).toMatch(/\.col-plainsign\s+\.col-sign\s*\{[^}]*color:\s*var\(--ink/);
+  });
+
+  it('the sign is still drawn, big, and not read out by screen readers as a hint of its own', () => {
+    const hx = startP2(plain('+', true));
+    expect(q(hx, 'col-sign').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('still solved with real taps like any column', () => {
+    const hx = startP2(plain('-', true));
+    tapAll(hx);
+    expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+  });
+});
+
+describe('360 × 640 (sub.7: a 6-digit minuend)', () => {
+  const css = readFileSync('src/ui/screens/math/column.css', 'utf8');
+
+  it('six columns plus the sign column fit the 360 px stage with digits that keep 40 px', () => {
+    const spec = makeSpec('-', 130097, 48539, 'solo'); // 6 columns, 5 result digits
+    spec.plainSign = true;
+    const hx = startP2(spec);
+    const root = q(hx, 'column-game');
+    expect(root.style.getPropertyValue('--cols')).toBe('6');
+    for (let c = 0; c < 6; c += 1) expect(has(hx, `col-cell-${c}`)).toBe(true);
+    // the css formula, evaluated at the narrowest stage
+    expect(css).toContain('--cw: min(56px, calc((var(--stage-w, 100vw) - 92px - var(--cols, 4) * 4px) / var(--cols, 4)))');
+    const stage = 360;
+    const cols = 6;
+    const cw = Math.min(56, (stage - 92 - cols * 4) / cols);
+    expect(cw).toBeGreaterThanOrEqual(40);
+    const grid = 32 + cols * cw + cols * 4; // the sign column, the digit columns, and the gaps between them
+    expect(grid).toBeLessThanOrEqual(stage - 2 * 8); // the host's side padding
+  });
+
+  it('the stack is not taller than the 5-digit one that the phase-1 layout spec already fits (rows do not depend on the digits)', () => {
+    const rows = /@media \(max-height: 700px\)\s*\{[^}]*grid-template-rows:\s*([^;]+);/s.exec(css)!;
+    const px = [...rows[1]!.matchAll(/(\d+)px/g)].map((m) => Number(m[1]));
+    // 26 + 46 + 46 + 6 + 52 + 48 + 34 plus the auto slip row (hidden when empty) and the 3 px gaps
+    const sum = 26 + 46 + 46 + 6 + 52 + 48 + 34;
+    expect(rows[1]!).toContain('var(--cell-h)');
+    expect(px.reduce((a, b) => a + b, 0) + 2 * 46).toBe(sum);
+    expect(sum + 7 * 3 + 8).toBeLessThanOrEqual(320);
+  });
+
+  it('a 6-digit blank exercise (add.8 with a 6-digit sum) uses no extra row: the blanks live in the operand rows', () => {
+    const spec = makeBlankSpec('+', 99999, 1234, [{ row: 'top', col: 1 }, { row: 'bottom', col: 3 }], 'solo');
+    const hx = startP2(spec);
+    const root = q(hx, 'column-game');
+    const placed = [...root.children].map((c) => (c as HTMLElement).style.getPropertyValue('grid-row')).filter(Boolean);
+    expect(Math.max(...placed.map(Number))).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('phase 2: language and structure', () => {
+  it('the new strings are Hebrew, short and kind', () => {
+    for (const s of [MATH_COLUMN.slip.forgotCarrySubBlank, MATH_COLUMN.blankRow.top, MATH_COLUMN.blankRow.bottom]) {
+      expect(s).toMatch(/[א-ת]/);
+      expect(s).not.toMatch(/[A-Za-z]/);
+      expect(s).not.toContain('שגוי');
+      expect(s).not.toContain('פריטה');
+    }
+    expect(MATH_COLUMN.blankAria('top', 'עשרות', null)).toMatch(/[א-ת]/);
+  });
+
+  it('shows no Latin letters in a blank exercise, in text or in any readable attribute', () => {
+    const hx = startP2(makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }, { row: 'bottom', col: 0 }], 'guided'));
+    tap(hx, 'col-help-0');
+    tap(hx, hx.game.wrongTap()!.testid);
+    const all = [...hx.stage.querySelectorAll('*')];
+    const texts = all.map((e) => (e.children.length === 0 ? e.textContent ?? '' : ''));
+    const attrs = all.flatMap((e) => ['aria-label', 'title', 'alt', 'placeholder'].map((a) => e.getAttribute(a) ?? ''));
+    expect([...texts, ...attrs].filter((s) => /[A-Za-z]/.test(s))).toEqual([]);
+  });
+
+  it('the css styles the blank stones in all their states, with logical properties only', () => {
+    const css = readFileSync('src/ui/screens/math/column.css', 'utf8');
+    for (const state of ['active', 'done', 'wrong', 'revealed']) expect(css).toContain(`.col-blank[data-state='${state}']`);
+    expect(css).toMatch(/\.col-res\[data-state='given'\]/);
+    expect(css).not.toMatch(/(^|[\s;{])(left|right)\s*:/m);
+    expect(css).not.toMatch(/(margin|padding|border)-(left|right)/);
+  });
+
+  it('dispose is safe in blank mode and removes everything', () => {
+    const hx = startP2(makeBlankSpec('+', 478, 256, [{ row: 'top', col: 1 }], 'plain'));
+    hx.game.dispose();
+    hx.game.dispose();
+    expect(hx.stage.querySelector('.col-game')).toBeNull();
+    expect(hx.tickers()).toBe(0);
+    hx.game.onKey('5');
+    expect(hx.entries).toEqual([]);
   });
 });

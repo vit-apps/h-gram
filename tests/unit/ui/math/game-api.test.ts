@@ -52,7 +52,7 @@ describe('startMathGame', () => {
 
   it('the registry of the five games is wired (games.ts) to every game kind', async () => {
     const { MATH_GAMES } = await import('../../../../src/ui/screens/math/games');
-    expect(Object.keys(MATH_GAMES).sort()).toEqual(['column', 'compare', 'fact', 'tower', 'well']);
+    expect(Object.keys(MATH_GAMES).sort()).toEqual(['column', 'compare', 'fact', 'ops', 'order', 'poly', 'rect', 'round', 'table', 'tower', 'well', 'word']);
     for (const f of Object.values(MATH_GAMES)) expect(typeof f).toBe('function');
   });
 });

@@ -7,6 +7,8 @@ import type {
   Recipe, BiomeDef, Rng, SaveState, SkinId, Stt, Tts,
   IslandId, MathCatalog, MathItem, MathExerciseRef, MathExerciseSpec, MathAnswer, MathCheck, EntryStep,
   MathOutcome, TimerKey, VerticalSpec,
+  CitadelContent, MathPart, OpsSpec, OpsStepCheck, PartValue, PartsSpec, TableChallengeReq,
+  TableSpec, CitadelView, TableMonumentView,
 } from '../core/types';
 
 // ───────────── 3D world (src/world/) ─────────────
@@ -21,9 +23,12 @@ export interface MobView {
   badge?: string;
 }
 export type MobKind = 'slime' | 'skeleton' | 'spider' | 'zombie' | 'ghost' | 'golem';
-export type BossKind = 'sand-worm' | 'treant' | 'yeti' | 'stone-giant' | 'cave-dragon' | 'fire-king' | MathBossKind;
-/** Math-island bosses (quarry, canyon, valley, towers, wells). */
-export type MathBossKind = 'digit-golem' | 'borrow-crow' | 'thunder-engine' | 'tower-warden' | 'well-spirit';
+export type BossKind = 'sand-worm' | 'treant' | 'yeti' | 'stone-giant' | 'cave-dragon' | 'fire-king' | MathBossKind
+  /** The citadel's scroll guardian (spelling-advanced-gameplay §3.6). */
+  | 'ink-dragon';
+/** Math-island bosses (quarry, canyon, valley, towers, wells; phase 2: falls, farm, temple, village). */
+export type MathBossKind = 'digit-golem' | 'borrow-crow' | 'thunder-engine' | 'tower-warden' | 'well-spirit'
+  | 'mist-serpent' | 'raging-bull' | 'web-weaver' | 'trickster-merchant';
 
 export type WorldTap =
   | { kind: 'block'; x: number; y: number; z: number; block: BlockId; place: { x: number; y: number; z: number } | null; inReach: boolean }
@@ -32,12 +37,15 @@ export type WorldTap =
   | { kind: 'villager' }
   | { kind: 'boss' }
   | { kind: 'event' }
+  /** Phase 2: the multiplication-table frame (math island) and the citadel tower (word island). */
+  | { kind: 'table' }
+  | { kind: 'citadel' }
   | { kind: 'ground'; x: number; z: number };
 
 export type WalkTarget =
   | { x: number; z: number }
   | { mobId: string }
-  | { actor: 'villager' | 'boss' | 'event' }
+  | { actor: 'villager' | 'boss' | 'event' | 'table' | 'citadel' }
   | { dropId: number };
 export type WalkResult = 'arrived' | 'nearest' | 'cancelled';
 
@@ -54,7 +62,14 @@ export interface WorldDebug {
   island: IslandId;
   /** Live mobs with fast = true. */
   fastMobs: number;
+  /** Phase 2: the table frame as last set (null = hidden). */
+  table?: { lit: number; cracked: number; rows: number; complete: boolean; gold: boolean } | null;
+  /** Phase 2: the citadel tower as last set (null = hidden). */
+  citadel?: { floors: number; crowns: number } | null;
 }
+
+/** TableMonumentView and CitadelView live in core (src/core/types.ts) so core can build them. */
+export type { CitadelView, TableMonumentView };
 
 export interface WorldView {
   /** Creates the canvas inside container and starts rendering. */
@@ -95,6 +110,10 @@ export interface WorldView {
   setCameraFollow(on: boolean): void;
   /** Set/clear the special event marker on the island (null = hide). */
   setEventMarker(kind: 'map' | 'chest' | 'trader' | null): void;
+  /** Phase 2: show/update the multiplication-table frame (math island only; null hides it). Taps report { kind: 'table' }. */
+  setTableMonument(view: TableMonumentView | null): void;
+  /** Phase 2: show/update the citadel tower (word island only; null hides it). Taps report { kind: 'citadel' }. */
+  setCitadel(view: CitadelView | null): void;
   /** Particle burst at a block (break effect). */
   burst(x: number, y: number, z: number, block: BlockId): void;
   onTap(cb: (t: WorldTap) => void): void;
@@ -121,6 +140,11 @@ export interface ContentRegistry {
   biomes(): BiomeDef[];
   /** Re-read active parent lists from the store (after parent edits). */
   refreshParentItems(state: SaveState): void;
+  /**
+   * Phase 2: the citadel's content (families, homophone sets, prefix splits, scrolls, items). Its items are NOT in
+   * all() / byBiome() (word pools stay unchanged); get() resolves them.
+   */
+  citadel(): CitadelContent;
 }
 
 // ───────────── Math registry (src/math/, math-expert) ─────────────
@@ -132,7 +156,19 @@ export interface MathRegistry {
   check(spec: MathExerciseSpec, answer: MathAnswer): MathCheck;
   /** Vertical games: the entries in order, with expected digits (the UI and the test hooks follow this). */
   entries(spec: VerticalSpec): EntryStep[];
+  /** Phase 2: the multiplication-table challenge for cells core/fact-table.ts picked. */
+  generateTable(req: TableChallengeReq): TableSpec;
+  /**
+   * Phase 2, parts games: the live check of one part (feedback within 100 ms). A nudge uses no try. A wrong part
+   * may carry a misconception. `check` still decides the whole exercise.
+   */
+  checkPart(spec: PartsSpec, index: number, value: PartValue): MathCheck;
+  /** Phase 2, ops step mode: is `tapped` a valid next operation after `done` (node ids resolved so far)? */
+  opsStep(spec: OpsSpec, done: readonly number[], tapped: number): OpsStepCheck;
 }
+
+/** Re-exported for the parts games (MathPart is in core/math-types.ts). */
+export type { MathPart };
 
 // ───────────── Clock (src/app/clock.ts, ADR-0048) ─────────────
 
@@ -212,7 +248,15 @@ export type ScreenId =
   /** Builder's daily order (math villager). */
   | 'math-order'
   /** Parents: per-skill progress, the 2–9 fact heat map, per-island status. */
-  | 'parent-math';
+  | 'parent-math'
+  /** Phase 2: the multiplication-table screen (cells, rows to craft, row rides). params: { readOnly?: '1' } (parents' view). */
+  | 'math-table'
+  /** Phase 2: the diamond-pickaxe jump challenge of one biome. params: { biome } */
+  | 'math-jump'
+  /** Phase 2: the citadel hub (stations, tiers, keys). */
+  | 'citadel'
+  /** Phase 2: one citadel run. params: { station, tier } */
+  | 'citadel-station';
 
 export interface Screen {
   /** Mount into root (an RTL overlay layer above the world canvas). */

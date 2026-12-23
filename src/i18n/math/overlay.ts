@@ -19,8 +19,17 @@ export const MATH_OVERLAY = {
     'fact-choose': 'בחרו את התוצאה',
     'fact-type': 'כתבו את התוצאה',
     'fact-missing': 'איזה מספר חסר?',
+    'fact-divide': 'כמה יוצא בחילוק?',
     compare: 'איזה שבר גדול יותר?',
     well: 'חברו את השברים',
+    // phase 2 forms of the phase-1 games (hebrew-expert reviews in HE2)
+    'add-blanks': 'מצאו את הספרות החסרות',
+    'sub-blanks': 'מצאו את הספרות החסרות',
+    'mul-estimate': 'קודם אומדן: בערך כמה יוצא?',
+    'compare-sign': 'בחרו את הסימן המתאים',
+    'well-sub': 'חסרו את השברים',
+    'well-convert': 'כמה שלמים יש בשבר?',
+    'well-picture': 'כתבו את התרגיל שבציור ופתרו',
   },
 
   /** The digit keypad (the function keys reuse G.exercise.backspace / G.exercise.submit). */
@@ -63,5 +72,8 @@ export const MATH_OVERLAY = {
     'want-mixed': 'כמעט! כתבו כמספר מעורב',
     'want-reduced': 'כמעט! כתבו את השבר מצומצם',
     'want-whole': 'כמעט! כתבו כמספר שלם',
+    'want-unit': 'כמעט! שטח מודדים ביחידות רבועות, היקף ביחידות אורך',
+    'want-proper': 'כמעט! אפשר להוציא עוד שלם מהשבר',
+    'want-precise': 'נכון! ויש לו שם מדויק יותר. מה הוא?',
   } satisfies Record<NudgeReason, string>,
 } as const;

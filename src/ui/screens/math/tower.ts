@@ -12,6 +12,16 @@
  * (verticalAttempt / verticalResult); this file never counts wrong digits itself.
  *
  * Everything is left to right (dir="ltr" on the game root), the foot (hint, help) is RTL Hebrew.
+ *
+ * mul.6 (spec.estimate): before the floors the child taps one of three estimate tiles (stacked, 48 px tall).
+ * The pick NEVER touches the verdict: it makes no env.entry, no nudge and no finish, it is not in the §0.1
+ * attempt, and a wrong tile just shows the right estimate kindly. The tower then rises. After a correct tower a
+ * dotted line marks the estimate's height on it and the foot reads "56,108 קרוב ל־56,000 ✔".
+ *
+ * testids: tower-game, tower-row-a, tower-row-b, tower-floor-<i>, tower-roof, tower-cell-<floor>-<col>,
+ * roof-cell-<col>, tower-carry-…, roof-carry-<col>, placeholder-zero, tower-hint, tower-slip, tower-help,
+ * tower-help-bubble; the estimate: tower-estimate (the tiles), estimate-tile-<i>, tower-estimate-line (the foot),
+ * tower-estimate-mark (the dotted line); the summary: tower-mini, tower-skyline.
  */
 import './tower.css';
 import { newVerticalAttempt, verticalAttempt, verticalResult } from '../../../core/math-outcome';
@@ -29,17 +39,48 @@ export const TOWER_IDLE_HELP_MS = 15000;
 /** How long a wrong brick shakes (the host pauses the fuse for the same 600 ms). */
 const SHAKE_MS = 600;
 
-/** Pixel sizes mirrored in tower.css (--tw-h, --tw-gap); the unit test compares them with the css. */
-export const TOWER_METRICS = { cellH: 42, gap: 6, bar: 4, foot: 48 } as const;
+/** Pixel sizes mirrored in tower.css (--tw-h, --tw-gap, --tw-tile); the unit test compares them with the css. */
+export const TOWER_METRICS = { cellH: 42, gap: 6, bar: 4, foot: 48, tileH: 48, tileGap: 6 } as const;
 /** What the tower plus its foot may take on a 360×640 phone next to the host's header and keypad. */
 export const TOWER_LAYOUT_BUDGET_PX = 310;
 
 /** Height of the tower block and its foot in px: the numbers, a floor per digit of b, the roof, the bars, the foot. */
-export function towerLayoutHeight(spec: Pick<TowerSpec, 'floors' | 'roof'>): number {
+export function towerBuildHeight(spec: Pick<TowerSpec, 'floors' | 'roof'>): number {
   const { cellH, gap, bar, foot } = TOWER_METRICS;
   const rows = 2 + spec.floors.length + (spec.roof ? 1 : 0);
   const bars = spec.roof ? 2 : 1;
   return rows * cellH + bars * bar + (rows + bars - 1) * gap + gap + foot;
+}
+
+/** Height of the estimate step: the two numbers, the three stacked tiles, the foot. The floors are not laid yet. */
+export function towerPickHeight(): number {
+  const { cellH, gap, foot, tileH, tileGap } = TOWER_METRICS;
+  return 2 * cellH + gap + gap + (3 * tileH + 2 * tileGap) + gap + foot;
+}
+
+/**
+ * What the game takes at its tallest on a 360×640 phone. An estimate exercise has two phases that never show at
+ * the same time (the tiles, then the tower; the dotted line is drawn over the tower and the result line sits in
+ * the foot), so it takes the taller of the two.
+ */
+export function towerLayoutHeight(spec: Pick<TowerSpec, 'floors' | 'roof'> & { estimate?: unknown }): number {
+  const build = towerBuildHeight(spec);
+  return spec.estimate ? Math.max(build, towerPickHeight()) : build;
+}
+
+/** 56108 → "56,108" (always the same, whatever the phone's locale). */
+export function towerNumber(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/**
+ * Where the dotted estimate line sits on the finished tower, as a share of the tower's height from its foot:
+ * estimate / answer, never lower than 0.2 and never more than a hair above the roof (an over-estimate is drawn just
+ * over the top). Pure, so the screen and the tests agree.
+ */
+export function estimateMarkRatio(estimate: number, answer: number): number {
+  if (!(estimate > 0) || !(answer > 0)) return 1;
+  return Math.min(1.03, Math.max(0.2, estimate / answer));
 }
 
 type CellState = 'pending' | 'active' | 'done' | 'wrong' | 'revealed';
@@ -78,11 +119,13 @@ function digit(text: string | number, cls = ''): HTMLElement {
 }
 
 /** The slips a single wrong digit can show in the tower (math-ladders §7). */
-export type TowerSlip = 'forgot-carry' | 'forgot-placeholder';
+export type TowerSlip = 'forgot-carry' | 'forgot-placeholder' | 'zero-times';
 
 /**
  * Which known slip a wrong digit in `cell` looks like, or null (the checker's misconceptions in
  * math/tower.ts, for one digit):
+ * - a floor whose edited value is a × m with a 0 digit of a read as 1 (509 × 6 → 519 × 6; "0 × n = n") is
+ *   zero-times; checked before forgot-carry, as in the checker;
  * - roof: the digit of the two floors added WITHOUT the shift (floor 0 + the unshifted floor 1) is
  *   forgot-placeholder; this is checked first, as in the checker;
  * - a floor or the roof, a cell with a carry in: the digit without the carry (result − regroupIn) is
@@ -100,11 +143,29 @@ export function towerSlip(spec: TowerSpec, cell: CellRef, d: number): TowerSlip 
     c = spec.roof?.[cell.col];
   }
   if (!c || d === c.result) return null;
+  if (cell.row === 'floor' && isZeroTimes(spec, cell.floor, cell.col, d)) return 'zero-times';
   if (cell.row === 'roof' && spec.floors.length === 2) {
     const unshifted = digitsOf(spec.floors[0]!.value + spec.floors[1]!.value)[cell.col];
     if (unshifted === d) return 'forgot-placeholder';
   }
   return c.regroupIn > 0 && d === (c.result - c.regroupIn + 10) % 10 ? 'forgot-carry' : null;
+}
+
+/** The floor with digit `col` set to `d` equals a × m with every 0 digit of a read as 1 (a one-digit "0 × n = n"). */
+function isZeroTimes(spec: TowerSpec, floor: number, col: number, d: number): boolean {
+  const f = spec.floors[floor];
+  const m = f?.cols[f.shift]?.bottom;
+  if (!f || !m) return false;
+  const aDigits = digitsOf(spec.a);
+  if (!aDigits.includes(0)) return false;
+  const edited = f.cols.slice(f.shift).map((c, i) => (i + f.shift === col ? d : c.result));
+  const value = edited.reduce((sum, x, i) => sum + x * 10 ** i, 0);
+  const zeros = aDigits.flatMap((x, j) => (x === 0 ? [j] : []));
+  for (let mask = 1; mask < 1 << zeros.length; mask += 1) {
+    const a2 = zeros.reduce((x, j, k) => (mask & (1 << k) ? x + 10 ** j : x), spec.a);
+    if (a2 * m === value) return true;
+  }
+  return false;
 }
 
 /** The explanation of one brick: its sub-sum with parts that read left to right, or a sentence. Never the digit itself. */
@@ -132,6 +193,11 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
   let lastInput = ctx.clock.now();
   let idleReady = false;
   let bubbleFor: Slot | null = null;
+  /** mul.6: the estimate tiles are up and the floors are not laid yet. */
+  const est = spec.estimate ?? null;
+  let picking = est !== null;
+  const rightTile = est ? Math.max(0, est.options.indexOf(est.value)) : 0;
+  const wrongTile = est ? est.options.findIndex((_, i) => i !== rightTile) : 0;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (fn: () => void, ms: number): void => {
     const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
@@ -203,14 +269,16 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
   };
 
   const rowsEl = h('div', { class: 'tw-rows' });
+  /** The floors and the roof; hidden while the estimate tiles are up. */
+  const buildEl = h('div', { class: 'tw-build', testid: 'tower-build', hidden: picking });
   rowsEl.append(
     row('tower-row-a', '', signCell(null), operand(spec.a)),
     row('tower-row-b', '', signCell('×'), operand(spec.b)),
   );
-  if (spec.floors.length > 0) rowsEl.append(h('div', { class: 'tw-bar', 'aria-hidden': 'true' }));
+  if (spec.floors.length > 0) buildEl.append(h('div', { class: 'tw-bar', 'aria-hidden': 'true' }));
   spec.floors.forEach((f, i) => {
     const sign = i === 0 ? signCell(null) : signCell('+');
-    rowsEl.append(row(`tower-floor-${i}`, '', sign, (col) => {
+    buildEl.append(row(`tower-floor-${i}`, '', sign, (col) => {
       if (col < f.shift) {
         return h('div', { class: 'tw-placeholder', testid: 'placeholder-zero', role: 'img', 'data-state': 'laid', 'aria-label': T.placeholderAria }, digit(0));
       }
@@ -219,12 +287,30 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     }, `f${i}`));
   });
   if (spec.roof) {
-    rowsEl.append(h('div', { class: 'tw-bar', 'aria-hidden': 'true' }));
-    rowsEl.append(row('tower-roof', 'tw-roofrow', signCell(null), (col) => {
+    buildEl.append(h('div', { class: 'tw-bar', 'aria-hidden': 'true' }));
+    buildEl.append(row('tower-roof', 'tw-roofrow', signCell(null), (col) => {
       const s = slotAt.get(`r:${col}`);
       return s ? slotWrap(s) : null;
     }, 'r'));
   }
+
+  // the estimate step (mul.6): three stacked tiles, then the dotted line on the finished tower
+  const tileEls: HTMLElement[] = est
+    ? est.options.map((v, i) => h('button', {
+      type: 'button', class: 'tw-est-tile', testid: `estimate-tile-${i}`, 'data-state': 'idle', 'aria-label': T.estimate.tileAria(towerNumber(v)),
+      onClick: () => pick(i),
+    }, h('span', { class: 'tw-digit', dir: 'ltr' }, towerNumber(v))))
+    : [];
+  const estEl = est ? h('div', { class: 'tw-est', testid: 'tower-estimate', role: 'group', 'aria-label': T.estimate.groupAria }, ...tileEls) : null;
+  const markEl = est
+    ? h('div', {
+      class: 'tw-est-mark', testid: 'tower-estimate-mark', 'aria-hidden': 'true', hidden: true,
+      style: { '--tw-est-ratio': String(estimateMarkRatio(est.value, spec.answer)) },
+    })
+    : null;
+  if (markEl) buildEl.append(markEl);
+  if (estEl) rowsEl.append(estEl);
+  rowsEl.append(buildEl);
 
   // foot: hint (guided) and the help button
   const hintEl = guided ? h('div', { class: 'tw-hint', testid: 'tower-hint', 'aria-live': 'polite' }) : null;
@@ -234,7 +320,9 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
   }, h('span', { class: 'btn-ico', 'aria-hidden': 'true' }, '🔦'), T.help);
   /** The §7 line after a wrong digit that looks like a known slip; in guided it takes the hint's place. */
   const slipEl = h('div', { class: 'tw-slip', testid: 'tower-slip', 'aria-live': 'polite', hidden: true });
-  const foot = h('div', { class: 'tw-foot', dir: 'rtl' }, hintEl, slipEl, helpBtn);
+  /** mul.6: what the pick showed, then (after a correct tower) "56,108 קרוב ל־56,000 ✔". */
+  const estLine = h('div', { class: 'tw-est-line', testid: 'tower-estimate-line', 'aria-live': 'polite', hidden: true });
+  const foot = h('div', { class: 'tw-foot', dir: 'rtl' }, hintEl, slipEl, estLine, helpBtn);
   const bubble = h('div', { class: 'tw-bubble', testid: 'tower-help-bubble', role: 'note', 'aria-label': T.bubbleAria, 'aria-live': 'polite', hidden: true });
 
   const root = h('div', {
@@ -248,10 +336,23 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
   /** Shows the line for a wrong digit in `s` (null: clears it). */
   function showSlip(s: Slot, d: number | null): void {
     const slip = d === null ? null : towerSlip(spec, s.entry.cell, d);
-    const line = slip === 'forgot-placeholder' ? T.slip.forgotPlaceholder : slip === 'forgot-carry' ? T.slip.forgotCarry : '';
+    const line = slip === 'forgot-placeholder' ? T.slip.forgotPlaceholder : slip === 'forgot-carry' ? T.slip.forgotCarry : slip === 'zero-times' ? T.slip.zeroTimes : '';
     slipEl.textContent = line;
     slipEl.hidden = line === '';
-    if (hintEl) hintEl.hidden = line !== '';
+    syncHint();
+  }
+
+  /** The guided hint gives its place to the slip line and to the estimate line. */
+  function syncHint(): void {
+    if (hintEl) hintEl.hidden = !slipEl.hidden || !estLine.hidden;
+  }
+
+  function setEstLine(line: string | null, kind = ''): void {
+    estLine.textContent = line ?? '';
+    estLine.hidden = line === null;
+    estLine.dataset.kind = kind;
+    syncHint();
+    if (line !== null) replay(estLine, 'tw-est-line-in');
   }
 
   function setCell(s: Slot, state: CellState, shown?: number | null): void {
@@ -287,7 +388,7 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
   }
 
   function helpAllowed(): boolean {
-    if (done || disposed) return false;
+    if (done || disposed || picking) return false;
     const s = slots[idx];
     if (!s) return false;
     if (guided) return true;
@@ -341,6 +442,32 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     idleReady = false;
   }
 
+  // ───────── the estimate (mul.6): never part of the verdict ─────────
+
+  function pick(i: number): void {
+    if (!est || !picking || done || disposed) return;
+    const chosen = est.options[i];
+    if (chosen === undefined) return;
+    picking = false;
+    const right = chosen === est.value;
+    // no env.entry, no env.nudge, no verticalAttempt: a wrong estimate costs nothing
+    tileEls.forEach((el, k) => { el.dataset.state = k === rightTile ? 'right' : k === i ? 'near' : 'idle'; });
+    const tile = tileEls[right ? i : rightTile];
+    if (tile) { replay(tile, 'tw-pulse'); void burstFrom(root, tile, { count: right ? 14 : 6, spread: 60, palette: PARTICLE_PALETTES.gold }); }
+    ctx.audio.sfx(right ? 'place' : 'carry-tok');
+    if (estEl) estEl.hidden = true;
+    buildEl.hidden = false;
+    replay(buildEl, 'tw-build-in');
+    setEstLine(right ? T.estimate.right : T.estimate.near(towerNumber(est.value)), right ? 'right' : 'near');
+    activate(0);
+    refreshHelp();
+  }
+
+  /** A digit key while the tiles are up: the tiles bounce, nothing else happens. */
+  function pokeTiles(): void {
+    if (estEl) { replay(estEl, 'tw-pulse'); later(() => estEl.classList.remove('tw-pulse'), 500); }
+  }
+
   // ───────── the end ─────────
 
   let unsubTick: (() => void) | null = null;
@@ -356,6 +483,13 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     helpBtn.hidden = true;
     if (guided) for (const el of rowEls.values()) el.dataset.current = 'false';
     const r = verticalResult(attempt);
+    if (est && r.correct) {
+      // the dotted line at the estimate's height, and how close the tower came
+      if (markEl) { markEl.hidden = false; replay(markEl, 'tw-est-mark-in'); }
+      setEstLine(T.estimate.close(towerNumber(spec.answer), towerNumber(est.value)), 'close');
+    } else {
+      setEstLine(null);
+    }
     env.finish(r.correct ? { correct: true, revealed: r.revealed } : { correct: false, revealed: r.revealed, expected: String(spec.answer) });
   }
 
@@ -412,6 +546,7 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     const s = slots[idx];
     if (!s || done || disposed) return;
     touch();
+    if (estLine.dataset.kind === 'right' || estLine.dataset.kind === 'near') setEstLine(null);
     if (d === s.entry.digit) accept(s, d);
     else reject(s, d);
   }
@@ -420,6 +555,7 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     if (done || disposed || slots.length === 0) return;
     const s = slots[idx];
     if (!s) return;
+    if (picking) { pokeTiles(); return; }
     touch();
     if (k === 'ok') {
       replay(s.cell, 'tw-pulse');
@@ -437,6 +573,7 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
 
   env.keypad(true);
   if (slots.length > 0) activate(0);
+  if (picking && hintEl) hintEl.textContent = T.estimate.hint;
   if (step === 'plain') {
     unsubTick = ctx.clock.onTick((now) => {
       if (done || disposed || idleReady) return;
@@ -448,6 +585,7 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     onKey,
     autoAnswer(correct) {
       if (done || disposed) return;
+      if (picking) pick(correct ? rightTile : wrongTile);
       if (correct) {
         while (!done && !disposed && idx < slots.length) press(slots[idx]!.entry.digit);
       } else {
@@ -456,11 +594,13 @@ export const createTowerGame: MathGameFactory<'tower'> = (env, spec): MathGameUi
     },
     solution(): MathTap[] {
       if (done || disposed) return [];
-      return slots.slice(idx).map((s) => ({ testid: keypadTestid(String(s.entry.digit) as KeypadKey) }));
+      const taps: MathTap[] = picking ? [{ testid: `estimate-tile-${rightTile}` }] : [];
+      return taps.concat(slots.slice(idx).map((s) => ({ testid: keypadTestid(String(s.entry.digit) as KeypadKey) })));
     },
     wrongTap(): MathTap | null {
       const s = slots[idx];
       if (done || disposed || !s) return null;
+      if (picking) return { testid: `estimate-tile-${wrongTile}` };
       return { testid: keypadTestid(String((s.entry.digit + 1) % 10) as KeypadKey) };
     },
     dispose() {

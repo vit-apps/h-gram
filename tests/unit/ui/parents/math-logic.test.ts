@@ -19,9 +19,11 @@ import { createMathRegistry } from '../../../../src/math/index';
 import { MATH_PARENT } from '../../../../src/i18n/math/parent';
 import { MATH_COMMON } from '../../../../src/i18n/math/common';
 import {
-  FACT_MAX, FACT_MIN, RECENT_MISS_MS, SKILL_ORDER, buildHeatMap, daysSince, factCellState, factItemId,
-  islandRows, pendingMathMisses, skillRows, timersOn, type FactCellState,
+  FACT_MAX, FACT_MIN, RECENT_MISS_MS, SKILL_ORDER, STRIP_MAX, buildHeatMap, citadelSummary, daysSince, factCellState,
+  factItemId, islandRows, pendingMathMisses, skillRows, tableSummary, timersOn, type FactCellState,
 } from '../../../../src/ui/screens/parents/math-logic';
+import { CITADEL_COMMON } from '../../../../src/i18n/citadel/common';
+import { CITADEL_STATIONS } from '../../../../src/core/types';
 import { parentMathScreen } from '../../../../src/ui/screens/parents/math';
 import { restoredWorld, settingsScreen } from '../../../../src/ui/screens/parents/settings';
 import { generateIsland, generateMathIsland } from '../../../../src/world/gen';
@@ -73,17 +75,22 @@ describe('factItemId', () => {
   });
 
   it('rejects numbers outside the tables', () => {
-    for (const [a, b] of [[1, 5], [0, 3], [11, 2], [10, 10], [2.5, 3], [Number.NaN, 3]] as const) {
+    for (const [a, b] of [[1, 5], [0, 3], [11, 2], [11, 11], [2.5, 3], [Number.NaN, 3]] as const) {
       expect(() => factItemId(a, b), `${a},${b}`).toThrow(RangeError);
     }
   });
 
-  it('every id it makes exists in the real catalog (44 facts)', () => {
+  it('the corner of the table, 10×10, is the phase-2 fact f-10x10', () => {
+    expect(factItemId(10, 10)).toBe('f-10x10');
+    expect(factId(10, 10)).toBe('f-10x10');
+  });
+
+  it('every id it makes exists in the real catalog (45 facts, with 10×10)', () => {
     const ids = new Set(CAT.items.map((i) => i.id));
     const made = new Set<string>();
     for (let a = FACT_MIN; a <= FACT_MAX; a++) for (let b = FACT_MIN; b <= FACT_MAX; b++) made.add(factItemId(a, b));
-    for (let b = FACT_MIN; b <= FACT_MAX; b++) made.add(factItemId(10, b));
-    expect(made.size).toBe(44);
+    for (let b = FACT_MIN; b <= STRIP_MAX; b++) made.add(factItemId(10, b));
+    expect(made.size).toBe(45);
     for (const id of made) expect(ids.has(id as never), id).toBe(true);
   });
 });
@@ -136,7 +143,7 @@ describe('factCellState', () => {
 // ───────────── heat map ─────────────
 
 describe('buildHeatMap', () => {
-  it('is an 8×8 grid for 2…9 plus a ×10 strip, with row and column order 2…9', () => {
+  it('is an 8×8 grid for 2…9 plus a ×10 strip 2…10, with row and column order 2…9', () => {
     const m = buildHeatMap(wordState(), NOW);
     expect(m.rows).toHaveLength(8);
     for (const [r, row] of m.rows.entries()) {
@@ -148,8 +155,8 @@ describe('buildHeatMap', () => {
         expect(cell.state).toBe('unseen');
       }
     }
-    expect(m.strip.map((c) => [c.a, c.b])).toEqual([2, 3, 4, 5, 6, 7, 8, 9].map((b) => [10, b]));
-    expect(m.strip.map((c) => c.id)).toEqual([2, 3, 4, 5, 6, 7, 8, 9].map((b) => `f-10x${b}`));
+    expect(m.strip.map((c) => [c.a, c.b])).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10].map((b) => [10, b]));
+    expect(m.strip.map((c) => c.id)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10].map((b) => `f-10x${b}`));
   });
 
   it('f-3x7 colours both (3,7) and (7,3)', () => {
@@ -197,7 +204,18 @@ describe('buildHeatMap', () => {
     expect(m.rows[0]![3]).toMatchObject({ state: 'unseen', level: 0, box: 0, seen: 0 });
   });
 
-  it('counts each distinct fact once: 36 in the grid, 8 in the strip', () => {
+  it('f-10x10 is the last cell of the strip, and the grid never has it', () => {
+    const s = wordState();
+    s.progress['f-10x10'] = learnedP();
+    const m = buildHeatMap(s, NOW);
+    expect(m.strip).toHaveLength(9);
+    expect(m.strip[8]).toMatchObject({ a: 10, b: 10, id: 'f-10x10', state: 'learned' });
+    expect(m.rows.flat().every((c) => c.state === 'unseen')).toBe(true);
+    s.progress['f-10x10'] = missedP();
+    expect(buildHeatMap(s, NOW).practice.map((c) => c.id)).toEqual(['f-10x10']);
+  });
+
+  it('counts each distinct fact once: 36 in the grid, 9 in the strip (45 in all, like the table)', () => {
     const s = wordState();
     s.progress['f-3x7'] = learnedP();
     s.progress['f-2x2'] = learnedP();
@@ -206,9 +224,9 @@ describe('buildHeatMap', () => {
     s.progress['f-10x2'] = learnedP();
     const m = buildHeatMap(s, NOW);
     expect(m.tableCounts).toEqual({ learned: 2, 'in-progress': 1, 'recent-miss': 1, unseen: 32 });
-    expect(m.stripCounts).toEqual({ learned: 1, 'in-progress': 0, 'recent-miss': 0, unseen: 7 });
+    expect(m.stripCounts).toEqual({ learned: 1, 'in-progress': 0, 'recent-miss': 0, unseen: 8 });
     expect(Object.values(m.tableCounts).reduce((a, b) => a + b, 0)).toBe(36);
-    expect(Object.values(m.stripCounts).reduce((a, b) => a + b, 0)).toBe(8);
+    expect(Object.values(m.stripCounts).reduce((a, b) => a + b, 0)).toBe(9);
   });
 
   it('lists the recent misses once each (grid and strip), smaller factor first, in table order', () => {
@@ -228,7 +246,7 @@ describe('buildHeatMap', () => {
     s.progress['m-add.3'] = learnedP();
     s.progress['f-11x3'] = learnedP();
     s.progress['f-1x5'] = learnedP();
-    s.progress['f-10x10'] = learnedP();
+    s.progress['f-10x11'] = learnedP();
     const m = buildHeatMap(s, NOW);
     expect([...m.rows.flat(), ...m.strip].every((c) => c.state === 'unseen')).toBe(true);
   });
@@ -267,8 +285,8 @@ describe('buildHeatMap', () => {
 // ───────────── skills ─────────────
 
 describe('skillRows', () => {
-  it('lists the five skills in teaching order with every level of the catalog', () => {
-    expect(SKILL_ORDER).toEqual(['add', 'sub', 'mul', 'cmp', 'fadd']);
+  it('lists the twelve skills in teaching order with every level of the catalog', () => {
+    expect(SKILL_ORDER).toEqual(['add', 'sub', 'mul', 'cmp', 'fadd', 'fsub', 'fmix', 'round', 'rect', 'poly', 'ops', 'word']);
     const rows = skillRows({}, CAT);
     expect(rows.map((r) => r.skill)).toEqual(SKILL_ORDER);
     const total = rows.reduce((n, r) => n + r.levels.length, 0);
@@ -339,12 +357,12 @@ describe('skillRows', () => {
       biomes: CAT.biomes,
       items: [
         ...CAT.items,
-        { kind: 'math-level', id: 'm-add.7', skill: 'add', level: 'add.7' as MathLevelId, biome: 'valley', order: 6 },
+        { kind: 'math-level', id: 'm-add.9' as MathItemId, skill: 'add', level: 'add.9' as MathLevelId, biome: 'valley', order: 8 } as MathItem,
         { kind: 'math-level', id: 'm-div.1' as MathItemId, skill: 'div' as MathSkill, level: 'div.1' as MathLevelId, biome: 'valley', order: 0 } as MathItem,
       ],
     };
-    const rows = skillRows({ 'm-add.7': learnedP(), 'm-div.1': learnedP() }, big);
-    expect(rows.find((r) => r.skill === 'add')!.highestLearned).toBe('add.7');
+    const rows = skillRows({ 'm-add.9': learnedP(), 'm-div.1': learnedP() }, big);
+    expect(rows.find((r) => r.skill === 'add')!.highestLearned).toBe('add.9');
     expect(rows.map((r) => r.skill)).toEqual([...SKILL_ORDER, 'div']);
   });
 
@@ -389,7 +407,7 @@ describe('islandRows', () => {
   it('a new save: the word island is here, the math island was never visited', () => {
     const [word, math] = islandRows(wordState(), OPTS);
     expect(word).toMatchObject({ island: 'word', visited: true, current: true, biomesTotal: 6, beaten: 0, currentBiome: 'meadow', currentBeaten: false });
-    expect(math).toMatchObject({ island: 'math', visited: false, current: false, biomesTotal: 5, beaten: 0, currentBiome: null, boss: null });
+    expect(math).toMatchObject({ island: 'math', visited: false, current: false, biomesTotal: 9, beaten: 0, currentBiome: null, boss: null });
   });
 
   it('the word island figures come from the word island, also while the math island is the current one', () => {
@@ -417,7 +435,7 @@ describe('islandRows', () => {
     s.progress['m-sub.4'] = learningP();
     const direct = mathBossProgress(s, CAT);
     const cur = islandRows(s, OPTS)[1]!;
-    expect(cur).toMatchObject({ visited: true, current: true, beaten: 1, currentBiome: 'canyon', biomesTotal: 5, currentBeaten: false });
+    expect(cur).toMatchObject({ visited: true, current: true, beaten: 1, currentBiome: 'canyon', biomesTotal: 9, currentBeaten: false });
     expect(cur.boss).toEqual({ ready: direct.ready, needed: direct.needed });
     expect(direct.ready).toBe(3);
 
@@ -437,7 +455,10 @@ describe('islandRows', () => {
   it('the valley counts the group-C facts in needed', () => {
     const s = onMath();
     s.biomes = { unlocked: ['quarry', 'canyon', 'valley'], current: 'valley', bossesBeaten: ['quarry', 'canyon'] };
-    expect(islandRows(s, OPTS)[1]!.boss).toEqual({ ready: 0, needed: 3 + 6 });
+    // the valley's levels (phase 2 added add.7, add.8, sub.7, sub.8) plus the six group-C facts
+    const valleyLevels = CAT.items.filter((i) => i.kind === 'math-level' && i.biome === 'valley').length;
+    expect(islandRows(s, OPTS)[1]!.boss).toEqual({ ready: 0, needed: valleyLevels + 6 });
+    expect(valleyLevels).toBeGreaterThanOrEqual(7);
   });
 
   it('a beaten current biome shows no boss meter', () => {
@@ -482,10 +503,11 @@ describe('timersOn', () => {
 
 // ───────────── screens ─────────────
 
-interface Harness { ctx: AppCtx; state: SaveState; went: string[]; toasts: string[] }
+interface Harness { ctx: AppCtx; state: SaveState; went: string[]; wentParams: (Record<string, string> | undefined)[]; toasts: string[] }
 
 function makeCtx(state: SaveState): Harness {
   const went: string[] = [];
+  const wentParams: (Record<string, string> | undefined)[] = [];
   const toasts: string[] = [];
   const math = createMathRegistry();
   const ctx = {
@@ -505,11 +527,11 @@ function makeCtx(state: SaveState): Harness {
     stt: { available: () => false, listenOnce: async () => '' },
     audio: { unlock() {}, sfx() {}, music() {}, setVolumes() {}, stream: () => null },
     world: { load() {} },
-    router: { go: async (id: ScreenId) => { went.push(id); }, back: async () => undefined, current: () => 'parent-math' as ScreenId },
+    router: { go: async (id: ScreenId, params?: Record<string, string>) => { went.push(id); wentParams.push(params); }, back: async () => undefined, current: () => 'parent-math' as ScreenId },
     runExercise: async () => { throw new Error('no'); },
     toast: (t: string) => { toasts.push(t); },
   } as unknown as AppCtx;
-  return { ctx, state, went, toasts };
+  return { ctx, state, went, wentParams, toasts };
 }
 
 async function mount(factory: () => import('../../../../src/app/contracts').Screen, h: Harness) {
@@ -612,7 +634,7 @@ describe('parent-math screen', () => {
     const { root } = await mount(parentMathScreen, makeCtx(s));
     const math = q(root, 'island-math')!;
     expect(math.textContent).toContain(MATH_COMMON.biomeNames.canyon);
-    expect(math.textContent).toContain(MATH_PARENT.islands.bosses(1, 5));
+    expect(math.textContent).toContain(MATH_PARENT.islands.bosses(1, 9));
     const direct = mathBossProgress(s, CAT);
     expect(q(root, 'island-math-boss')!.textContent).toContain(MATH_PARENT.islands.bossProgress(direct.ready, direct.needed));
     expect(q(root, 'island-word-boss')).not.toBeNull();
@@ -646,7 +668,8 @@ describe('parent-math screen', () => {
   it('draws the 8×8 grid and the ×10 strip with the state of every cell', async () => {
     const { root } = await mount(parentMathScreen, makeCtx(busyState()));
     expect(qa(root, '[data-testid^="heat-"][data-fact]').filter((e) => !e.closest('[data-testid="heat-strip"]'))).toHaveLength(64);
-    expect(qa(q(root, 'heat-strip')!, '[data-fact]')).toHaveLength(8);
+    expect(qa(q(root, 'heat-strip')!, '[data-fact]')).toHaveLength(9);
+    expect(q(root, 'heat-x10-10')!.getAttribute('data-fact')).toBe('f-10x10');
     const state = (id: string) => q(root, id)!.getAttribute('data-state');
     expect(state('heat-3-7')).toBe('in-progress');
     expect(state('heat-7-3')).toBe('in-progress');
@@ -672,7 +695,7 @@ describe('parent-math screen', () => {
   it('colour is never the only signal: every cell has a glyph and a Hebrew label', async () => {
     const { root } = await mount(parentMathScreen, makeCtx(busyState()));
     const cells = qa(root, '[data-fact]');
-    expect(cells.length).toBe(72);
+    expect(cells.length).toBe(73);
     for (const c of cells) {
       const st = c.getAttribute('data-state') as FactCellState;
       const label = c.getAttribute('aria-label')!;
@@ -902,6 +925,374 @@ describe('parent-home math card', () => {
   });
 });
 
+// ───────────── phase 2: skills, table, citadel (P2) ─────────────
+
+const ID_LEAK = /[a-z]+\.\d|\bm-|\bf-\d|\bw-|\bs-/;
+
+function leaks(root: HTMLElement): string[] {
+  const bad: string[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (ID_LEAK.test(n.textContent ?? '')) bad.push(n.textContent ?? '');
+  root.querySelectorAll('*').forEach((e) => {
+    for (const a of ['aria-label', 'title', 'alt', 'aria-valuetext']) {
+      const v = e.getAttribute(a);
+      if (v && ID_LEAK.test(v)) bad.push(`${a}=${v}`);
+    }
+  });
+  return bad;
+}
+
+describe('phase-2 skills', () => {
+  it('SKILL_ORDER names every skill of the catalog, and every one has a Hebrew name', () => {
+    const inCatalog = new Set(CAT.items.filter((i) => i.kind === 'math-level').map((i) => (i as { skill: MathSkill }).skill));
+    expect([...inCatalog].sort()).toEqual([...SKILL_ORDER].sort());
+    for (const k of SKILL_ORDER) {
+      expect(MATH_COMMON.skills[k], k).toBeTruthy();
+      expect(MATH_COMMON.skills[k]).not.toMatch(LATIN);
+    }
+  });
+
+  it('every level of every phase-2 skill has a real phrase, never the "שלב N" fallback or an id', () => {
+    for (const r of skillRows({}, CAT)) {
+      for (const l of r.levels) {
+        const phrase = MATH_COMMON.levelPhrase(l.id);
+        expect(phrase, l.id).not.toMatch(/^שלב( \d+)?$/);
+        expect(phrase).not.toMatch(ID_LEAK);
+      }
+    }
+  });
+
+  it('a level row carries the biome it lives in', () => {
+    const rect = skillRows({}, CAT).find((r) => r.skill === 'rect')!;
+    expect(rect.levels[0]).toMatchObject({ id: 'rect.1', biome: 'farm' });
+    const word = skillRows({}, CAT).find((r) => r.skill === 'word')!;
+    expect(word.levels.every((l) => l.biome === 'village')).toBe(true);
+  });
+
+  it('fsub and fmix progress shows up in their own blocks', () => {
+    const rows = skillRows({ 'm-fsub.1': learnedP(), 'm-fsub.2': learnedP(), 'm-fmix.1': learningP() }, CAT);
+    expect(rows.find((r) => r.skill === 'fsub')).toMatchObject({ highestLearned: 'fsub.2', learnedCount: 2, started: true });
+    expect(rows.find((r) => r.skill === 'fmix')).toMatchObject({ highestLearned: null, started: true });
+    expect(rows.find((r) => r.skill === 'fadd')!.started).toBe(false);
+  });
+});
+
+describe('tableSummary', () => {
+  const sound = (o: Partial<ItemProgress> = {}) => learnedP({ box: 2, ...o });
+
+  it('a fresh save: nothing lit, no foundation, no rows', () => {
+    const t = tableSummary(wordState(), CAT)!;
+    expect(t).toMatchObject({ lit: 0, cells: 100, rowsCrafted: 0, rowsTotal: 10, cracked: 0, complete: false, gold: false, started: false });
+    expect(t.counts).toEqual({ stone: 0, iron: 0, gold: 0 });
+    expect(t.readyRows).toEqual([]);
+  });
+
+  it('counts blocks by tier from the facts, a×b and b×a once each as two cells', () => {
+    const s = wordState();
+    s.progress['f-2x3'] = learnedP({ box: 1 }); // stone (learned, box < 2)
+    s.progress['f-4x4'] = sound();              // iron (box 2)
+    s.progress['f-5x6'] = sound({ box: 4 });    // gold
+    s.progress['f-7x7'] = learningP();          // shard: not lit
+    const t = tableSummary(s, CAT)!;
+    expect(t.counts).toEqual({ stone: 2, iron: 1, gold: 2 });
+    expect(t.lit).toBe(t.counts.stone + t.counts.iron + t.counts.gold);
+    expect(t.started).toBe(true);
+  });
+
+  it('the foundation (row 1 and column 1) lights 19 cells and counts row 1 as crafted', () => {
+    const s = wordState();
+    s.table.foundationGiven = true;
+    s.table.rowsCrafted = [1];
+    const t = tableSummary(s, CAT)!;
+    expect(t.lit).toBe(19);
+    expect(t.rowsCrafted).toBe(1);
+    expect(t.started).toBe(true);
+  });
+
+  it('a cracked block (a demoted fact) is counted and the row is not ready', () => {
+    const s = wordState();
+    s.table.bestTier['f-3x3'] = 2;
+    s.progress['f-3x3'] = learningP();
+    const t = tableSummary(s, CAT)!;
+    expect(t.cracked).toBe(1);
+  });
+
+  it('shows complete and gold flags from the monument', () => {
+    const s = wordState();
+    s.table.complete = true;
+    expect(tableSummary(s, CAT)).toMatchObject({ complete: true, started: true });
+  });
+
+  it('never throws, returns null on a save without a table, and ignores damaged entries', () => {
+    const s = wordState();
+    delete (s as unknown as { table?: unknown }).table;
+    expect(tableSummary(s, CAT)).toBeNull();
+    const t = wordState();
+    (t.progress as Record<string, unknown>)['f-3x7'] = { level: 'x' };
+    expect(() => tableSummary(t, CAT)).not.toThrow();
+  });
+
+  it('does not mutate the save', () => {
+    const s = wordState();
+    s.table.bestTier['f-2x2'] = 2;
+    s.progress['f-3x3'] = learnedP();
+    const before = JSON.stringify(s);
+    tableSummary(s, CAT);
+    expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe('citadelSummary', () => {
+  it('a fresh save: six stations, all locked, no stars, no keys', () => {
+    const c = citadelSummary(wordState())!;
+    expect(c.stations.map((x) => x.station)).toEqual([...CITADEL_STATIONS]);
+    expect(c.stations.every((x) => !x.opened)).toBe(true);
+    expect(c).toMatchObject({ keys: 0, openedCount: 0, stars: 0, starsMax: 45, sealed: 0, sealsStarted: 0, arenaBest: 0, scrollsWon: 0, families: 0, crowns: [] });
+    for (const x of c.stations) expect(x.stars).toEqual([0, 0, 0]);
+  });
+
+  it('reads opened stations, stars per tier, keys, arena best, scrolls and families', () => {
+    const s = wordState();
+    s.citadel.opened = ['bridge', 'duel'];
+    s.citadel.keys = 2;
+    s.citadel.stars = { bridge: [3, 2, 0], duel: [1, 0, 0] };
+    s.citadel.arenaBest = 410;
+    s.citadel.scrollsWon = ['a', 'b'];
+    s.citadel.families = ['f1', 'f2', 'f3'];
+    const c = citadelSummary(s)!;
+    expect(c.openedCount).toBe(2);
+    expect(c.keys).toBe(2);
+    expect(c.stations[0]).toMatchObject({ station: 'bridge', opened: true, stars: [3, 2, 0], starTotal: 5, starMax: 9 });
+    expect(c.stations[1]).toMatchObject({ station: 'duel', opened: true, starTotal: 1 });
+    expect(c.stations[2]).toMatchObject({ station: 'detective', opened: false });
+    expect(c.stars).toBe(6);
+    expect(c).toMatchObject({ arenaBest: 410, scrollsWon: 2, families: 3 });
+  });
+
+  it('the scroll has no tiers of stars: it reports scrolls won (of the total passed in)', () => {
+    const s = wordState();
+    s.citadel.opened = [...CITADEL_STATIONS];
+    s.citadel.scrollsWon = ['a'];
+    const c = citadelSummary(s, 12)!;
+    const scroll = c.stations.find((x) => x.station === 'scroll')!;
+    expect(scroll).toMatchObject({ opened: true, starMax: 0, won: 1, wonOf: 12 });
+    expect(c.starsMax).toBe(45);
+  });
+
+  it('counts sealed words (3 stations) apart from words with a seal on the way', () => {
+    const s = wordState();
+    s.citadel.seals = { 'w-a': ['bridge', 'duel', 'forge'], 'w-b': ['bridge'], 'w-c': ['bridge', 'duel'], 'w-d': [] };
+    const c = citadelSummary(s)!;
+    expect(c.sealed).toBe(1);
+    expect(c.sealsStarted).toBe(2);
+  });
+
+  it('stars and crowns follow the tower (a full tier is a crown)', () => {
+    const s = wordState();
+    s.citadel.stars = {
+      bridge: [3, 0, 0], duel: [3, 0, 0], detective: [3, 0, 0], forge: [3, 0, 0], arena: [3, 0, 0],
+    };
+    const c = citadelSummary(s)!;
+    expect(c.stars).toBe(15);
+    expect(c.crowns).toEqual(['stone']);
+  });
+
+  it('ignores a stale station, clamps damaged star numbers, and survives a save without a citadel', () => {
+    const s = wordState();
+    (s.citadel as { opened: string[] }).opened = ['bridge', 'bridge', 'nonsense'];
+    (s.citadel.stars as Record<string, unknown>).bridge = [9, -2, 'x'];
+    (s.citadel.stars as Record<string, unknown>).duel = 'broken';
+    s.citadel.keys = Number.NaN;
+    const c = citadelSummary(s)!;
+    expect(c.openedCount).toBe(1);
+    expect(c.stations[0]!.stars).toEqual([3, 0, 0]);
+    expect(c.stations[1]!.stars).toEqual([0, 0, 0]);
+    expect(c.keys).toBe(0);
+    delete (s as unknown as { citadel?: unknown }).citadel;
+    expect(citadelSummary(s)).toBeNull();
+  });
+
+  it('does not mutate the save', () => {
+    const s = wordState();
+    s.citadel.opened = ['bridge'];
+    s.citadel.stars = { bridge: [1, 1, 1] };
+    const before = JSON.stringify(s);
+    citadelSummary(s);
+    expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe('parent-math screen: phase 2', () => {
+  beforeEach(() => { document.body.innerHTML = ''; });
+
+  it('shows all twelve skill blocks, in order, with Hebrew names', async () => {
+    const { root } = await mount(parentMathScreen, makeCtx(wordState()));
+    const blocks = qa(root, 'details.pm-skill').map((e) => e.getAttribute('data-testid'));
+    expect(blocks).toEqual(SKILL_ORDER.map((k) => `skill-${k}`));
+    expect(q(root, 'skill-rect-title')!.textContent).toBe(MATH_COMMON.skillProgress('rect', null));
+    expect(q(root, 'skill-word-title')!.textContent).toContain(MATH_COMMON.skills.word);
+    expect(qa(root, '[data-testid^="level-"]')).toHaveLength(CAT.items.filter((i) => i.kind === 'math-level').length);
+  });
+
+  it('shows the highest learned phase-2 level in the parents\' phrase', async () => {
+    const s = wordState();
+    s.progress['m-poly.1'] = learnedP({ correct: 4 });
+    s.progress['m-poly.2'] = learnedP({ correct: 4 });
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    expect(q(root, 'skill-poly-title')!.textContent).toBe(MATH_COMMON.skillProgress('poly', 'poly.2'));
+    expect(q(root, 'skill-poly')!.hasAttribute('open')).toBe(true);
+  });
+
+  it('each level says which area of the island it is in', async () => {
+    const { root } = await mount(parentMathScreen, makeCtx(wordState()));
+    expect(q(root, 'level-rect.1')!.textContent).toContain(MATH_COMMON.biomeNames.farm);
+    expect(q(root, 'level-add.1')!.textContent).toContain(MATH_COMMON.biomeNames.quarry);
+  });
+
+  it('the math island card counts nine areas and names a phase-2 current area', async () => {
+    const s = onMath();
+    s.biomes = { unlocked: ['quarry', 'canyon', 'valley', 'towers', 'wells', 'falls'], current: 'falls', bossesBeaten: ['quarry', 'canyon', 'valley', 'wells'] };
+    switchIsland(s, 'word', () => WORLD);
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    const math = q(root, 'island-math')!;
+    expect(math.textContent).toContain(MATH_PARENT.islands.bosses(4, 9));
+    expect(math.textContent).toContain(MATH_COMMON.biomeNames.falls);
+  });
+
+  it('an unknown current area is left out instead of showing an empty or raw name', async () => {
+    const s = onMath();
+    (s.biomes as { current: string }).current = 'nowhere';
+    switchIsland(s, 'word', () => WORLD);
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    expect(q(root, 'island-math-biome')).toBeNull();
+    expect(q(root, 'island-math')!.textContent).not.toContain('nowhere');
+  });
+
+  it('unknown skills and levels (a newer catalog) never show an id', async () => {
+    const h = makeCtx(wordState());
+    const big: MathCatalog = {
+      biomes: CAT.biomes,
+      items: [
+        ...CAT.items,
+        { kind: 'math-level', id: 'm-div.1' as MathItemId, skill: 'div' as MathSkill, level: 'div.1' as MathLevelId, biome: 'valley', order: 0 } as MathItem,
+        { kind: 'math-level', id: 'm-add.99' as MathItemId, skill: 'add', level: 'add.99' as MathLevelId, biome: 'nowhere', order: 98 } as unknown as MathItem,
+      ],
+    };
+    (h.ctx.math as { catalog: () => MathCatalog }).catalog = () => big;
+    h.state.progress['m-div.1'] = learnedP();
+    const { root } = await mount(parentMathScreen, h);
+    expect(q(root, 'skill-div')).not.toBeNull();
+    expect(leaks(root)).toEqual([]);
+    expect(visibleLatin(root)).toEqual([]);
+    expect(q(root, 'skill-div-title')!.textContent).toBe(MATH_COMMON.skillProgress('div' as MathSkill, 'div.1'));
+  });
+
+  it('the table panel shows the monument and a child\'s-view button that opens math-table read-only', async () => {
+    const s = wordState();
+    s.table.foundationGiven = true;
+    s.table.rowsCrafted = [1, 2];
+    s.progress['f-2x3'] = learnedP();
+    const h = makeCtx(s);
+    const { root } = await mount(parentMathScreen, h);
+    const panel = q(root, 'math-table')!;
+    expect(panel).not.toBeNull();
+    const t = tableSummary(s, CAT)!;
+    expect(q(root, 'table-lit')!.textContent).toContain(MATH_PARENT.table.lit(t.lit, 100));
+    expect(q(root, 'table-rows')!.textContent).toContain(MATH_PARENT.table.rows(2, 10));
+    const btn = q(root, 'math-table-child-view') as HTMLButtonElement;
+    expect(btn.tagName).toBe('BUTTON');
+    expect(btn.textContent).toBe(MATH_PARENT.table.viewChild);
+    expect(btn.classList.contains('pa-btn')).toBe(true);
+    btn.click();
+    expect(h.went).toEqual(['math-table']);
+    expect(h.wentParams).toEqual([{ readOnly: '1' }]);
+  });
+
+  it('the child\'s-view button is there on a brand-new save too, with a "not opened yet" line', async () => {
+    const h = makeCtx(wordState());
+    const { root } = await mount(parentMathScreen, h);
+    expect(q(root, 'math-table-child-view')).not.toBeNull();
+    expect(q(root, 'table-empty')!.textContent).toBe(MATH_PARENT.table.notStarted);
+  });
+
+  it('table tiers, cracked blocks and the finished states are written out in words', async () => {
+    const s = wordState();
+    s.table.foundationGiven = true;
+    s.progress['f-2x3'] = learnedP();
+    s.progress['f-4x4'] = learnedP({ box: 2 });
+    s.progress['f-5x5'] = learnedP({ box: 4 });
+    s.table.bestTier['f-6x6'] = 2;
+    s.progress['f-6x6'] = learningP();
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    for (const t of ['stone', 'iron', 'gold'] as const) expect(q(root, `table-tier-${t}`), t).not.toBeNull();
+    expect(q(root, 'table-cracked')!.textContent).toBe(MATH_PARENT.table.cracked(1));
+    s.table.complete = true;
+    document.body.innerHTML = '';
+    const b = await mount(parentMathScreen, makeCtx(s));
+    expect(q(b.root, 'table-complete')!.textContent).toBe(MATH_PARENT.table.complete);
+  });
+
+  it('the citadel panel lists the six stations with open or locked, and the tiers\' stars', async () => {
+    const s = wordState();
+    s.citadel.opened = ['bridge', 'duel'];
+    s.citadel.stars = { bridge: [3, 1, 0] };
+    s.citadel.keys = 2;
+    s.citadel.arenaBest = 320;
+    s.citadel.seals = { 'w-a': ['bridge', 'duel', 'forge'] };
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    expect(q(root, 'math-citadel')).not.toBeNull();
+    for (const st of CITADEL_STATIONS) expect(q(root, `citadel-station-${st}`), st).not.toBeNull();
+    const bridge = q(root, 'citadel-station-bridge')!;
+    expect(bridge.getAttribute('data-opened')).toBe('true');
+    expect(bridge.textContent).toContain(CITADEL_COMMON.stations.bridge);
+    expect(bridge.textContent).toContain(MATH_PARENT.citadel.opened);
+    expect(q(root, 'citadel-station-detective')!.getAttribute('data-opened')).toBe('false');
+    expect(q(root, 'citadel-station-detective')!.textContent).toContain(MATH_PARENT.citadel.locked);
+    const tierStone = q(root, 'citadel-stars-bridge-stone')!;
+    expect(tierStone.getAttribute('aria-label')).toBe(MATH_PARENT.citadel.tierStarsAria(CITADEL_COMMON.tiers.stone, 3));
+    expect(tierStone.textContent).toContain('★★★');
+    expect(q(root, 'citadel-stars-bridge-iron')!.textContent).toContain('★☆☆');
+    expect(q(root, 'citadel-keys')!.textContent).toContain(MATH_PARENT.citadel.keys(2));
+    expect(q(root, 'citadel-seals')!.textContent).toContain(MATH_PARENT.citadel.sealed(1));
+    expect(q(root, 'citadel-arena')!.textContent).toContain(String(320));
+    expect(q(root, 'citadel-stars-total')!.textContent).toContain(MATH_PARENT.citadel.starsTotal(4, 45));
+  });
+
+  it('the citadel panel on a fresh save says what opens it, and stays Latin free', async () => {
+    const { root } = await mount(parentMathScreen, makeCtx(wordState()));
+    expect(q(root, 'citadel-hint')!.textContent).toBe(MATH_PARENT.citadel.howToOpen);
+    expect(visibleLatin(root)).toEqual([]);
+    expect(leaks(root)).toEqual([]);
+  });
+
+  it('survives a save with no table and no citadel (a damaged or very old save)', async () => {
+    const s = wordState();
+    delete (s as unknown as { table?: unknown }).table;
+    delete (s as unknown as { citadel?: unknown }).citadel;
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    expect(q(root, 'math-heatmap')).not.toBeNull();
+    expect(q(root, 'math-table')).toBeNull();
+    expect(q(root, 'math-citadel')).toBeNull();
+  });
+
+  it('a busy phase-2 save: Hebrew only, unique testids, every control has a testid, nothing written', async () => {
+    const s = busyState();
+    s.table.foundationGiven = true;
+    s.table.rowsCrafted = [1, 2, 5];
+    s.citadel.opened = ['bridge'];
+    s.citadel.stars = { bridge: [2, 0, 0] };
+    s.progress['m-rect.1'] = learnedP();
+    const before = JSON.stringify(s);
+    const { root } = await mount(parentMathScreen, makeCtx(s));
+    expect(JSON.stringify(s)).toBe(before);
+    expect(visibleLatin(root)).toEqual([]);
+    expect(leaks(root)).toEqual([]);
+    const ids = qa(root, '[data-testid]').map((e) => e.getAttribute('data-testid')!);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    expect(qa(root, 'button, a, summary, input, [role="switch"]').filter((e) => !e.getAttribute('data-testid'))).toEqual([]);
+  });
+});
+
 // ───────────── strings ─────────────
 
 describe('MATH_PARENT strings', () => {
@@ -948,12 +1339,22 @@ describe('MATH_PARENT strings', () => {
 
   it('count beaten bosses with the right number words', () => {
     expect(MATH_PARENT.islands.bosses(0, 5)).toContain('עוד');
-    expect(MATH_PARENT.islands.bosses(1, 5)).toContain('אחד');
+    expect(MATH_PARENT.islands.bosses(1, 9)).toContain('אחד');
     expect(MATH_PARENT.islands.bosses(3, 5)).toContain('3');
   });
 
   it('keep the box interval within the Leitner box count', () => {
     expect(MATH_PARENT.box(0)).toContain('1');
     expect(MATH_PARENT.box(INTERVALS_MS.length - 1)).toContain(String(INTERVALS_MS.length));
+  });
+
+  it('phase-2 table and citadel strings read well for 0, 1, 2 and many', () => {
+    expect(MATH_PARENT.table.cracked(1)).toContain('אחד');
+    expect(MATH_PARENT.table.cracked(3)).toContain('3');
+    expect(MATH_PARENT.citadel.keys(0)).toBeTruthy();
+    expect(MATH_PARENT.citadel.sealed(0)).not.toContain('0');
+    expect(MATH_PARENT.citadel.sealed(1)).toContain('אחת');
+    expect(MATH_PARENT.citadel.tierStarsAria('אבן', 2)).toContain('2');
+    expect(MATH_PARENT.table.lit(62, 100)).toBe('הודלקו 62 מתוך 100 אבנים');
   });
 });

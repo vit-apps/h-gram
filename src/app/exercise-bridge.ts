@@ -13,6 +13,7 @@
 import type { FuseDebug } from './contracts';
 import type { ExerciseSpec, MathExerciseSpec } from '../core/types';
 import type { MathTap } from '../ui/screens/math/game-api';
+import type { CitadelStation, CitadelTier } from '../core/types';
 
 type AnySpec = ExerciseSpec | MathExerciseSpec;
 
@@ -50,4 +51,40 @@ export function currentWrongTap(): MathTap | null {
 /** The fuse of the current exercise (word or math), or null when untimed. */
 export function currentFuse(): FuseDebug | null {
   return current?.extra.fuse?.() ?? null;
+}
+
+// ───────────── citadel stations (phase 2; the station host calls these, plan 2026-12-23 §D) ─────────────
+
+/** What a test sees of the current citadel step. `step` is the station's own label ('block-3', 'gap-1', 'fix-2', …). */
+export interface CitadelStepInfo { station: CitadelStation; tier: CitadelTier; step: string; lanterns: number }
+
+interface CurrentCitadel {
+  info: () => CitadelStepInfo;
+  answer: (correct: boolean) => void;
+  taps: () => MathTap[];
+  wrongTap: () => MathTap | null;
+  fuse: () => FuseDebug | null;
+}
+let citadel: CurrentCitadel | null = null;
+
+export function citadelShown(c: CurrentCitadel): void {
+  citadel = c;
+}
+export function citadelClosed(): void {
+  citadel = null;
+}
+export function currentCitadel(): CitadelStepInfo | null {
+  return citadel?.info() ?? null;
+}
+/** Answers the current citadel step through the station's real handlers; false when no station is running. */
+export function answerCitadel(correct: boolean): boolean {
+  if (!citadel) return false;
+  citadel.answer(correct);
+  return true;
+}
+export function currentCitadelTaps(): MathTap[] | null {
+  return citadel?.taps() ?? null;
+}
+export function currentCitadelWrongTap(): MathTap | null {
+  return citadel?.wrongTap() ?? null;
 }

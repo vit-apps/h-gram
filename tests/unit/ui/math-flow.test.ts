@@ -7,11 +7,19 @@ import { switchIsland } from '../../../src/core/islands';
 import { pruneNight } from '../../../src/core/scheduler';
 import { hashSeed } from '../../../src/math/hash';
 import { G } from '../../../src/i18n/he-game';
-import { beginRound, maybeStartNight, mobViews, playItem, pruneNightNow } from '../../../src/ui/flow';
+import { afterWordRound, announceCitadel, beginRound, generateCtxOf, makeSpec, maybeStartNight, mobViews, playItem, pruneNightNow } from '../../../src/ui/flow';
 import {
-  beginMathRound, fuseFor, islandPool, knownPool, mathHeartsAtStake, mathMobRef, mobBadge, offerMathApple,
-  pickCraftFactRef, pickRideFacts, playMathItem, runMathRecovery,
+  beginMathRound, factLabel, fuseFor, islandPool, knownPool, mathHeartsAtStake, mathMobRef, mobBadge, offerMathApple,
+  pickCraftFactRef, pickRideFacts, playMathItem, runMathRecovery, settleJumpRun, settleMathOutcome, settleTableBlanks,
+  settleTableChallenge, tableRoundNote, tableSummaryLine,
 } from '../../../src/ui/math-flow';
+import { MATH_FLOWS } from '../../../src/i18n/math/flows';
+import { CITADEL_COMMON } from '../../../src/i18n/citadel/common';
+import { cellFact, rowChallengeReq, tableView, windowChallengeReq } from '../../../src/core/fact-table';
+import { jumpLevels, startJump } from '../../../src/core/math-gates';
+import { CITADEL } from '../../../src/core/citadel';
+import { misconceptionDistractors } from '../../../src/content/misconceptions';
+import type { MathOutcome, TableSpec } from '../../../src/core/types';
 import { makeHarness, NOW, DAY, setProgress } from './math-harness';
 import type { Harness } from './math-harness';
 
@@ -41,7 +49,8 @@ function specOf(h: Harness, ref: MathExerciseRef): MathExerciseSpec {
 describe('islandPool / knownPool', () => {
   it('islandPool is the word content on the word island and the math catalog on the math island', () => {
     const w = makeHarness();
-    expect(islandPool(w.ctx).length).toBe(w.ctx.content.all().length);
+    // the word island's night pool also holds the citadel's items (math-flow-pools.test.ts)
+    expect(islandPool(w.ctx).length).toBe(w.ctx.content.all().length + w.ctx.content.citadel().items.length);
     expect(islandPool(w.ctx).every((i) => /^[wsp]-/.test(i.id))).toBe(true);
     const m = makeHarness({ island: 'math' });
     expect(islandPool(m.ctx).length).toBe(m.ctx.math.catalog().items.length);
@@ -52,7 +61,8 @@ describe('islandPool / knownPool', () => {
     for (const island of ['word', 'math'] as const) {
       const h = makeHarness({ island });
       const ids = new Set(knownPool(h.ctx).map((i) => i.id));
-      expect(ids.size).toBe(h.ctx.content.all().length + h.ctx.math.catalog().items.length);
+      // words + the citadel's items (they are in no word pool, only here) + the math catalog
+      expect(ids.size).toBe(h.ctx.content.all().length + h.ctx.content.citadel().items.length + h.ctx.math.catalog().items.length);
       expect(ids.has('m-add.1')).toBe(true);
       expect(ids.has('f-3x7')).toBe(true);
       expect(ids.has(h.ctx.content.all()[0]!.id)).toBe(true);
@@ -800,5 +810,554 @@ describe('joinNames', () => {
     expect(joinNames(['הרי המגדלים'])).toBe('הרי המגדלים');
     expect(joinNames(['הרי המגדלים', 'אחו הבארות'])).toBe('הרי המגדלים ואחו הבארות');
     expect(joinNames(['א', 'ב', 'ג'])).toBe('א, ב וג');
+  });
+});
+
+
+// ───────────────────────── badges of the phase-2 skills ─────────────────────────
+
+describe('mobBadge (phase 2 skills)', () => {
+  it('has a sign for every skill of the catalog, never Latin', () => {
+    const h = makeHarness({ island: 'math' });
+    for (const item of h.ctx.math.catalog().items) {
+      if (item.kind !== 'math-level') continue;
+      const badge = mobBadge(item.id);
+      expect(badge, item.id).toBeTruthy();
+      expect(badge).not.toMatch(/[A-Za-z]/);
+    }
+  });
+});
+
+// ───────────────────────── the table after every settle ─────────────────────────
+
+/** A scripted outcome of a fact exercise at its current step. */
+function factOutcome(h: Harness, id: string, correct: boolean): MathOutcome {
+  const p = h.state().progress[id];
+  const step = h.ctx.math.generate({ itemId: id as 'f-3x7', step: 'fact-choose', seed: 3 }).step;
+  void p;
+  const spec = h.ctx.math.generate({ itemId: id as 'f-3x7', step, seed: 3 });
+  return { spec, correct, timeMs: 3000, timedOut: false, wrongEntries: correct ? 0 : 1, revealed: false, helpUsed: false, replayed: false };
+}
+
+describe('settleMathOutcome and the table', () => {
+  it('lifts bestTier from progress after every settle and toasts a new stone with its isolated expression', () => {
+    const h = makeHarness({ island: 'math' });
+    setProgress(h.state(), 'f-3x7', 2, { box: 1 });
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'mining', false);
+    expect(h.state().table.bestTier['f-3x7']).toBeGreaterThanOrEqual(2);
+    const expected = MATH_FLOWS.table.newStone(`⁦${factLabel('f-3x7')}⁩`);
+    expect(h.toasts).toContain(expected);
+    expect(factLabel('f-3x7')).toBe('3 × 7 = 21');
+    expect(h.sfx).toContain('block-land');
+  });
+
+  it('a second stone for the same fact is not announced again', () => {
+    const h = makeHarness({ island: 'math' });
+    setProgress(h.state(), 'f-3x7', 2, { box: 1 });
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'mining', false);
+    const n = h.toasts.filter((t) => t.startsWith('אבן חדשה')).length;
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'mining', false);
+    expect(h.toasts.filter((t) => t.startsWith('אבן חדשה')).length).toBe(n);
+  });
+
+  it('a miss cracks the block and never lowers bestTier', () => {
+    const h = makeHarness({ island: 'math' });
+    setProgress(h.state(), 'f-3x7', 2, { box: 1 });
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'mining', false);
+    const best = h.state().table.bestTier['f-3x7']!;
+    for (let i = 0; i < 3; i++) settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', false), 'mining', false);
+    expect(h.state().table.bestTier['f-3x7']).toBe(best);
+    const view = tableView(h.state(), h.ctx.math.catalog());
+    expect(view.cracked).toContain('f-3x7');
+  });
+
+  it('stones that went up to iron are counted in a toast', () => {
+    const h = makeHarness({ island: 'math' });
+    h.state().table.bestTier['f-3x7'] = 2;
+    h.state().table.bestTier['f-3x8'] = 2;
+    setProgress(h.state(), 'f-3x7', 2, { box: 2 });
+    setProgress(h.state(), 'f-3x8', 2, { box: 2 });
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'mining', false);
+    expect(h.toasts).toContain(MATH_FLOWS.table.upgraded(2));
+    expect(h.state().table.bestTier['f-3x8']).toBe(3);
+  });
+
+  it('the first stones of a migrated save are one toast, not a flood', () => {
+    const h = makeHarness({ island: 'math' });
+    for (const f of ['f-2x3', 'f-2x4', 'f-2x5', 'f-2x6', 'f-2x7']) setProgress(h.state(), f, 2, { box: 1 });
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-2x3', true), 'mining', false);
+    expect(h.toasts).toContain(MATH_FLOWS.table.newStones(5));
+    expect(h.toasts.filter((t) => t.startsWith('אבן חדשה ללוח')).length).toBe(0);
+  });
+
+  it('a recovery answer changes no cell (stats only)', () => {
+    const h = makeHarness({ island: 'math' });
+    setProgress(h.state(), 'f-3x7', 1, { box: 0, seen: 3, correct: 1 });
+    const before = structuredClone(h.state().progress['f-3x7']!.level);
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'recovery', false);
+    expect(h.state().progress['f-3x7']!.level).toBe(before);
+    expect(h.state().table.bestTier['f-3x7'] ?? 0).toBeLessThan(2);
+    expect(h.toasts.some((t) => t.includes('אבן חדשה'))).toBe(false);
+  });
+
+  it('the round note counts stones, upgrades and first shards, and beginMathRound resets it', () => {
+    const h = makeHarness({ island: 'math' });
+    beginMathRound();
+    setProgress(h.state(), 'f-3x7', 2, { box: 1 });
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-3x7', true), 'mining', false);
+    const note = tableRoundNote();
+    expect(note.stones).toContain('f-3x7');
+    expect(note.toasts).toContain(MATH_FLOWS.table.newStone(`⁦${factLabel('f-3x7')}⁩`));
+    beginMathRound();
+    expect(tableRoundNote().stones).toEqual([]);
+  });
+
+  it('a miss is no shard, even though the fact is now seen', () => {
+    const h = makeHarness({ island: 'math' });
+    beginMathRound();
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-2x5', false), 'mining', false);
+    expect(tableRoundNote().shards).toBe(0);
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-2x5', true), 'mining', false);
+    expect(tableRoundNote().shards).toBe(1);
+  });
+
+  it('a first right answer is a shard in the note (no toast)', () => {
+    const h = makeHarness({ island: 'math' });
+    beginMathRound();
+    const toastsBefore = h.toasts.length;
+    settleMathOutcome(h.ctx, factOutcome(h, 'f-2x5', true), 'mining', false);
+    expect(h.state().table.bestTier['f-2x5']).toBe(1);
+    expect(tableRoundNote().shards).toBe(1);
+    expect(h.toasts.slice(toastsBefore).some((t) => t.includes('לוח'))).toBe(false);
+  });
+});
+
+describe('tableSummaryLine', () => {
+  it('is null when the round brought nothing to the table', () => {
+    beginMathRound();
+    expect(tableSummaryLine(tableRoundNote())).toBeNull();
+  });
+
+  it('lists the new stones (LTR), the upgrades and the shards, with test ids', () => {
+    const el = tableSummaryLine({ stones: ['f-3x7', 'f-6x7'], upgraded: 3, shards: 1, toasts: [] })!;
+    expect(el.getAttribute('data-testid')).toBe('summary-table');
+    expect(el.textContent).toContain(MATH_FLOWS.table.summaryStones(2));
+    expect(el.textContent).toContain(MATH_FLOWS.table.summaryUpgraded(3));
+    expect(el.textContent).toContain(MATH_FLOWS.table.summaryShards(1));
+    const chip = el.querySelector('[data-testid="summary-table-f-3x7"]')!;
+    expect(chip.getAttribute('dir')).toBe('ltr');
+    expect(chip.textContent).toBe('3 × 7 = 21');
+    expect(el.textContent).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('shows at most 4 stones and says how many more', () => {
+    const stones = ['f-2x3', 'f-2x4', 'f-2x5', 'f-2x6', 'f-2x7', 'f-2x8'] as const;
+    const el = tableSummaryLine({ stones: [...stones], upgraded: 0, shards: 0, toasts: [] })!;
+    expect(el.querySelectorAll('[data-testid^="summary-table-f-"]').length).toBe(4);
+    expect(el.textContent).toContain(MATH_FLOWS.table.summaryMore(2));
+  });
+});
+
+// ───────────────────────── table blanks: one practice per fact ─────────────────────────
+
+const rowSpec = (h: Harness, blanks: [number, number][]): TableSpec =>
+  h.ctx.math.generateTable({ form: 'row', rows: [3], cols: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], blanks, seed: 5, step: 'guided' });
+
+const tableOutcome = (spec: TableSpec, partResults?: boolean[], over: Partial<MathOutcome> = {}): MathOutcome => ({
+  spec, correct: partResults ? partResults.every(Boolean) : true, timeMs: 9000, timedOut: false, wrongEntries: 0, revealed: false,
+  helpUsed: false, replayed: false, ...(partResults ? { partResults } : {}), ...over,
+});
+
+describe('settleTableBlanks', () => {
+  it('records each blank as a normal practice of ITS fact (not only the first blank\'s)', () => {
+    const h = makeHarness({ island: 'math' });
+    const spec = rowSpec(h, [[3, 4], [3, 6], [3, 7]]);
+    expect(spec.itemId).toBe('f-3x4');
+    const xp0 = h.state().xp;
+    settleTableBlanks(h.ctx, tableOutcome(spec, [true, false, true]), 'crafting');
+    const p = h.state().progress;
+    expect(p['f-3x4']).toMatchObject({ seen: 1, correct: 1, wrong: 0 });
+    expect(p['f-3x6']).toMatchObject({ seen: 1, correct: 0, wrong: 1 });
+    expect(p['f-3x7']).toMatchObject({ seen: 1, correct: 1, wrong: 0 });
+    expect(h.state().night.pendingMisses).toContain('f-3x6');
+    expect(h.state().night.pendingMisses).not.toContain('f-3x4');
+    expect(h.state().xp - xp0).toBe(2);
+  });
+
+  it('without partResults every blank follows the outcome; a timeout is all misses', () => {
+    const h = makeHarness({ island: 'math' });
+    settleTableBlanks(h.ctx, tableOutcome(rowSpec(h, [[3, 4], [3, 6]]), undefined, { correct: true }), 'crafting');
+    expect(h.state().progress['f-3x4']!.correct).toBe(1);
+    expect(h.state().progress['f-3x6']!.correct).toBe(1);
+    settleTableBlanks(h.ctx, tableOutcome(rowSpec(h, [[3, 8], [3, 9]]), [true, true], { timedOut: true }), 'crafting');
+    expect(h.state().progress['f-3x8']!.wrong).toBe(1);
+    expect(h.state().progress['f-3x9']!.wrong).toBe(1);
+  });
+
+  it('a fact in two blanks (mirror twins) is one practice, wrong if either blank was wrong', () => {
+    const h = makeHarness({ island: 'math' });
+    const spec = h.ctx.math.generateTable({ form: 'window', rows: [3, 4, 5], cols: [3, 4, 5], blanks: [[3, 4], [4, 3], [5, 5]], seed: 2, step: 'plain' });
+    settleTableBlanks(h.ctx, tableOutcome(spec, [true, false, true]), 'crafting');
+    expect(h.state().progress['f-3x4']).toMatchObject({ seen: 1, wrong: 1, correct: 0 });
+    expect(h.state().progress['f-5x5']).toMatchObject({ seen: 1, correct: 1 });
+  });
+
+  it('never fast-tracks (the table challenge is not a first look) and never touches hearts or the fuse', () => {
+    const h = makeHarness({ island: 'math' });
+    const spec = rowSpec(h, [[3, 4], [3, 6], [3, 7]]);
+    settleTableBlanks(h.ctx, tableOutcome(spec, [true, true, true], { timeMs: 100 }), 'crafting');
+    for (const f of ['f-3x4', 'f-3x6', 'f-3x7']) expect(h.state().progress[f]!.level).toBeLessThanOrEqual(1);
+    expect(h.state().hearts).toBe(5);
+    expect(h.state().timers).toEqual({});
+  });
+
+  it('lifts bestTier for the blanks that reached stone', () => {
+    const h = makeHarness({ island: 'math' });
+    setProgress(h.state(), 'f-3x4', 2, { box: 1 });
+    settleTableBlanks(h.ctx, tableOutcome(rowSpec(h, [[3, 4], [3, 6], [3, 7]]), [true, true, true]), 'crafting');
+    expect(h.state().table.bestTier['f-3x4']).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('settleTableChallenge: the row', () => {
+  /** Row 3 ready: foundation given, every fact of the row sound. */
+  function readyRow(h: Harness): void {
+    const s = h.state();
+    s.table.foundationGiven = true;
+    s.table.rowsCrafted = [1];
+    for (let c = 2; c <= 10; c++) setProgress(s, cellFact(3, c)!, 2, { box: 1 });
+  }
+
+  it('a pass crafts the row: lamps, an emerald, the first-row achievement toast', () => {
+    const h = makeHarness({ island: 'math' });
+    readyRow(h);
+    const req = rowChallengeReq(h.state(), 3, 77, 'plain')!;
+    const spec = h.ctx.math.generateTable(req);
+    const r = settleTableChallenge(h.ctx, tableOutcome(spec, [true, true, false]), 'crafting');
+    expect(r).toMatchObject({ form: 'row', row: 3, passed: true, retry: null, right: 2, total: 3 });
+    expect(r.reward).toEqual({ 'number-lamp': 10, emerald: 1 });
+    expect(h.state().table.rowsCrafted).toContain(3);
+    expect(h.state().inventory['number-lamp']).toBe(10);
+    expect(h.toasts.some((t) => t.includes('השורה הראשונה'))).toBe(true);
+    // the three blanks are three practices
+    for (const [, c] of spec.blanks) expect(h.state().progress[cellFact(3, c)!]!.seen).toBe(5);
+  });
+
+  it('a fail cracks the missed facts, retries now once, then waits for the next round', () => {
+    const h = makeHarness({ island: 'math' });
+    readyRow(h);
+    const req = rowChallengeReq(h.state(), 3, 77, 'plain')!;
+    const r1 = settleTableChallenge(h.ctx, tableOutcome(h.ctx.math.generateTable(req), [true, false, false]), 'crafting');
+    expect(r1).toMatchObject({ passed: false, retry: 'now' });
+    expect(h.state().table.rowFails[3]).toBe(1);
+    expect(h.state().table.rowsCrafted).not.toContain(3);
+    const req2 = rowChallengeReq(h.state(), 3, 78, 'plain')!;
+    const r2 = settleTableChallenge(h.ctx, tableOutcome(h.ctx.math.generateTable(req2), [false, false, true]), 'crafting');
+    expect(r2).toMatchObject({ passed: false, retry: 'next-round' });
+    expect(h.state().table.rowFails[3]).toBe(2);
+    expect(rowChallengeReq(h.state(), 3, 79, 'plain')).toBeNull();
+  });
+
+  it('a failed row never loses a tier: bestTier stays and the cell shows a crack', () => {
+    const h = makeHarness({ island: 'math' });
+    readyRow(h);
+    h.state().table.bestTier[cellFact(3, 4)!] = 2;
+    const spec = rowSpec(h, [[3, 4], [3, 6], [3, 7]]);
+    for (let i = 0; i < 2; i++) settleTableChallenge(h.ctx, tableOutcome(spec, [false, false, false]), 'crafting');
+    expect(h.state().table.bestTier['f-3x4']).toBe(2);
+  });
+});
+
+describe('settleTableChallenge: the final window', () => {
+  it('a pass at 3 of 4 completes the table and gives the skin, the emeralds and the achievement', () => {
+    const h = makeHarness({ island: 'math' });
+    const s = h.state();
+    s.table.foundationGiven = true;
+    s.table.rowsCrafted = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    for (let r = 2; r <= 10; r++) for (let c = 2; c <= 10; c++) setProgress(s, cellFact(r, c)!, 2, { box: 1 });
+    const req = windowChallengeReq(s, 9, 'plain')!;
+    const spec = h.ctx.math.generateTable(req);
+    expect(spec.blanks).toHaveLength(4);
+    const r = settleTableChallenge(h.ctx, tableOutcome(spec, [true, true, true, false]), 'crafting');
+    expect(r).toMatchObject({ form: 'window', row: null, passed: true, skin: 'table-master', right: 3, total: 4 });
+    expect(h.state().table.complete).toBe(true);
+    expect(h.state().skins).toContain('table-master');
+    expect(h.toasts.some((t) => t.includes('חומת הכפל'))).toBe(true);
+  });
+
+  it('2 of 4 does not pass, and nothing is lost', () => {
+    const h = makeHarness({ island: 'math' });
+    const s = h.state();
+    s.table.foundationGiven = true;
+    s.table.rowsCrafted = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    for (let r = 2; r <= 10; r++) for (let c = 2; c <= 10; c++) setProgress(s, cellFact(r, c)!, 2, { box: 1 });
+    const spec = h.ctx.math.generateTable(windowChallengeReq(s, 9, 'plain')!);
+    const r = settleTableChallenge(h.ctx, tableOutcome(spec, [true, true, false, false]), 'crafting');
+    expect(r.passed).toBe(false);
+    expect(h.state().table.complete).toBe(false);
+    expect(h.state().table.rowsCrafted).toHaveLength(10);
+  });
+});
+
+// ───────────────────────── the jump settle ─────────────────────────
+
+describe('settleJumpRun', () => {
+  it('a pass at 4 of 5 learns the levels, moves the island to the biome and toasts nothing it did not earn', () => {
+    const h = makeHarness({ island: 'math' });
+    const cat = h.ctx.math.catalog();
+    let refs: ReturnType<typeof startJump> = [];
+    h.ctx.store.update((s) => { refs = startJump(s, cat, 'quarry', h.ctx.rng, NOW); });
+    expect(refs).toHaveLength(5);
+    expect(refs.map((r) => r.itemId)).toEqual(jumpLevels(cat, 'quarry').map((l) => `m-${l}`));
+    const r = settleJumpRun(h.ctx, 'quarry', refs, [true, true, true, true, false]);
+    expect(r.passed).toBe(true);
+    expect(r.learned.length).toBeGreaterThan(0);
+    for (const id of r.learned) expect(h.state().progress[id]!.level).toBeGreaterThanOrEqual(2);
+    expect(h.state().mathGates.jump.quarry?.failedAtRound).toBeNull();
+  });
+
+  it('a fail changes no progress and keeps the try marked failed', () => {
+    const h = makeHarness({ island: 'math' });
+    const cat = h.ctx.math.catalog();
+    let refs: ReturnType<typeof startJump> = [];
+    h.ctx.store.update((s) => { refs = startJump(s, cat, 'quarry', h.ctx.rng, NOW); });
+    const before = JSON.stringify(h.state().progress);
+    const r = settleJumpRun(h.ctx, 'quarry', refs, [true, false, true, false, false]);
+    expect(r).toEqual({ passed: false, learned: [] });
+    expect(JSON.stringify(h.state().progress)).toBe(before);
+    expect(h.state().mathGates.jump.quarry?.failedAtRound).not.toBeNull();
+  });
+
+  it('runs the achievements after a pass (a learned level may earn one)', () => {
+    const h = makeHarness({ island: 'math' });
+    const cat = h.ctx.math.catalog();
+    let refs: ReturnType<typeof startJump> = [];
+    h.ctx.store.update((s) => { refs = startJump(s, cat, 'quarry', h.ctx.rng, NOW); });
+    settleJumpRun(h.ctx, 'quarry', refs, [true, true, true, true, true]);
+    // idempotent: a second call with the same results does not throw or double toast an achievement
+    const n = h.toasts.length;
+    settleJumpRun(h.ctx, 'quarry', refs, [true, true, true, true, true]);
+    expect(h.toasts.length).toBe(n);
+  });
+});
+
+// ───────────────────────── the citadel key and stations after a word round ─────────────────────────
+
+describe('afterWordRound', () => {
+  it('before the citadel opens: no key and nothing said', () => {
+    const h = makeHarness();
+    const r = afterWordRound(h.ctx);
+    expect(r).toEqual({ key: false, opened: [] });
+    expect(h.state().citadel.keys).toBe(0);
+    announceCitadel(h.ctx, r);
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('the meadow boss opens the bridge, and the same round already gives a key', () => {
+    const h = makeHarness();
+    h.state().biomes.bossesBeaten = ['meadow'];
+    const r = afterWordRound(h.ctx);
+    expect(r.opened).toEqual(['bridge']);
+    expect(r.key).toBe(true);
+    expect(h.state().citadel.opened).toEqual(['bridge']);
+    expect(h.state().citadel.keys).toBe(1);
+    announceCitadel(h.ctx, r);
+    expect(h.toasts).toContain(MATH_FLOWS.citadel.stationOpened(CITADEL_COMMON.stations.bridge));
+    expect(h.toasts).toContain(CITADEL_COMMON.keyEarned);
+    expect(h.sfx).toContain('key');
+  });
+
+  it('opening the citadel earns its achievement toast', () => {
+    const h = makeHarness();
+    h.state().biomes.bossesBeaten = ['meadow'];
+    afterWordRound(h.ctx);
+    expect(h.state().achievements['citadel-open']).toBeDefined();
+  });
+
+  it('one key per finished round, at most 3', () => {
+    const h = makeHarness();
+    h.state().citadel.opened = ['bridge'];
+    const got = [1, 2, 3, 4, 5].map(() => afterWordRound(h.ctx).key);
+    expect(got).toEqual([true, true, true, false, false]);
+    expect(h.state().citadel.keys).toBe(CITADEL.maxKeys);
+  });
+
+  it('a full key ring says nothing more', () => {
+    const h = makeHarness();
+    h.state().citadel.opened = ['bridge'];
+    h.state().citadel.keys = 3;
+    h.state().achievements['citadel-open'] = NOW;
+    const r = afterWordRound(h.ctx);
+    announceCitadel(h.ctx, r);
+    expect(r.key).toBe(false);
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('the math island gives no keys', () => {
+    const h = makeHarness({ island: 'math' });
+    h.state().citadel.opened = ['bridge'];
+    expect(afterWordRound(h.ctx).key).toBe(false);
+    expect(h.state().citadel.keys).toBe(0);
+  });
+
+  it('stations open in order and several can open at once', () => {
+    const h = makeHarness();
+    h.state().biomes.bossesBeaten = ['meadow', 'forest', 'desert'];
+    const r = afterWordRound(h.ctx);
+    expect(r.opened).toEqual(['bridge', 'duel', 'detective']);
+    announceCitadel(h.ctx, r);
+    for (const st of r.opened) expect(h.toasts).toContain(MATH_FLOWS.citadel.stationOpened(CITADEL_COMMON.stations[st]));
+  });
+});
+
+// ───────────────────────── the misconception hook ─────────────────────────
+
+describe('GenerateCtx gets the misconception hook', () => {
+  it('generateCtxOf injects misconceptionDistractors next to rng, pool and tts', () => {
+    const h = makeHarness();
+    const g = generateCtxOf(h.ctx);
+    expect(g.misconceptions).toBe(misconceptionDistractors);
+    expect(g.rng).toBe(h.ctx.rng);
+    expect(g.pool).toBe(h.ctx.content.all());
+    expect(g.tts).toBe(true);
+  });
+
+  it('makeSpec uses it: a pick-correct of a word with a named distractor offers one of them', () => {
+    const h = makeHarness();
+    const item = h.ctx.content.all().find((c) => c.kind === 'word' && misconceptionDistractors(c).length > 0);
+    expect(item, 'the bank has words with a named misconception').toBeDefined();
+    const named = new Set(misconceptionDistractors(item!).map((d) => d.text));
+    let hit = false;
+    for (let i = 0; i < 25 && !hit; i++) {
+      const spec = makeSpec(h.ctx, item!, 'pick-correct');
+      if (spec.type === 'pick-correct') hit = spec.options.some((o) => named.has(o));
+    }
+    expect(hit).toBe(true);
+  });
+
+  it('makeSpec still works for a word with no named distractor (the hook returns nothing)', () => {
+    const h = makeHarness();
+    const item = h.ctx.content.all().find((c) => c.kind === 'word' && misconceptionDistractors(c).length === 0);
+    expect(item).toBeDefined();
+    const spec = makeSpec(h.ctx, item!, 'pick-correct');
+    expect(spec.type).toBe('pick-correct');
+  });
+});
+
+// ───────────────────────── the screens: the summary table line and the key ─────────────────────────
+
+describe('the round screens (U-FLOW hooks)', () => {
+  const shown: Array<{ unmount(): void }> = [];
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  });
+  afterEach(() => {
+    for (const s of shown.splice(0)) s.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  const q = (id: string): HTMLElement | null => root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+  async function mountScreen(factory: () => { mount(root: HTMLElement, ctx: Harness['ctx'], params: Record<string, string>): Promise<void> | void; unmount(): void }, h: Harness): Promise<void> {
+    const s = factory();
+    shown.push(s);
+    await s.mount(root, h.ctx, {});
+  }
+
+  async function until(id: string, maxMs = 90_000): Promise<HTMLElement> {
+    for (let t = 0; t < maxMs; t += 100) {
+      const el = q(id);
+      if (el) return el;
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    throw new Error(`[data-testid="${id}"] never showed up`);
+  }
+
+  it('the math round summary has a table line with the fact that became a stone, and says nothing when none did', async () => {
+    const { mathMiningScreen } = await import('../../../src/ui/screens/math-mining');
+    const h = makeHarness({ island: 'math' });
+    let lit: string | null = null;
+    h.script((_n, spec) => {
+      if (!('game' in spec)) return {};
+      // the first fact of the round is already learned when its answer is recorded: it becomes a stone
+      if (!lit && spec.game === 'fact') { lit = spec.itemId; setProgress(h.state(), spec.itemId, 2, { box: 1, seen: 3, correct: 3 }); }
+      return {};
+    });
+    await mountScreen(mathMiningScreen as never, h);
+    await until('mining-summary');
+    expect(lit).not.toBeNull();
+    expect(q('summary-table')).not.toBeNull();
+    expect(q(`summary-table-${lit}`)!.textContent).toBe(factLabel(lit!));
+    expect(q(`summary-table-${lit}`)!.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('a round with no new stone has no table line', async () => {
+    const { mathMiningScreen } = await import('../../../src/ui/screens/math-mining');
+    const h = makeHarness({ island: 'math' });
+    // the facts were answered right once before and are still at level 0: one more right is neither a shard nor a stone
+    h.script((_n, spec) => {
+      if ('game' in spec && spec.game === 'fact') setProgress(h.state(), spec.itemId, 0, { seen: 1, correct: 1, box: 0 });
+      return {};
+    });
+    await mountScreen(mathMiningScreen as never, h);
+    await until('mining-summary');
+    expect(q('summary-table')).toBeNull();
+  });
+
+  it('finishing a math round ends the wait of a row that failed twice', async () => {
+    const { mathMiningScreen } = await import('../../../src/ui/screens/math-mining');
+    const h = makeHarness({ island: 'math' });
+    h.state().table.rowFails = { 3: 2, 4: 1 };
+    await mountScreen(mathMiningScreen as never, h);
+    await until('mining-summary');
+    expect(h.state().table.rowFails).toEqual({ 3: 2, 4: 1 });
+    q('mining-done')!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(h.state().table.rowFails).toEqual({});
+  });
+
+  it('a word round gives one key when it ends (up to 3), told with a toast after the summary', async () => {
+    const { miningScreen } = await import('../../../src/ui/screens/mining');
+    const h = makeHarness();
+    h.state().citadel.opened = ['bridge'];
+    h.state().achievements['citadel-open'] = NOW;
+    const keysAfter: number[] = [];
+    for (let round = 0; round < 4; round++) {
+      await mountScreen(miningScreen as never, h);
+      await until('mining-summary');
+      // the key is not given in the middle of the round, only after the summary
+      expect(h.state().citadel.keys).toBe(keysAfter.at(-1) ?? 0);
+      q('mining-done')!.click();
+      await vi.advanceTimersByTimeAsync(200);
+      keysAfter.push(h.state().citadel.keys);
+      shown.pop()!.unmount();
+      root.replaceChildren();
+    }
+    expect(keysAfter).toEqual([1, 2, 3, 3]);
+    expect(h.toasts.filter((t) => t === CITADEL_COMMON.keyEarned)).toHaveLength(3);
+  });
+
+  it('a word round before the citadel exists gives no key and no toast', async () => {
+    const { miningScreen } = await import('../../../src/ui/screens/mining');
+    const h = makeHarness();
+    await mountScreen(miningScreen as never, h);
+    await until('mining-summary');
+    q('mining-done')!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(h.state().citadel.keys).toBe(0);
+    expect(h.toasts).not.toContain(CITADEL_COMMON.keyEarned);
+  });
+
+  it('the round that beats nothing but opens the bridge by the boss already pays the first key', async () => {
+    const { miningScreen } = await import('../../../src/ui/screens/mining');
+    const h = makeHarness();
+    h.state().biomes.bossesBeaten = ['meadow'];
+    await mountScreen(miningScreen as never, h);
+    await until('mining-summary');
+    q('mining-done')!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(h.state().citadel.opened).toContain('bridge');
+    expect(h.state().citadel.keys).toBe(1);
+    expect(h.toasts).toContain(MATH_FLOWS.citadel.stationOpened(CITADEL_COMMON.stations.bridge));
   });
 });

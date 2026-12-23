@@ -2,7 +2,7 @@
 
 One short record per decision. Each has Status, Date, Decided by, Context, Options considered, Decision and Consequences. "USER" means the user decided it; "CALL" means a builder or designer decided it and the user can override it; "lead" means the lead decided it.
 
-ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. ADR-0044 to ADR-0052 record the math island (אי המספרים), approved by the user on 2026-12-21 (`design/specs/2026-12-21-math-island-design.md`, `design/plans/2026-12-21-math-island-plan.md`). New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
+ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. ADR-0044 to ADR-0052 record the math island (אי המספרים), approved by the user on 2026-12-21 (`design/specs/2026-12-21-math-island-design.md`, `design/plans/2026-12-21-math-island-plan.md`). ADR-0054 to ADR-0058 record math phase 2 and the advanced spelling (the citadel), requested by the user on 2026-12-23 (`design/plans/2026-12-23-math2-spelling-advanced-plan.md`). New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
 
 | # | Title | Decided by | Status |
 |---|---|---|---|
@@ -59,3 +59,8 @@ ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisio
 | [ADR-0051](ADR-0051-math-biomes-fork-boss-names.md) | Math biomes: the fork after the third boss, boss readiness and fight, final Hebrew names | CALL (game designer, Hebrew expert); the user can override | Accepted |
 | [ADR-0052](ADR-0052-parents-math-screens-no-math-lists.md) | Parents' math screens, no math lists in phase 1, the timer switch default on | CALL (lead) | Accepted |
 | [ADR-0053](ADR-0053-rename-to-ei-habonim.md) | Game renamed "אי הבונים" (URL unchanged) | USER | Accepted |
+| [ADR-0054](ADR-0054-citadel-and-advanced-spelling-contracts.md) | The citadel and the advanced-spelling contracts: no ladder change, citadel items outside the word pools | USER (request) + CALL (lead, game designer, Hebrew expert); the user can override the open questions | Accepted |
+| [ADR-0055](ADR-0055-save-v3-and-backup-v2.md) | Save v3: the shared sections `table`, `citadel` and `mathGates`, a one-time `backup-v2`, version 4 refused | CALL (lead, save developer) | Accepted |
+| [ADR-0056](ADR-0056-math-phase2-items-biomes-parts-games-bidi-sign.md) | Math phase 2: school-level items, four new biomes, parts-based games, the mirrored-sign rule | USER (request) + CALL (lead, math expert, game designer); the user can override the open questions | Accepted |
+| [ADR-0057](ADR-0057-table-monument-and-anti-farming.md) | The multiplication-table monument (חומת הכפל): tiers from mastery, cracks, row crafting, anti-farming | USER (request) + CALL (game designer, lead) | Accepted |
+| [ADR-0058](ADR-0058-jump-challenge-and-boss-awakening.md) | The jump challenge (קפיצת יהלום) and the awakened boss | USER (complaint) + CALL (game designer, lead) | Accepted |

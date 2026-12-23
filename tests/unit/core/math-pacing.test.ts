@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { buildMathRound, planMathRound } from '../../../src/core/math-round';
 import { recordMathExercise } from '../../../src/core/math-outcome';
-import { mathBossProgress } from '../../../src/core/math-progression';
+import { mathBossProgress, mathBossReady, winMathBoss } from '../../../src/core/math-progression';
+import { jumpAvailable, settleJump, startJump } from '../../../src/core/math-gates';
+import { cellFact, closestRow, giveFoundation, noteRide, onMathRoundDone, rowRidePlan } from '../../../src/core/fact-table';
+import { islandOf } from '../../../src/core/islands';
+import { mathCatalog } from '../../../src/math/catalog';
 import { expectedMs } from '../../../src/core/timer';
 import { countMiningRound } from '../../../src/core/explore';
 import { NIGHT, shouldStartNight, startNight } from '../../../src/core/scheduler';
 import { createRng } from '../../../src/core/rng';
-import type { MathExerciseRef, MathExerciseSpec, MathOutcome } from '../../../src/core/types';
-import { NOW } from './fixtures';
+import type { MathBiomeId, MathExerciseRef, MathExerciseSpec, MathOutcome, Rng, SaveState } from '../../../src/core/types';
+import { DAY, NOW } from './fixtures';
 import { CAT, mathState } from './math-fixtures';
 
 /**
@@ -136,5 +140,120 @@ describe('math pacing: rounds to the first math night', () => {
       const [pc, pf] = KIDS[kid];
       for (const seed of SEEDS_NIGHT) expect(roundsToFirstNight(pc, pf, seed).rounds).toBeLessThanOrEqual(4);
     }
+  });
+});
+
+/**
+ * Phase-2 pacing (gameplay phase 2 §3.5), on the real catalog (nine biomes, §A.6). A session is 6 activities of
+ * about 2.5 minutes (≈ 15 min), one session a day. An activity is a math round, a boss fight (6 exercises, win at 4;
+ * a lost fight is tried again later), a jump challenge or a row ride. After a win the child walks to the next
+ * biome on the way to the village (the map lets them pick): quarry → canyon → valley → towers → temple → farm →
+ * village. Profiles:
+ * - strong ("too easy", §3.3): takes the jump challenge whenever the current biome offers it, and rides 2 table
+ *   rows per session (in the valley the ×6–×9 row the boss's fact gate needs, else the closest row): the two
+ *   accelerators phase 2 built for this child;
+ * - average and struggling: rounds and bosses only (the slowest honest route).
+ */
+const REAL = mathCatalog();
+const ROUTE: MathBiomeId[] = ['quarry', 'canyon', 'valley', 'towers', 'temple', 'farm', 'village'];
+const SESSION_ACTS = 6;
+/** The strong child's row rides per session (≈ 1 minute each; materials drop on the first 3 a day). */
+const RIDES_PER_SESSION = 2;
+
+function answer(s: SaveState, ref: MathExerciseRef, pCorrect: number, pFast: number, rng: Rng, now: number): boolean {
+  const spec = specOf(ref);
+  const fresh = (s.progress[ref.itemId]?.seen ?? 0) === 0;
+  const correct = rng.next() < pCorrect;
+  const exp = expectedMs(spec);
+  const timeMs = fresh && rng.next() < pFast ? 0.4 * exp : 1.1 * exp;
+  const o: MathOutcome = { spec, correct, timeMs, timedOut: false, wrongEntries: correct ? 0 : 3, revealed: false, helpUsed: false, replayed: false };
+  recordMathExercise(s, o, now, { context: 'mining' });
+  return correct;
+}
+
+/**
+ * The row the strong child rides: in the valley while its fact gate is open, the ×6–×9 row with the most facts
+ * still to learn (the boss needs group C); otherwise the goal chip's closest row.
+ */
+function rideRow(s: SaveState): number | null {
+  const m = islandOf(s, 'math')!.biomes;
+  if (m.current === 'valley' && mathBossProgress(s, REAL).missing > 0) {
+    const todo = (r: number) => Array.from({ length: 9 }, (_, i) => cellFact(r, i + 2)!).filter((f) => (s.progress[f]?.level ?? 0) < 2).length;
+    return [6, 7, 8, 9].sort((a, b) => todo(b) - todo(a))[0]!;
+  }
+  return closestRow(s, REAL)?.row ?? null;
+}
+
+function sessionsTo(target: MathBiomeId, kid: keyof typeof KIDS, seed: number, maxSessions = 80): number {
+  const [pCorrect, pFast] = KIDS[kid];
+  const accelerate = kid === 'strong';
+  const rng = createRng(seed);
+  const s = mathState();
+  giveFoundation(s);
+  const isl = () => islandOf(s, 'math')!.biomes;
+  const reached = () => isl().unlocked.includes(target);
+  for (let session = 1; session <= maxSessions; session++) {
+    let now = NOW + (session - 1) * DAY;
+    let acts = 0;
+    const tick = () => { acts += 1; now += ROUND_MS; };
+    let rides = 0;
+    while (acts < SESSION_ACTS) {
+      if (reached()) return session;
+      tick();
+      const cur = isl().current as MathBiomeId;
+      if (accelerate && jumpAvailable(s, REAL, cur, now)) {
+        const refs = startJump(s, REAL, cur, rng, now);
+        settleJump(s, REAL, cur, refs, refs.map((r) => answer(s, r, pCorrect, pFast, rng, now)), now);
+        continue;
+      }
+      const row = accelerate && rides < RIDES_PER_SESSION && !mathBossReady(s, REAL) ? rideRow(s) : null;
+      if (row !== null) {
+        for (const r of rowRidePlan(s, REAL, row, now, rng.int(1, 1e9))) answer(s, r, pCorrect, pFast, rng, now);
+        noteRide(s, now);
+        rides += 1;
+        continue;
+      }
+      if (mathBossReady(s, REAL)) {
+        let right = 0;
+        for (let i = 0; i < 6; i++) if (rng.next() < pCorrect) right += 1;
+        if (right >= 4) {
+          winMathBoss(s, REAL);
+          const next = ROUTE.find((b) => isl().unlocked.includes(b) && !isl().bossesBeaten.includes(b));
+          if (next) isl().current = next;
+        }
+        continue;
+      }
+      for (const ref of planMathRound(s, REAL, buildMathRound(s, REAL, rng, now), rng)) answer(s, ref, pCorrect, pFast, rng, now);
+      countMiningRound(s);
+      onMathRoundDone(s);
+    }
+    if (process.env.DBG) console.log(kid, seed, session, isl().current, JSON.stringify(mathBossProgress(s, REAL)));
+    if (reached()) return session;
+  }
+  return 99;
+}
+
+const sessionsAvg = (kid: keyof typeof KIDS, target: MathBiomeId) =>
+  SEEDS.reduce((a, seed) => a + sessionsTo(target, kid, seed), 0) / SEEDS.length;
+
+describe('math pacing, phase 2 (§3.5): sessions to the new content', () => {
+  it('a strong 4th grader reaches the village in ≤ 10 sessions (every seed)', () => {
+    for (const seed of SEEDS) expect(sessionsTo('village', 'strong', seed), `seed ${seed}`).toBeLessThanOrEqual(10);
+  });
+
+  it('a strong child meets the first phase-2 levels (valley: add.7 … sub.8) by session 2', () => {
+    for (const seed of SEEDS) expect(sessionsTo('valley', 'strong', seed), `seed ${seed}`).toBeLessThanOrEqual(2);
+  });
+
+  it('a strong child opens the first phase-2 biome (temple) within a week', () => {
+    for (const seed of SEEDS) expect(sessionsTo('temple', 'strong', seed), `seed ${seed}`).toBeLessThanOrEqual(7);
+  });
+
+  it('an average child meets the first phase-2 levels (valley) within 2 weeks of one session a day', () => {
+    expect(sessionsAvg('average', 'valley')).toBeLessThanOrEqual(14);
+  });
+
+  it('the village is a real climb: even a strong child needs more than 3 sessions', () => {
+    expect(sessionsAvg('strong', 'village')).toBeGreaterThan(3);
   });
 });

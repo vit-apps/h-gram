@@ -373,8 +373,8 @@ describe('genTower: level ranges (math-ladders.md §4; one thing changes per lev
     });
   });
 
-  it('TOWER_LEVELS lists exactly mul.1..mul.4, matching the ladder table', () => {
-    expect(Object.keys(TOWER_LEVELS).sort()).toEqual([...LEVELS]);
+  it('TOWER_LEVELS lists mul.1..mul.4 first (phase 2 appends mul.5+), matching the ladder table', () => {
+    expect(Object.keys(TOWER_LEVELS).sort().slice(0, LEVELS.length)).toEqual([...LEVELS]);
     expect(TOWER_LEVELS['mul.1']).toMatchObject({ aDigits: [2, 2], bDigits: 1, bRange: [2, 9], carries: [0, 1] });
     expect(TOWER_LEVELS['mul.2']).toMatchObject({ aDigits: [3, 4], bDigits: 1, bRange: [2, 9], carries: [1, 3] });
     expect(TOWER_LEVELS['mul.3']).toMatchObject({ aDigits: [2, 2], bDigits: 2, bRange: [12, 99], carries: null });

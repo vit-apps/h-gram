@@ -1,21 +1,27 @@
 /**
- * Pure aggregations for the parents' math screens (screens-dev #2, P1). No DOM.
+ * Pure aggregations for the parents' math screens (screens-dev #2, P1 + P2). No DOM.
  *
- * - skillRows: per skill, every level with its step, review box and last seen, plus the highest learned level
+ * - skillRows: per skill (twelve in phase 2), every level with its step, review box, last seen and area, plus the
+ *   highest learned level
  * - buildHeatMap: the 8×8 multiplication table for 2…9 (a×b and b×a are ONE fact and share a state) plus a ×10 strip
+ *   that runs 10×2 … 10×10 (the corner of the table, f-10x10, is the 45th fact)
  * - islandRows: per island, bosses beaten, the current biome and the boss meter. Always read through
  *   `islandOf`, so the figures are right while an island is parked (the swap model, ADR-0044).
+ * - tableSummary: the multiplication-table monument in numbers (stones, rows, cracks), from core/fact-table
+ * - citadelSummary: the word island's citadel (stations, stars per tier, keys, seals), from the save
  *
  * Reads only; never writes to the save. Damaged progress entries are treated as "never answered".
  */
 import { LEARNED_LEVEL } from '../../../core/mastery';
 import { islandOf } from '../../../core/islands';
+import { SEAL_STATIONS } from '../../../core/citadel';
+import { tableView } from '../../../core/fact-table';
 import { mathBossProgress } from '../../../core/math-progression';
 import { bossProgress } from '../../../core/progression';
-import { MATH_LADDER } from '../../../core/types';
+import { CITADEL_STATIONS, CITADEL_TIERS, MATH_LADDER } from '../../../core/types';
 import type {
-  AnyBiomeId, BiomeDef, ContentItem, FactItemId, IslandId, ItemProgress, MathCatalog, MathItemId, MathLevelId,
-  MathLevelItem, MathSkill, MathStep, SaveState, Settings,
+  AnyBiomeId, BiomeDef, CitadelStation, CitadelTier, ContentItem, FactItemId, IslandId, ItemProgress, MathBiomeId,
+  MathCatalog, MathItemId, MathLevelId, MathLevelItem, MathSkill, MathStep, SaveState, Settings,
 } from '../../../core/types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,8 +31,12 @@ export const RECENT_MISS_MS = 7 * DAY_MS;
 /** The table covers 2…9; the ×10 anchors live in a strip of their own. */
 export const FACT_MIN = 2;
 export const FACT_MAX = 9;
-/** Teaching order of the skills (the catalog may add more in phase 2; they follow these). */
-export const SKILL_ORDER: readonly MathSkill[] = ['add', 'sub', 'mul', 'cmp', 'fadd'];
+/** The strip runs 10×2 … 10×10 (phase 2 added the corner, f-10x10). */
+export const STRIP_MAX = 10;
+/** Teaching order of the twelve skills (phase 2). A skill a newer catalog adds follows these, in catalog order. */
+export const SKILL_ORDER: readonly MathSkill[] = [
+  'add', 'sub', 'mul', 'cmp', 'fadd', 'fsub', 'fmix', 'round', 'rect', 'poly', 'ops', 'word',
+];
 
 // ───────────── helpers ─────────────
 
@@ -53,10 +63,10 @@ export function timersOn(settings: Pick<Settings, 'timers'> | Partial<Settings> 
 
 // ───────────── multiplication facts ─────────────
 
-/** 'f-3x7' for (3, 7) and (7, 3): smaller factor first; the ×10 anchors are 'f-10xN'. Same rule as src/math/catalog.ts factId. */
+/** 'f-3x7' for (3, 7) and (7, 3): smaller factor first; the ×10 anchors are 'f-10xN', and 10×10 is 'f-10x10'. Same rule as src/math/catalog.ts factId. */
 export function factItemId(a: number, b: number): FactItemId {
-  const ok = (x: number) => Number.isInteger(x) && x >= FACT_MIN && x <= FACT_MAX + 1;
-  if (!ok(a) || !ok(b) || (a === 10 && b === 10)) throw new RangeError(`parents math: no fact item for ${a}×${b}`);
+  const ok = (x: number) => Number.isInteger(x) && x >= FACT_MIN && x <= STRIP_MAX;
+  if (!ok(a) || !ok(b)) throw new RangeError(`parents math: no fact item for ${a}×${b}`);
   if (a === 10 || b === 10) return `f-10x${a === 10 ? b : a}`;
   return `f-${Math.min(a, b)}x${Math.max(a, b)}`;
 }
@@ -97,11 +107,11 @@ export type StateCounts = Record<FactCellState, number>;
 export interface HeatMap {
   /** rows[a − 2][b − 2] is the cell of a × b; (3, 7) and (7, 3) are two cells with the same id and state. */
   rows: HeatCell[][];
-  /** 10 × 2 … 10 × 9. */
+  /** 10 × 2 … 10 × 10. */
   strip: HeatCell[];
   /** Over the 36 distinct facts of the grid (each pair once). */
   tableCounts: StateCounts;
-  /** Over the 8 anchors. */
+  /** Over the 9 anchors (10 × 2 … 10 × 10). */
   stripCounts: StateCounts;
   /** Recent misses, each fact once (smaller factor first), grid first, then the strip. */
   practice: HeatCell[];
@@ -121,7 +131,7 @@ export function buildHeatMap(state: SaveState, now: number): HeatMap {
 
   const nums = Array.from({ length: FACT_MAX - FACT_MIN + 1 }, (_, i) => FACT_MIN + i);
   const rows = nums.map((a) => nums.map((b) => cell(a, b)));
-  const strip = nums.map((b) => cell(10, b));
+  const strip = [...nums, STRIP_MAX].map((b) => cell(10, b));
 
   const tableCounts = emptyCounts();
   const practice: HeatCell[] = [];
@@ -148,6 +158,8 @@ export interface LevelRow {
   id: MathLevelId;
   itemId: MathItemId;
   order: number;
+  /** The area of the math island where the level lives (the catalog's biome). */
+  biome: MathBiomeId;
   status: LevelStatus;
   /** The step the child practises this level at now; null when never answered. */
   step: MathStep | null;
@@ -171,7 +183,7 @@ export interface SkillRow {
 }
 
 function levelRow(item: MathLevelItem, p: unknown): LevelRow {
-  const base = { id: item.level, itemId: item.id as MathItemId, order: item.order };
+  const base = { id: item.level, itemId: item.id as MathItemId, order: item.order, biome: item.biome as MathBiomeId };
   if (!usable(p) || p.seen <= 0) {
     return { ...base, status: 'unseen', step: null, box: null, lastSeen: null, seen: 0, correct: 0, wrong: 0 };
   }
@@ -188,7 +200,7 @@ function levelRow(item: MathLevelItem, p: unknown): LevelRow {
   };
 }
 
-/** Every skill of the catalog with all its levels, easiest first. Skills outside SKILL_ORDER (phase 2) follow, in catalog order. */
+/** Every skill of the catalog with all its levels, easiest first. Skills outside SKILL_ORDER (a newer catalog) follow, in catalog order. */
 export function skillRows(progress: Record<string, ItemProgress>, cat: MathCatalog): SkillRow[] {
   const bySkill = new Map<MathSkill, MathLevelItem[]>();
   for (const it of cat.items) {
@@ -275,4 +287,138 @@ export function islandRows(state: SaveState, o: IslandInputs): [IslandRow, Islan
     if (b.needed > 0) math.boss = { ready: b.ready, needed: b.needed };
   }
   return [word, math];
+}
+
+// ───────────── the multiplication-table monument ─────────────
+
+export interface TableSummary {
+  /** Cells of the board (10 × 10). */
+  cells: number;
+  /** Cells lit at stone or better (the foundation counts once it was given). */
+  lit: number;
+  /** Cells per block look. */
+  counts: { stone: number; iron: number; gold: number };
+  /** Crafted rows out of rowsTotal; row 1 (the free foundation) counts once given. */
+  rowsCrafted: number;
+  rowsTotal: number;
+  /** Rows that can be crafted right now. */
+  readyRows: number[];
+  /** Blocks a miss cracked (two right answers repair each). */
+  cracked: number;
+  /** The final window was passed: the frame became the wall. */
+  complete: boolean;
+  /** All 100 cells are gold. */
+  gold: boolean;
+  /** The child has opened the frame or lit at least one cell. */
+  started: boolean;
+}
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/**
+ * The table in numbers for the parents' screen. Reads through core/fact-table's tableView (the same figures as the
+ * child's screen); returns null when the save has no usable table (a damaged or very old save), never throws.
+ */
+export function tableSummary(state: SaveState, cat: MathCatalog): TableSummary | null {
+  if (!state.table || typeof state.table !== 'object') return null;
+  try {
+    const v = tableView(state, cat);
+    return {
+      cells: v.cells.length,
+      lit: v.lit,
+      counts: { ...v.counts },
+      rowsCrafted: v.rowsCrafted.length,
+      rowsTotal: 10,
+      readyRows: [...v.readyRows],
+      cracked: v.cracked.length,
+      complete: v.complete,
+      gold: v.gold,
+      started: state.table.foundationGiven === true || v.lit > 0 || v.complete,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ───────────── the citadel ─────────────
+
+/** Stations with three tiers of up to three stars each (the scroll is the boss of the citadel and has no tiers). */
+const STAR_STATIONS: readonly CitadelStation[] = CITADEL_STATIONS.filter((s) => s !== 'scroll');
+const STARS_PER_TIER = 3;
+
+export interface CitadelStationRow {
+  station: CitadelStation;
+  opened: boolean;
+  /** Best stars per tier [stone, iron, diamond], each 0…3. The scroll has none ([0, 0, 0]). */
+  stars: [number, number, number];
+  starTotal: number;
+  /** 9 for a station with tiers, 0 for the scroll. */
+  starMax: number;
+  /** The scroll only: scrolls won and, when known, how many exist. */
+  won: number;
+  wonOf: number | null;
+}
+
+export interface CitadelSummary {
+  stations: CitadelStationRow[];
+  keys: number;
+  openedCount: number;
+  /** Stars over the five tiered stations; the tower on the island has one floor per star. */
+  stars: number;
+  starsMax: number;
+  crowns: CitadelTier[];
+  /** Words that carry the gold seal (3 distinct stations), and words with a seal on the way (1 or 2). */
+  sealed: number;
+  sealsStarted: number;
+  arenaBest: number;
+  scrollsWon: number;
+  families: number;
+}
+
+const clampStars = (n: unknown): number => (finite(n) ? Math.max(0, Math.min(STARS_PER_TIER, Math.floor(n))) : 0);
+
+/**
+ * The citadel in numbers. `scrollsTotal` (optional) is how many scrolls the content has. Stale or damaged entries
+ * (an unknown station, stars outside 0…3) are ignored or clamped. Null when the save has no citadel.
+ */
+export function citadelSummary(state: SaveState, scrollsTotal?: number): CitadelSummary | null {
+  const c = state.citadel;
+  if (!c || typeof c !== 'object') return null;
+  const opened = new Set(Array.isArray(c.opened) ? c.opened : []);
+  const starsMap = (c.stars && typeof c.stars === 'object' ? c.stars : {}) as Partial<Record<CitadelStation, unknown>>;
+  const scrollsWon = Array.isArray(c.scrollsWon) ? c.scrollsWon.length : 0;
+
+  const stations: CitadelStationRow[] = CITADEL_STATIONS.map((station) => {
+    const tiered = STAR_STATIONS.includes(station);
+    const raw = starsMap[station];
+    const stars = (CITADEL_TIERS.map((_, i) => (tiered && Array.isArray(raw) ? clampStars(raw[i]) : 0))) as [number, number, number];
+    return {
+      station,
+      opened: opened.has(station),
+      stars,
+      starTotal: stars[0] + stars[1] + stars[2],
+      starMax: tiered ? STARS_PER_TIER * CITADEL_TIERS.length : 0,
+      won: station === 'scroll' ? scrollsWon : 0,
+      wonOf: station === 'scroll' && finite(scrollsTotal) && scrollsTotal > 0 ? scrollsTotal : null,
+    };
+  });
+
+  const seals = c.seals && typeof c.seals === 'object' ? Object.values(c.seals) : [];
+  const sealCounts = seals.map((st) => (Array.isArray(st) ? new Set(st).size : 0));
+  // the tower's crowns (core/citadel citadelView), from the clamped rows: a crown per fully 3-starred tier
+  const tiered = stations.filter((x) => x.starMax > 0);
+  const crowns = CITADEL_TIERS.filter((_, i) => tiered.every((x) => x.stars[i] === STARS_PER_TIER));
+  return {
+    stations,
+    keys: finite(c.keys) ? Math.max(0, Math.floor(c.keys)) : 0,
+    openedCount: stations.filter((x) => x.opened).length,
+    stars: stations.reduce((n, x) => n + x.starTotal, 0),
+    starsMax: STAR_STATIONS.length * CITADEL_TIERS.length * STARS_PER_TIER,
+    crowns,
+    sealed: sealCounts.filter((n) => n >= SEAL_STATIONS).length,
+    sealsStarted: sealCounts.filter((n) => n >= 1 && n < SEAL_STATIONS).length,
+    arenaBest: finite(c.arenaBest) ? Math.max(0, Math.floor(c.arenaBest)) : 0,
+    scrollsWon,
+    families: Array.isArray(c.families) ? c.families.length : 0,
+  };
 }

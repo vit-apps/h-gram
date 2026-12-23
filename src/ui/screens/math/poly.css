@@ -1,0 +1,271 @@
+/*
+ * מקדש הקרניים (poly math game, screens-dev U-POLY). Everything is scoped under .mx-poly.
+ * Logical properties only. The root is dir="ltr" (the picture reads like paper), the texts around it are rtl.
+ * Tap targets are 48px or more (crystals, sides, tiles, keys); digits use the clear font at 40px or more.
+ * poly.ts mirrors the sizes in POLY_VIEW / POLY_BOARD (the unit test checks the 360 x 640 fit).
+ * Motion is CSS-only; the final state of every animation is the element's natural state, so the reduced-motion
+ * block at the end can silence it all.
+ */
+
+.mx-poly {
+  --poly-h: clamp(140px, 30dvh, 220px);
+  --poly-cyan: #7be3ff; --poly-cyan-hi: #d6f6ff; --poly-cyan-lo: #1d5f86;
+  --poly-gold: #ffd24a; --poly-hot: #ff8a5c;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+}
+
+/* ───────── the floor ───────── */
+
+.poly-board {
+  position: relative;
+  inline-size: min(100%, calc(var(--poly-h) * 340 / 220));
+  aspect-ratio: 340 / 220;
+  margin-inline: auto;
+  background:
+    radial-gradient(ellipse at 50% 55%, rgba(123, 227, 255, 0.12), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 22px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 22px),
+    rgba(16, 14, 30, 0.82);
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.08), inset -3px -3px 0 rgba(0, 0, 0, 0.4), 0 4px 0 var(--edge);
+}
+.poly-board[data-state="won"] { box-shadow: inset 0 0 22px rgba(123, 227, 255, 0.35), 0 4px 0 var(--edge); }
+.poly-svgs { position: absolute; inset: 0; pointer-events: none; }
+.poly-svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+
+.poly-floor { fill: rgba(150, 165, 190, 0.28); stroke: none; transition: fill 0.35s; }
+.poly-floor.is-lit { fill: rgba(123, 227, 255, 0.3); }
+.poly-floor.is-split { fill: rgba(123, 227, 255, 0.08); }
+.poly-wall { stroke: #d9d2bd; stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+.poly-wall.is-counted { stroke: #b7ae93; }
+.poly-count { stroke: var(--poly-gold); stroke-width: 6; stroke-linecap: round; opacity: 0; animation: poly-count 0.5s calc(var(--i, 0) * 0.14s) both; }
+@keyframes poly-count { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 0.55; } }
+
+.poly-half { stroke: none; opacity: 0.55; animation: poly-pop 0.45s both; }
+.poly-half.h0 { fill: #5fd0f0; }
+.poly-half.h1 { fill: #ffb64a; animation-delay: 0.08s; }
+.poly-tri { stroke: rgba(255, 255, 255, 0.85); stroke-width: 2; stroke-linejoin: round; opacity: 0.5; animation: poly-pop 0.45s calc(var(--i, 0) * 0.09s) both; }
+.poly-tri.t0 { fill: #5fd0f0; }
+.poly-tri.t1 { fill: #a58cff; }
+.poly-tri.t2 { fill: #ffb64a; }
+@keyframes poly-pop { 0% { opacity: 0; transform: scale(0.92); } 100% { opacity: 0.5; transform: scale(1); } }
+.poly-half, .poly-tri { transform-box: fill-box; transform-origin: center; }
+.poly-half { animation-name: poly-pop-half; }
+@keyframes poly-pop-half { 0% { opacity: 0; transform: scale(0.92); } 100% { opacity: 0.55; transform: scale(1); } }
+
+.poly-side-hi { stroke-width: 7; stroke-linecap: round; opacity: 0.9; }
+.poly-side-hi.pick { stroke: var(--poly-gold); }
+.poly-side-hi.right { stroke: #6df08a; }
+.poly-side-hi.wrong { stroke: #ff7a64; }
+
+/* ───────── beams ───────── */
+
+.poly-beam, .poly-beam-glow { stroke-linecap: round; fill: none; }
+.poly-beam-glow { stroke-width: 13; opacity: 0.32; }
+.poly-beam { stroke-width: 4; }
+.poly-beam.fire, .poly-beam-glow.fire { stroke: var(--poly-cyan); }
+.poly-beam.fire { stroke: var(--poly-cyan-hi); }
+.poly-beam.reveal, .poly-beam-glow.reveal { stroke: var(--poly-gold); }
+.poly-beam.reveal { stroke-dasharray: 2 7; stroke-width: 3; }
+.poly-beam-glow.reveal { opacity: 0.18; }
+.poly-beam.fizzle, .poly-beam-glow.fizzle { stroke: var(--poly-hot); }
+.poly-beam.fizzle { stroke-dasharray: 8 6; opacity: 0.8; }
+.poly-beam.is-new { stroke-dasharray: 400; animation: poly-shoot 0.28s ease-out both; }
+.poly-beam.fizzle.is-new { stroke-dasharray: 8 6; animation: poly-fizzle 0.6s ease-out both; }
+.poly-beam-glow.is-new { animation: poly-glow-in 0.4s ease-out both; }
+@keyframes poly-shoot { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
+@keyframes poly-glow-in { from { opacity: 0; } to { opacity: 0.32; } }
+@keyframes poly-fizzle { 0% { opacity: 1; } 20% { opacity: 0.2; } 35% { opacity: 1; } 60% { opacity: 0.25; } 100% { opacity: 0.8; } }
+
+/* the dashed segment of "is it a diagonal?" */
+.poly-seg-line { stroke: #fff; stroke-width: 4; stroke-dasharray: 9 7; stroke-linecap: round; fill: none; }
+.poly-seg-end { fill: #fff; stroke: var(--edge); stroke-width: 2; }
+.poly-seg.is-fire .poly-seg-line { stroke: var(--poly-cyan-hi); stroke-dasharray: none; filter: drop-shadow(0 0 5px var(--poly-cyan)); animation: poly-flash 0.4s both; }
+.poly-seg.is-fizzle .poly-seg-line { stroke: var(--poly-hot); animation: poly-fizzle 0.6s both; }
+@keyframes poly-flash { 0% { stroke-width: 12; } 100% { stroke-width: 5; } }
+
+/* the two diagonals of poly.9 */
+.poly-diag { stroke: #cfe9f5; stroke-width: 4; stroke-linecap: round; opacity: 0.9; }
+.poly-diag.is-lit { stroke: var(--poly-cyan-hi); filter: drop-shadow(0 0 6px var(--poly-cyan)); }
+.poly-tick { stroke: var(--poly-gold); stroke-width: 3; stroke-linecap: round; }
+.poly-right { stroke: var(--poly-gold); stroke-width: 3; stroke-linejoin: round; }
+.poly-spark { fill: var(--poly-gold); opacity: 0.85; transform-box: fill-box; transform-origin: center; animation: poly-spark 0.6s both; }
+@keyframes poly-spark { 0% { transform: scale(0.2); opacity: 1; } 100% { transform: scale(1.8); opacity: 0.25; } }
+
+/* mini floors (which shape has no diagonal?) and the picture of the rule tablet */
+.poly-dot { fill: var(--poly-cyan-hi); stroke: var(--poly-cyan-lo); stroke-width: 2; }
+
+/* ───────── crystals and sides ───────── */
+
+.poly-v, .poly-side {
+  position: absolute;
+  inset-inline-start: calc(var(--x) * 1%);
+  inset-block-start: calc(var(--y) * 1%);
+  inline-size: 48px;
+  block-size: 48px;
+  margin-inline-start: -24px;
+  margin-block-start: -24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.poly-v, .poly-side { cursor: pointer; }
+.poly-v:disabled, .poly-side:disabled { cursor: default; }
+span.poly-v { pointer-events: none; }
+.poly-v { z-index: 2; }
+.poly-side { z-index: 1; }
+
+.poly-gem {
+  display: block;
+  inline-size: 20px;
+  block-size: 20px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, var(--poly-cyan-hi), #4fc3f7 60%, #2a8fc4);
+  border: 3px solid var(--poly-cyan-lo);
+  box-shadow: 0 0 8px rgba(123, 227, 255, 0.55), inset 2px 2px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.15s, box-shadow 0.2s;
+}
+button.poly-v:active:not(:disabled) .poly-gem { transform: rotate(45deg) scale(0.88); }
+.poly-v[data-state="marked"] .poly-gem {
+  inline-size: 26px; block-size: 26px;
+  background: linear-gradient(135deg, #fff6c8, var(--poly-gold) 60%, #d89b00);
+  border-color: #8a5a00;
+  box-shadow: 0 0 14px rgba(255, 210, 74, 0.9), inset 2px 2px 0 rgba(255, 255, 255, 0.6);
+  animation: poly-pulse 1.1s ease-in-out infinite alternate;
+}
+.poly-v[data-state="pick"] .poly-gem { transform: rotate(45deg) scale(1.3); border-color: #8a5a00; background: linear-gradient(135deg, #fff6c8, var(--poly-gold)); box-shadow: 0 0 12px rgba(255, 210, 74, 0.9); }
+.poly-v[data-state="lit"] .poly-gem { background: linear-gradient(135deg, #fff, var(--poly-cyan-hi) 70%, var(--poly-cyan)); box-shadow: 0 0 16px rgba(190, 245, 255, 0.95), inset 2px 2px 0 #fff; transform: rotate(45deg) scale(1.12); }
+.poly-v[data-state="glow"] .poly-gem { animation: poly-pulse 0.8s ease-in-out infinite alternate; box-shadow: 0 0 14px rgba(255, 210, 74, 0.9); }
+.poly-v[data-state="wall"] .poly-gem { background: linear-gradient(135deg, #ffd5c8, var(--poly-hot)); border-color: #8c2f12; animation: poly-bump 0.45s both; }
+@keyframes poly-pulse { from { filter: brightness(0.95); } to { filter: brightness(1.4); } }
+@keyframes poly-bump { 0%, 100% { transform: rotate(45deg) translate(0, 0); } 25% { transform: rotate(45deg) translate(-4px, 4px); } 50% { transform: rotate(45deg) translate(4px, -4px); } 75% { transform: rotate(45deg) translate(-3px, 3px); } }
+
+/* a side is tapped at its middle: a small wooden knot that glows when picked */
+.poly-knot {
+  display: block; inline-size: 16px; block-size: 16px; border-radius: 50%;
+  background: #8a6a3a; border: 3px solid #4a361c; box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 0.15s, background 0.2s;
+}
+.poly-side[data-state="pick"] .poly-knot { background: var(--poly-gold); transform: scale(1.35); box-shadow: 0 0 10px rgba(255, 210, 74, 0.9); }
+.poly-side[data-state="right"] .poly-knot { background: #6df08a; }
+.poly-side[data-state="wrong"] .poly-knot { background: #ff7a64; }
+
+/* ───────── the "rule" tablet and the shapes ───────── */
+
+.poly-tablet {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-block-size: calc(var(--poly-h) * 0.8);
+  padding: 8px 12px;
+  background: rgba(16, 14, 30, 0.82);
+  border: 3px solid var(--edge); border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.08), inset -3px -3px 0 rgba(0, 0, 0, 0.4), 0 4px 0 var(--edge);
+}
+.poly-tablet-text { margin: 0; flex: 1 1 0; font-size: 22px; font-weight: 800; line-height: 1.25; text-align: center; }
+.poly-tablet-pic { flex: 0 0 auto; inline-size: min(40%, 140px); }
+.poly-svg-rule { inline-size: 100%; block-size: auto; }
+.poly-tablet.is-ok { box-shadow: inset 0 0 18px rgba(123, 227, 255, 0.4), 0 4px 0 var(--edge); }
+
+.poly-shapes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.poly-shape {
+  display: grid; place-items: center;
+  min-block-size: max(96px, calc(var(--poly-h) * 0.5));
+  padding: 4px;
+  background: rgba(16, 14, 30, 0.82);
+  border: 3px solid var(--edge); border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.08), inset -3px -3px 0 rgba(0, 0, 0, 0.4), 0 4px 0 var(--edge);
+  touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.poly-shape:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.08), 0 1px 0 var(--edge); }
+.poly-shape:disabled { cursor: default; }
+.poly-svg-mini { inline-size: 100%; block-size: auto; max-block-size: 100px; }
+.poly-shape[data-state="right"] { border-color: #6df08a; box-shadow: 0 0 14px rgba(109, 240, 138, 0.6), 0 4px 0 var(--edge); }
+.poly-shape[data-state="right"] .poly-svg-mini { animation: poly-boing 0.6s both; }
+.poly-shape[data-state="wrong"] { border-color: #ff7a64; }
+@keyframes poly-boing { 0% { transform: scale(1); } 30% { transform: scale(1.12, 0.88); } 55% { transform: scale(0.94, 1.08); } 100% { transform: scale(1); } }
+
+/* ───────── the question and the answer panel ───────── */
+
+.poly-question { min-block-size: 24px; text-align: center; font-size: 18px; font-weight: 800; line-height: 1.25; color: var(--ink); }
+.poly-panel { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-block-size: 0; }
+
+.poly-tiles { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 6px; }
+.poly-tile {
+  min-block-size: 52px; min-inline-size: 48px;
+  padding: 4px 6px;
+  display: grid; place-items: center;
+  font-family: var(--font-clear); font-size: 21px; font-weight: 800; line-height: 1.15; color: #fff; text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  image-rendering: pixelated;
+  border: 3px solid var(--edge); border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 4px 0 var(--edge);
+  touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s, background-color 0.2s;
+}
+.poly-tile:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 1px 0 var(--edge); }
+.poly-tile:disabled { cursor: default; }
+.poly-term { direction: rtl; unicode-bidi: isolate; }
+.poly-math { direction: ltr; unicode-bidi: isolate; font-size: 26px; letter-spacing: 1px; }
+.poly-tile[data-state="right"] { background-color: #3f9a45; animation: poly-hop 0.35s both; }
+.poly-tile[data-state="wrong"] { background-color: #b5412e; animation: poly-shake 0.4s both; }
+.poly-tile[data-state="almost"] { background-color: #b99a3a; opacity: 0.75; }
+@keyframes poly-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
+@keyframes poly-shake { 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+
+.poly-numrow { display: flex; align-items: center; justify-content: center; gap: 10px; direction: ltr; }
+.poly-num {
+  display: grid; place-items: center;
+  min-inline-size: 110px; min-block-size: 56px; padding-inline: 12px;
+  font-family: var(--font-clear); font-size: 44px; font-weight: 800; line-height: 1; color: #fff;
+  background: rgba(10, 8, 20, 0.85);
+  border: 3px solid var(--edge); border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(123, 227, 255, 0.45);
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6);
+}
+.poly-num[data-empty="true"] { color: rgba(255, 255, 255, 0.35); }
+.poly-num.is-right { box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 0 0 3px #6df08a; }
+.poly-num.is-wrong { box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 0 0 3px #ff7a64; animation: poly-shake 0.4s both; }
+.poly-num-label { font-size: 20px; font-weight: 800; color: var(--ink-dim); direction: rtl; }
+
+.poly-donebar { display: flex; justify-content: center; }
+.poly-done {
+  min-block-size: 48px; min-inline-size: 48px; padding: 6px 18px;
+  font-family: var(--font-clear); font-size: 19px; font-weight: 800; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  background-color: var(--stone);
+  border: 3px solid var(--edge); border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 4px 0 var(--edge);
+  touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.poly-done:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-lo), 0 1px 0 var(--edge); }
+.poly-done:disabled { opacity: 0.45; cursor: default; }
+
+.poly-note { min-block-size: 20px; text-align: center; font-size: 17px; font-weight: 800; color: var(--poly-gold); }
+
+/* a small phone: the board gives some room to the answers */
+@media (max-height: 660px) {
+  .mx-poly { gap: 4px; }
+  .poly-question { font-size: 17px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poly-count, .poly-half, .poly-tri, .poly-beam.is-new, .poly-beam-glow.is-new, .poly-seg-line, .poly-spark,
+  .poly-gem, .poly-tile, .poly-num, .poly-shape .poly-svg-mini { animation: none !important; transition: none !important; }
+  .poly-count { opacity: 0.55; }
+  .poly-half, .poly-tri { opacity: 0.5; }
+}

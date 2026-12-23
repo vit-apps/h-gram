@@ -21,8 +21,8 @@ import { installDigitHint, hasMathProgress } from '../components/portal';
 import { createTutorialHint } from '../components/tutorial-hint';
 import { h, markup, pulse } from '../dom';
 import { awardAchievements, currentBossKind, maybeStartNight, pruneExploreNow, spawnOreNow, syncExploreWorld } from '../flow';
-import type { GoalTarget } from '../goal-view';
-import { FAST_APPROACH_SPEED, bossIsReady, goalFor, navData, routesOf, tutorialFor, villagerHere } from '../island-nav';
+import { FAST_APPROACH_SPEED, bossIsReady, goalFor, hudShortcut, monumentRoute, navData, routesOf, tutorialFor, villagerHere } from '../island-nav';
+import type { NavTarget } from '../island-nav';
 import { itemIdOfMob, syncHotbar } from '../format';
 import { defineScreen } from '../screen-kit';
 import { session } from '../session';
@@ -133,11 +133,28 @@ export const worldScreen = defineScreen({
     });
     const craftBtn = stoneButton({ label: G.hud.craft, icon: '🧰', stacked: true, testid: 'btn-crafting', onClick: () => { void ctx.router.go('crafting'); } });
     const bagBtn = stoneButton({ label: G.hud.bag, icon: '🎒', stacked: true, testid: 'btn-inventory', onClick: () => { void ctx.router.go('inventory'); } });
+    // phase 2: one more button next to the bag, per island. Math: the multiplication table (a grid). Word: the citadel,
+    // once a station is open, with the key count as a badge. Built once; refresh() shows the one that fits the island.
+    const tableBtn = stoneButton({
+      label: MATH_NAV.table.label, icon: '🔢', stacked: true, testid: 'btn-table', aria: MATH_NAV.table.aria,
+      onClick: () => { ctx.audio.sfx('tap'); void ctx.router.go('math-table'); },
+    });
+    const keysBadge = h('span', { class: 'btn-badge', testid: 'citadel-keys', 'aria-hidden': 'true' });
+    const citadelBtn = stoneButton({
+      label: MATH_NAV.citadel.label, icon: '🏰', stacked: true, testid: 'btn-citadel', aria: MATH_NAV.citadel.aria(0),
+      onClick: () => { ctx.audio.sfx('tap'); void ctx.router.go('citadel'); },
+    });
+    citadelBtn.append(keysBadge);
+    citadelBtn.classList.add('btn-keyed');
+    tableBtn.hidden = true;
+    citadelBtn.hidden = true;
     const goalHost = h('div', { class: 'goal-host' });
     const actions = h('div', { class: 'actions' },
       mineBtn,
       craftBtn,
       bagBtn,
+      tableBtn,
+      citadelBtn,
       stoneButton({ label: G.hud.map, icon: '🗺', stacked: true, testid: 'btn-map', onClick: () => { void ctx.router.go('map'); } }),
       stoneButton({ label: G.hud.film, icon: '📹', stacked: true, testid: 'btn-share', onClick: () => { void ctx.router.go('share'); } }),
     );
@@ -199,10 +216,10 @@ export const worldScreen = defineScreen({
 
       const routes = routesOf(s);
       const goal = goalFor(s, navData(ctx), ctx.content.recipes(), ctx.now(), currentBossKind(ctx));
-      const pulses = (t: GoalTarget) => (goal.target === t ? ' banner-pulse' : '');
+      const pulses = (t: NavTarget) => (goal.target === t ? ' banner-pulse' : '');
 
       // compact chips in ONE row under the HUD; each keeps its full text as the aria-label
-      const chip = (cls: string, testid: string, icon: string, label: string, aria: string, to: ScreenId, target: GoalTarget): HTMLElement =>
+      const chip = (cls: string, testid: string, icon: string, label: string, aria: string, to: ScreenId, target: NavTarget): HTMLElement =>
         h('button', { type: 'button', class: `banner ${cls}${pulses(target)}`, testid, 'aria-label': aria, onclick: () => { void ctx.router.go(to); } },
           h('span', { class: 'banner-ico', 'aria-hidden': 'true' }, icon), h('span', { class: 'banner-text' }, label));
       const rows: HTMLElement[] = [];
@@ -237,11 +254,12 @@ export const worldScreen = defineScreen({
 
       mineBtn.classList.toggle('btn-pulse', goal.target === 'mine' && !placeHint());
       craftBtn.classList.toggle('btn-pulse', goal.target === 'craft' && !placeHint());
+      syncShortcut(s, goal.target);
 
       // one tappable goal: "what do I do next?"
       // while a first-steps tutorial chip is up, the goal chip stays hidden so two chips never compete
       const tutorialOn = tutorialFor(s) !== null;
-      const goalSig = tutorialOn && !placeHint() ? 'tutorial' : placeHint() ? 'place' : `${goal.kind}|${goal.text}|${goal.route}|${goal.recipe ?? ''}`;
+      const goalSig = tutorialOn && !placeHint() ? 'tutorial' : placeHint() ? 'place' : `${goal.kind}|${goal.text}|${goal.route}|${goal.recipe ?? ''}|${JSON.stringify(goal.params ?? null)}`;
       if (goalSig !== goalSigPrev) {
         goalSigPrev = goalSig;
         goalHost.replaceChildren(...(tutorialOn && !placeHint() ? [] : [placeHint()
@@ -254,10 +272,31 @@ export const worldScreen = defineScreen({
                 if (ore) void goToOre(ore);
                 return;
               }
-              void ctx.router.go(goal.route, goal.recipe ? { recipe: goal.recipe } : undefined);
+              void ctx.router.go(goal.route, goal.params ?? (goal.recipe ? { recipe: goal.recipe } : undefined));
             },
           }, h('span', { class: 'goal-ico', 'aria-hidden': 'true' }, goal.icon), h('span', { class: 'goal-text' }, goal.text))]));
       }
+    }
+
+    /** Shows the island's own HUD shortcut (table or citadel), the key count, and the pulse of a goal that points at it. */
+    let shortcutSig = '';
+    function syncShortcut(s: SaveState, target: NavTarget): void {
+      const sc = hudShortcut(s);
+      const table = sc?.kind === 'table';
+      const citadel = sc?.kind === 'citadel';
+      const keys = citadel ? sc.keys : 0;
+      const sig = `${table}|${citadel}|${keys}`;
+      if (sig !== shortcutSig) {
+        shortcutSig = sig;
+        tableBtn.hidden = !table;
+        citadelBtn.hidden = !citadel;
+        keysBadge.textContent = String(keys);
+        keysBadge.classList.toggle('btn-badge-empty', keys <= 0);
+        citadelBtn.setAttribute('aria-label', MATH_NAV.citadel.aria(keys));
+        citadelBtn.dataset.keys = String(keys);
+      }
+      tableBtn.classList.toggle('btn-pulse', table && target === 'table' && !placeHint());
+      citadelBtn.classList.toggle('btn-pulse', citadel && target === 'citadel' && !placeHint());
     }
 
     function syncScene(): void {
@@ -489,6 +528,14 @@ export const worldScreen = defineScreen({
         case 'boss':
           void approach({ actor: 'boss' }, () => { void ctx.router.go(routesOf(ctx.store.get()).boss); });
           return;
+        case 'table':
+        case 'citadel': {
+          // the frame (math island) or the tower (word island); a tap for the other island's monument is stale
+          const route = monumentRoute(t.kind, ctx.store.get().currentIsland);
+          if (!route) return;
+          void approach({ actor: route.actor }, () => { void ctx.router.go(route.screen); });
+          return;
+        }
         case 'event':
           void approach({ actor: 'event' }, () => {
             const ev = waitingEvent(ctx.store.get());

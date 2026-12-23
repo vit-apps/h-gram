@@ -332,3 +332,78 @@ test('no-latin: a math mining round, its summary, the minecart ride and its loot
   await leaksOf(page, 'ride summary and loot', problems);
   expect(problems).toEqual([]);
 });
+
+// ───────────── phase 2 (E2-P2): every new screen and game form is Hebrew only ─────────────
+
+import { P2_SCREENS, P2_GAME_LEVELS, P2_EXTENDED_LEVELS } from './p2-helpers';
+import type { MathItemId as P2ItemId } from '../../src/core/types';
+
+test('no-latin (phase 2): the citadel hub, every station at every tier, the table and jump screens are Hebrew only', async ({ game, page }) => {
+  test.setTimeout(240_000);
+  await game.open();
+  await seedRichState(game);
+  await game.setState((st) => {
+    st.hearts = 5;
+    st.citadel.keys = 3;
+    st.citadel.opened = ['bridge', 'duel', 'detective', 'forge', 'arena', 'scroll'];
+    st.citadel.stars = { bridge: [3, 2, 1], duel: [3, 3, 0], arena: [1, 0, 0] };
+    st.citadel.arenaBest = 420;
+    st.citadel.seals = { a: ['bridge', 'duel', 'forge'] };
+  });
+  const problems: string[] = [];
+  await visit(game, P2_SCREENS.citadel);
+  await leaksOf(page, 'citadel hub', problems);
+  for (const s of ['bridge', 'duel', 'detective', 'forge', 'arena', 'scroll']) {
+    for (const tier of ['stone', 'iron', 'diamond']) {
+      await game.setState((st) => { st.hearts = 5; st.citadel.keys = 3; });
+      await visit(game, P2_SCREENS.station, { station: s, tier });
+      await leaksOf(page, `citadel-station ${s}/${tier}`, problems);
+    }
+  }
+  await visit(game, 'citadel-station', { station: 'nope', tier: 'stone' });
+  await leaksOf(page, 'citadel-station (unknown)', problems);
+  await game.switchIsland('math');
+  await game.setState((st) => {
+    st.biomes = { unlocked: ['quarry', 'canyon', 'valley', 'towers', 'wells', 'farm', 'temple', 'falls'], current: 'towers', bossesBeaten: ['quarry', 'canyon', 'valley', 'towers', 'wells'] };
+  });
+  await visit(game, P2_SCREENS.table);
+  await leaksOf(page, 'math-table (fresh)', problems);
+  await visit(game, P2_SCREENS.jump, { biome: 'towers' });
+  await leaksOf(page, 'math-jump', problems);
+  expect(problems).toEqual([]);
+});
+
+test('no-latin (phase 2): every new math level at every step (question, wrong tap, miss) is Hebrew only', async ({ game, page }) => {
+  test.setTimeout(480_000);
+  await game.open({ fakeclock: true });
+  await game.switchIsland('math');
+  const problems: string[] = [];
+  const ids = [...new Set([...Object.values(P2_GAME_LEVELS).flat(), ...Object.values(P2_EXTENDED_LEVELS).flat()])] as unknown as P2ItemId[];
+  expect(ids.length, 'the phase-2 levels are listed').toBeGreaterThan(20);
+  for (const id of ids) {
+    for (const step of ['guided', 'solo'] as const) {
+      let ref;
+      try { ref = mathRef(id, { step, seed: 5 }); MATH.generate(ref); } catch (e) { problems.push(`${id}/${step}: generator throws (${String(e).slice(0, 80)})`); continue; }
+      await game.setState((st) => { st.hearts = 5; });
+      await game.openMath(ref);
+      await page.waitForTimeout(250);
+      await leaksOf(page, `${id}/${step} question`, problems);
+      if (await game.tapWrong()) { await page.waitForTimeout(250); await leaksOf(page, `${id}/${step} wrong tap`, problems); }
+      if (!(await page.locator(`${tid('exercise')}:not(.ex-out) ${tid('exercise-feedback')}`).count())) await game.answer(false);
+      await expect(page.locator(`${tid('exercise')}:not(.ex-out) ${tid('exercise-feedback')}`)).toBeVisible();
+      await page.waitForTimeout(250);
+      await leaksOf(page, `${id}/${step} miss`, problems);
+      await page.locator(`${tid('exercise')}:not(.ex-out) ${tid('exercise-continue')}`).tap();
+      await game.overlayGone();
+      await game.dismissAppleIfAny();
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+test('no-latin (phase 2): the manifest and page title stay Hebrew (the new names included)', async ({ game, page, request }) => {
+  await game.open({ onboarded: false });
+  expect(await page.title()).not.toMatch(/[A-Za-z]/);
+  const m = await (await request.get('/manifest.webmanifest')).json();
+  expect(JSON.stringify(m.shortcuts ?? []), 'manifest shortcuts').not.toMatch(/[A-Za-z]{2,}/);
+});

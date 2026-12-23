@@ -7,9 +7,18 @@
  * Counts are written as words where the grammar needs it ("שלב אחד", "שני שלבים").
  * Generic texts (summary, perfect round, hearts, "continue") come from G, not from here.
  */
+import { CITADEL_COMMON } from '../citadel/common';
 
 /** "עוד שלב אחד" / "עוד שני שלבים" / "עוד 5 שלבים": שלב is masculine. */
 const stepsMore = (n: number): string => (n === 1 ? 'עוד שלב אחד' : n === 2 ? 'עוד שני שלבים' : `עוד ${n} שלבים`);
+
+/** "אבן אחת התחזקה" / "שתי אבנים התחזקו" / "5 אבנים התחזקו": אבן is feminine. */
+const stonesUpgraded = (n: number): string =>
+  n === 1 ? 'אבן אחת התחזקה' : n === 2 ? 'שתי אבנים התחזקו' : `${n} אבנים התחזקו`;
+
+/** "אבן אחת חדשה" / "שתי אבנים חדשות" / "5 אבנים חדשות". */
+const stonesNew = (n: number): string =>
+  n === 1 ? 'אבן אחת חדשה' : n === 2 ? 'שתי אבנים חדשות' : `${n} אבנים חדשות`;
 
 export const MATH_FLOWS = {
   miningTitle: 'כורים במספרים',
@@ -27,6 +36,33 @@ export const MATH_FLOWS = {
     /** The level badge and the experience bar of the summary. */
     levelAria: (n: number): string => `דרגה ${n}`,
     xpBarAria: (into: number, span: number): string => `ניסיון לדרגה הבאה: ${into} מתוך ${span}`,
+  },
+
+  /**
+   * The multiplication table after an exercise and in the round summary (phase 2, task U-FLOW; gameplay §1.5).
+   * The expressions ("6 × 7 = 42") are built in the code (ui/math-flow.ts factLabel) and isolated left to right,
+   * never typed into a string here.
+   */
+  table: {
+    /** Toast when one fact became a stone: `expr` is the isolated expression. */
+    newStone: (expr: string): string => `אבן חדשה ללוח: ${expr}`,
+    /** Toast when several facts became stones at once (the first visit after an upgrade of the save). */
+    newStones: (n: number): string => `${stonesNew(n)} בלוח הכפל!`,
+    /** Toast when stones went up to iron or gold. */
+    upgraded: (n: number): string => `${stonesUpgraded(n)} בלוח הכפל`,
+    /** The line of the round summary. */
+    summaryTitle: 'לוח הכפל',
+    summaryStones: (n: number): string => `${stonesNew(n)} ללוח`,
+    summaryUpgraded: stonesUpgraded,
+    summaryShards: (n: number): string => (n === 1 ? 'רסיס אור אחד בלוח' : n === 2 ? 'שני רסיסי אור בלוח' : `${n} רסיסי אור בלוח`),
+    summaryMore: (n: number): string => `ועוד ${n}`,
+  },
+
+  /** The citadel key and the stations that open after a finished word round (phase 2, task U-FLOW). */
+  citadel: {
+    keyEarned: CITADEL_COMMON.keyEarned,
+    /** Toast for a station that opened: the name comes from CITADEL_COMMON.stations. */
+    stationOpened: (name: string): string => `${CITADEL_COMMON.newStation} ${name}`,
   },
 
   boss: {

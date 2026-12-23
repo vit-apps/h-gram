@@ -61,6 +61,10 @@
   color: var(--gold-hi, #ffe27a);
   text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
 }
+/* the colour code of the sign (guided, plain): + is green, − is orange; the plain sign (solo from add.5 / sub.5) has none */
+.col-add .col-sign { color: #8be39b; }
+.col-sub .col-sign { color: #ffa36b; }
+.col-plainsign .col-sign { color: var(--ink, #f6eedc); }
 .col-rule {
   grid-column: 1 / -1;
   align-self: center;
@@ -68,6 +72,51 @@
   background: var(--ink, #f6eedc);
   border: 2px solid var(--edge, #0e0b08);
   box-sizing: border-box;
+}
+
+/* missing digits (add.8, sub.8): a stone of dark ore in an operand row, cracked open by the right digit like a result slot */
+.col-top:empty.col-blank,
+.col-bottom:empty.col-blank { visibility: visible; }
+.col-digit.col-blank {
+  position: relative;
+  background:
+    radial-gradient(circle at 25% 30%, rgba(232, 185, 58, 0.35) 0 5px, transparent 6px),
+    radial-gradient(circle at 70% 70%, rgba(232, 185, 58, 0.3) 0 4px, transparent 5px),
+    #2a2622;
+  border: 3px dashed #6d6558;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.5), 0 3px 0 var(--edge, #0e0b08);
+  color: transparent;
+}
+.col-blank[data-state='active'] {
+  border-style: solid;
+  border-color: var(--gold, #e8b93a);
+  animation: col-glow 1s ease-in-out infinite;
+}
+.col-blank[data-state='done'] {
+  color: #fff6d0;
+  border-style: solid;
+  border-color: var(--edge, #0e0b08);
+  background: linear-gradient(180deg, #ffe27a 0 12%, #e8b93a 12% 88%, #a06f10 88%);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.4), inset -3px -3px 0 rgba(0, 0, 0, 0.25), 0 3px 0 var(--edge, #0e0b08);
+}
+.col-blank[data-state='wrong'] {
+  color: var(--bad, #ff7a64);
+  border-style: solid;
+  border-color: var(--red, #c4513b);
+  background: #3a1d17;
+}
+.col-blank[data-state='revealed'] {
+  color: #d8ecff;
+  border-style: solid;
+  border-color: #6aa6d8;
+  background: linear-gradient(180deg, #7cb6e6 0 12%, #4f86b8 12% 88%, #2d5679 88%);
+}
+/* the result row of a missing-digit exercise is given: plain stone ink, no ore, no glow */
+.col-res[data-state='given'] {
+  color: #f6eedc;
+  border: 2px solid var(--edge, #0e0b08);
+  background: linear-gradient(180deg, #5d5a66 0 12%, #46434f 12% 88%, #2f2d36 88%);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.18), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 3px 0 var(--edge, #0e0b08);
 }
 
 /* result slots: dark ore, cracked open by a right digit */

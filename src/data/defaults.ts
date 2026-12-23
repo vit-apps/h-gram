@@ -5,13 +5,15 @@
  * The world here is an empty (all-air) grid: the app regenerates the island
  * when it sees that no block is set.
  */
-import type { AnyBiomeId, EventKind, ExploreState, IslandId, SaveState, Settings, TimerKey, WorldSave } from '../core/types';
+import type {
+  AnyBiomeId, CitadelState, EventKind, ExploreState, IslandId, MathGatesState, SaveState, Settings, TableState, TimerKey, WorldSave,
+} from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 
 export const WORLD_SIZE: [number, number, number] = [32, 16, 32];
 
 export const BIOME_IDS = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'] as const;
-export const MATH_BIOME_IDS = ['quarry', 'canyon', 'valley', 'towers', 'wells'] as const;
+export const MATH_BIOME_IDS = ['quarry', 'canyon', 'valley', 'towers', 'wells', 'falls', 'farm', 'temple', 'village'] as const;
 /** The biomes each island may hold, and the one it starts with. A word biome on the math island (or the reverse) is damage. */
 export const ISLAND_BIOMES: Record<IslandId, readonly AnyBiomeId[]> = { word: BIOME_IDS, math: MATH_BIOME_IDS };
 export const ISLAND_START_BIOME: Record<IslandId, AnyBiomeId> = { word: 'meadow', math: 'quarry' };
@@ -19,6 +21,7 @@ export const ISLAND_IDS: readonly IslandId[] = ['word', 'math'];
 export const SKIN_IDS = [
   'classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut',
   'digit-miner', 'canyon-ranger', 'rail-rider', 'tower-builder', 'well-keeper',
+  'falls-diver', 'fence-builder', 'beam-keeper', 'village-hero', 'table-master', 'citadel-knight',
 ] as const;
 
 /**
@@ -29,6 +32,7 @@ export const TIMER_KEYS = [
   'missing-letter', 'pick-correct', 'scramble', 'sound-alike', 'hear-tiles', 'hear-type',
   'find-mob', 'missing-word', 'dictation', 'broken-ai',
   'fact', 'vertical-add', 'vertical-sub', 'vertical-mul', 'frac-compare', 'frac-add',
+  'frac-order', 'frac-convert', 'rounding', 'area-perimeter', 'polygon', 'order-ops', 'word-problem', 'table',
 ] as const satisfies readonly TimerKey[];
 const _timerKeysComplete: Exclude<TimerKey, (typeof TIMER_KEYS)[number]> extends never ? true : never = true;
 void _timerKeysComplete;
@@ -74,13 +78,27 @@ export function emptyWorld(): WorldSave {
   };
 }
 
+/** Save v3 sections (the same values as core/state.ts createTableState / createCitadelState / createMathGatesState). */
+export function defaultTable(): TableState {
+  return { bestTier: {}, shownTier: {}, rowsCrafted: [], foundationGiven: false, complete: false, rowFails: {}, rideDay: null, ridesToday: 0 };
+}
+export function defaultCitadel(): CitadelState {
+  return { keys: 0, opened: [], stars: {}, emeraldPaid: {}, recent: {}, dailyFree: {}, arenaBest: 0, seals: {}, scrollsWon: [], families: [] };
+}
+export function defaultMathGates(): MathGatesState {
+  return { jump: {}, rematchWon: [], awakened: [] };
+}
+/** Bounds the save validator enforces on the v3 sections. */
+export const CITADEL_MAX_KEYS = 3;
+export const TABLE_ROWS = 10;
+
 export function defaultSettings(): Settings {
   return { sfxVolume: 0.8, musicVolume: 0.5, voiceInput: true, speechRate: 0.9, timers: true };
 }
 
 export function defaultSaveState(now: number = Date.now()): SaveState {
   return {
-    version: 2,
+    version: 3,
     createdAt: now,
     currentIsland: 'word',
     parked: {},
@@ -102,5 +120,8 @@ export function defaultSaveState(now: number = Date.now()): SaveState {
     orderDay: null,
     heartPoints: 0,
     timers: {},
+    table: defaultTable(),
+    citadel: defaultCitadel(),
+    mathGates: defaultMathGates(),
   };
 }

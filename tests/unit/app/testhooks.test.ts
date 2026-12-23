@@ -73,6 +73,9 @@ function makeCtx(clock: GameClock = createManualClock()) {
     generate: vi.fn(() => structuredClone(SPEC)),
     check: vi.fn(),
     entries: vi.fn(() => []),
+    generateTable: vi.fn(),
+    checkPart: vi.fn(),
+    opsStep: vi.fn(),
   };
   const ctx = {
     channel: 'dev', store, world, math, clock,

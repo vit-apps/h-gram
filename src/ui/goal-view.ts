@@ -49,5 +49,8 @@ export function describeGoal(goal: Goal, boss: BossKind): GoalView {
     }
     case 'mine':
       return { kind: 'mine', icon: '⛏', text: G.goal.mine, route: 'mining', target: 'mine' };
+    default:
+      // The phase-2 kinds (table, rematch, citadel) are described by island-nav's describePhase2 before this is asked.
+      return { kind: 'mine', icon: '⛏', text: G.goal.mine, route: 'mining', target: 'mine' };
   }
 }

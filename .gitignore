@@ -7,3 +7,6 @@ playwright-report/
 .remember/
 .DS_Store
 *.log
+
+# private school materials (worksheets, practice pages): never commit, the repo is public
+input/

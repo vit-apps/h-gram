@@ -1,0 +1,235 @@
+/*
+ * זירת האיות: styles of the citadel station arena (screens-dev U-ARENA). Scoped under .ct-arena.
+ * Logical properties only. At 360 x 640 the whole arena (score, torches, 4 gates, message) fits above the host's
+ * bar without scrolling; the exercise itself runs in the exercise overlay. The only tap target is the empty-state
+ * button (the stone button is at least 48 px). Motion is CSS-only and silenced by the block at the end.
+ */
+
+.ct-arena, .ct-arena *, .ct-arena *::before, .ct-arena *::after { box-sizing: border-box; }
+.ct-arena [hidden] { display: none !important; }
+
+.ct-arena {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  inline-size: 100%;
+  padding-block: 6px;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ct-arena.is-miss { animation: shake 0.5s both; }
+
+.ar-prompt { margin: 0; font-size: 15px; color: var(--ink-dim, #c1b8a2); text-align: center; }
+
+/* ───────── score, wave, combo ───────── */
+
+.ar-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 6px 10px;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  box-shadow: inset 2px 2px 0 var(--panel-hi, rgba(255, 255, 255, 0.1)), 0 3px 0 rgba(0, 0, 0, 0.5);
+}
+.ar-wave { font-size: 20px; color: var(--gold-hi, #ffe27a); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); white-space: nowrap; }
+.ar-score-box { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.ar-score-label { font-size: 12px; color: var(--ink-dim, #c1b8a2); }
+.ar-score-num {
+  display: inline-block;
+  min-inline-size: 3ch;
+  font-size: 40px;
+  line-height: 1.1;
+  text-align: center;
+  color: var(--ink, #f6eedc);
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.6);
+  direction: ltr;
+}
+.ar-score-num.is-bump { animation: ar-bump 0.45s both; }
+.ar-combo {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding: 2px 12px;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--ink-dim, #c1b8a2);
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  transition: color 0.2s, background 0.2s, border-color 0.2s;
+}
+.ar-combo.is-hot { color: #2b1d00; background: var(--gold, #e8b93a); border-color: var(--gold-hi, #ffe27a); }
+
+.ar-best { margin: 0; min-block-size: 24px; font-size: 16px; font-weight: 700; color: var(--gold-hi, #ffe27a); text-align: center; }
+.ar-best.is-new { animation: ar-bump 0.6s 3 both; color: #fff; text-shadow: 0 0 12px var(--gold, #e8b93a); }
+
+/* ───────── the combo torches (two torches, three pips toward the next one) ───────── */
+
+.ar-torches { display: flex; align-items: center; justify-content: center; gap: 18px; min-block-size: 44px; }
+.ar-torch-pair { display: inline-flex; gap: 14px; direction: ltr; }
+.ar-torch { position: relative; display: inline-block; inline-size: 22px; block-size: 44px; }
+.ar-stick {
+  position: absolute;
+  inset-inline: 7px;
+  inset-block: 18px 0;
+  background: linear-gradient(90deg, #8a5a2b 0 50%, #6b4220 50% 100%);
+  border: 2px solid var(--edge);
+}
+.ar-flame {
+  position: absolute;
+  inset-inline: 3px;
+  inset-block: 0 24px;
+  background: #4a4a4a;
+  border: 2px solid var(--edge);
+  clip-path: polygon(50% 0, 100% 55%, 82% 100%, 18% 100%, 0 55%);
+  opacity: 0.55;
+  transition: background 0.2s, opacity 0.2s;
+}
+.ar-torch.is-lit .ar-flame {
+  opacity: 1;
+  background: linear-gradient(#fff3b0 0 30%, #ffb43a 30% 65%, #ff6a2a 65%);
+  filter: drop-shadow(0 0 8px rgba(255, 170, 60, 0.95));
+  animation: ar-flicker 0.7s ease-in-out infinite alternate;
+}
+.ar-torch.is-ignite { animation: ar-ignite 0.9s both; }
+.ar-pips { display: inline-flex; gap: 6px; direction: ltr; }
+.ar-pip {
+  display: inline-block;
+  inline-size: 14px;
+  block-size: 14px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  transition: background 0.15s, transform 0.15s;
+}
+.ar-pip.is-on { background: var(--gold, #e8b93a); border-color: var(--gold-hi, #ffe27a); transform: scale(1.12); }
+
+/* ───────── the field: four gates, a creature in each ───────── */
+
+.ar-field { position: relative; inline-size: 100%; flex: 1 1 auto; min-block-size: 150px; display: flex; align-items: center; }
+.ar-gates {
+  display: grid;
+  grid-template-columns: repeat(var(--gates, 4), minmax(0, 1fr));
+  gap: 8px;
+  inline-size: 100%;
+}
+.ar-gate {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-block-size: 132px;
+  overflow: hidden;
+  background: linear-gradient(#15110d, #2a2118);
+  border: 3px solid var(--edge);
+  border-block-start-width: 6px;
+  border-start-start-radius: 40px;
+  border-start-end-radius: 40px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.08), inset -3px -3px 0 rgba(0, 0, 0, 0.5), 0 4px 0 rgba(0, 0, 0, 0.5);
+  transition: box-shadow 0.2s, filter 0.2s;
+}
+.ar-arch {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 14px, rgba(0, 0, 0, 0.35) 14px 16px),
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(0, 0, 0, 0.25) 18px 20px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.ar-creature { position: relative; display: block; inline-size: 78%; max-inline-size: 76px; margin-block-end: 6px; transition: transform 0.25s, opacity 0.25s, filter 0.25s; }
+.ar-creature-art { display: block; inline-size: 100%; }
+.ar-creature-art svg { display: block; inline-size: 100%; block-size: auto; image-rendering: pixelated; }
+
+.ar-gate[data-state="waiting"] { filter: grayscale(0.8) brightness(0.8); }
+.ar-gate[data-state="waiting"] .ar-creature { transform: scale(0.65); opacity: 0.6; }
+.ar-gate[data-state="running"] { box-shadow: inset 0 0 22px rgba(255, 210, 74, 0.45), 0 4px 0 rgba(0, 0, 0, 0.5); }
+.ar-gate[data-state="running"] .ar-creature { animation: ar-run 0.5s ease-in-out infinite alternate; }
+.ar-gate[data-state="knocked"] { box-shadow: inset 0 0 26px rgba(127, 224, 90, 0.7), 0 4px 0 rgba(0, 0, 0, 0.5); }
+.ar-gate[data-state="knocked"] .ar-creature { animation: ar-knock 0.7s both; }
+.ar-gate[data-state="escaped"] { box-shadow: inset 0 0 26px rgba(255, 122, 100, 0.75), 0 4px 0 rgba(0, 0, 0, 0.5); }
+.ar-gate[data-state="escaped"] .ar-creature { animation: ar-escape 0.6s both; filter: hue-rotate(-30deg) saturate(1.3); }
+
+/* ───────── wave banner, points, message ───────── */
+
+.ar-banner {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 8%;
+  z-index: 3;
+  text-align: center;
+  font-size: clamp(30px, 10vw, 44px);
+  color: var(--gold-hi, #ffe27a);
+  text-shadow: 0 4px 0 var(--edge), 3px 3px 0 var(--edge), -3px 3px 0 var(--edge);
+  opacity: 0;
+  pointer-events: none;
+}
+.ar-banner.is-slam { animation: ar-slam 1.3s both; }
+.ar-pop {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  z-index: 3;
+  text-align: center;
+  font-size: 34px;
+  color: var(--good, #7fe05a);
+  text-shadow: 0 3px 0 var(--edge);
+  opacity: 0;
+  pointer-events: none;
+  direction: ltr;
+}
+.ar-pop.is-pop { animation: ar-pop 0.9s ease-out both; }
+
+.ar-msg { margin: 0; min-block-size: 48px; display: grid; place-items: center; font-size: 18px; font-weight: 800; text-align: center; line-height: 1.3; padding-inline: 8px; }
+.ct-arena[data-empty="1"] .ar-msg { font-weight: 600; }
+.ct-arena .btn { min-block-size: var(--tap, 48px); }
+
+/* ───────── motion ───────── */
+
+@keyframes ar-run { from { transform: translateY(0) scale(0.95); } to { transform: translateY(-8px) scale(1.08); } }
+@keyframes ar-knock {
+  0% { transform: translateY(0) scale(1.1); opacity: 1; }
+  40% { transform: translateY(18px) scale(1.25) rotate(-8deg); opacity: 1; }
+  100% { transform: translateY(-90px) scale(0.3) rotate(160deg); opacity: 0; }
+}
+@keyframes ar-escape {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.35) translateY(6px); }
+  100% { transform: scale(1.15) translateY(10px); opacity: 0.85; }
+}
+@keyframes ar-flicker { from { transform: scale(1) rotate(-2deg); } to { transform: scale(1.12, 1.2) rotate(2deg); } }
+@keyframes ar-ignite { 0% { transform: scale(0.7); } 40% { transform: scale(1.5) rotate(-8deg); } 100% { transform: scale(1); } }
+@keyframes ar-bump { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
+@keyframes ar-slam {
+  0% { opacity: 0; transform: scale(2.6); }
+  25% { opacity: 1; transform: scale(0.95); }
+  35% { transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes ar-pop { 0% { opacity: 0; transform: translateY(18px) scale(0.6); } 25% { opacity: 1; transform: translateY(0) scale(1.2); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }
+
+@media (max-block-size: 600px) {
+  .ar-gate { min-block-size: 108px; }
+  .ar-score-num { font-size: 34px; }
+  .ar-torches { min-block-size: 38px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-arena.is-miss, .ar-score-num.is-bump, .ar-best.is-new, .ar-torch.is-lit .ar-flame, .ar-torch.is-ignite,
+  .ar-gate[data-state] .ar-creature, .ar-banner.is-slam, .ar-pop.is-pop { animation: none; }
+  .ar-banner.is-slam { opacity: 1; }
+  .ar-gate[data-state="knocked"] .ar-creature { opacity: 0.3; }
+  .ar-combo, .ar-pip, .ar-flame, .ar-gate, .ar-creature { transition: none; }
+}

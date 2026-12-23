@@ -8,7 +8,7 @@
  * other, so all five can be built in parallel.
  */
 import type { AppCtx } from '../../../app/contracts';
-import type { FactStep, MathExerciseSpec, MathGameKind, MathStep, NudgeReason } from '../../../core/types';
+import type { FactStep, MathExerciseSpec, MathGameKind, MathStep, Misconception, NudgeReason } from '../../../core/types';
 
 export type KeypadKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'back' | 'ok';
 
@@ -37,8 +37,14 @@ export interface MathGameEnv {
   nudge(reason: NudgeReason): void;
   /** Help (🔦) opened; marks helpUsed. */
   helpOpened(): void;
-  /** Ends the exercise; the host shows the payoff/feedback and resolves runMath. Only the first call counts. */
-  finish(r: { correct: boolean; revealed: boolean; expected?: string }): void;
+  /**
+   * Ends the exercise; the host shows the payoff/feedback and resolves runMath. Only the first call counts.
+   * Phase 2: `partResults` (table: one per blank; parts games: one per part) goes into MathOutcome.partResults;
+   * `misconception` (from ctx.math's check) lets the host show the one-line MATH_FEEDBACK after a miss (U-HOST).
+   */
+  finish(r: { correct: boolean; revealed: boolean; expected?: string; partResults?: boolean[]; misconception?: Misconception }): void;
+  /** Phase 2 (word problems): the read-aloud button was used; sets MathOutcome.replayed. Optional for test fakes. */
+  replayed?(): void;
 }
 
 /** What a game gives the host. */
@@ -60,6 +66,36 @@ export type MathGameFactory<G extends MathGameKind> =
 /** One factory per game kind (games.ts builds it; the host looks the spec's game up here). */
 export type MathGameRegistry = { [G in MathGameKind]: MathGameFactory<G> };
 
+/** The games added in phase 2 (plan 2026-12-23 §A.3). Their host-side texts live with the game, not in overlay.ts. */
+export type Phase2GameKind = 'order' | 'table' | 'rect' | 'poly' | 'ops' | 'round' | 'word';
+export const PHASE2_GAME_KINDS: readonly Phase2GameKind[] = ['order', 'table', 'rect', 'poly', 'ops', 'round', 'word'];
+
+/** The scene strip above the board (overlay.css). null = the game draws its own landscape. */
+export type MathScene = 'column' | 'tower' | 'compare' | 'well' | 'farm' | 'temple' | 'village' | 'falls' | null;
+
+/**
+ * What the host needs from a phase-2 game besides the factory: the one-line prompt, the right answer for the
+ * feedback after a miss (digits and math signs only, LTR), the scene strip, and whether the game plays its own
+ * celebration (the host then skips the generic praise). Exported by each game file next to its factory.
+ */
+export interface MathGameMeta<G extends MathGameKind> {
+  prompt(spec: Extract<MathExerciseSpec, { game: G }>): string;
+  expected(spec: Extract<MathExerciseSpec, { game: G }>): string;
+  scene: MathScene;
+  ownCelebration?(spec: Extract<MathExerciseSpec, { game: G }>): boolean;
+}
+export type Phase2MetaRegistry = { [G in Phase2GameKind]: MathGameMeta<G> };
+
+/** The meta of a phase-2 spec (type-safe pairing; null for the five phase-1 games, which overlay.ts handles itself). */
+export function phase2Meta(meta: Phase2MetaRegistry, spec: MathExerciseSpec): MathGameMeta<MathGameKind> | null {
+  switch (spec.game) {
+    case 'order': case 'table': case 'rect': case 'poly': case 'ops': case 'round': case 'word':
+      return meta[spec.game] as unknown as MathGameMeta<MathGameKind>;
+    default:
+      return null;
+  }
+}
+
 /** Start a spec's game with the registry, keeping the spec/factory pairing type-safe. */
 export function startMathGame(games: MathGameRegistry, env: MathGameEnv, spec: MathExerciseSpec): MathGameUi {
   switch (spec.game) {
@@ -68,5 +104,12 @@ export function startMathGame(games: MathGameRegistry, env: MathGameEnv, spec: M
     case 'tower': return games.tower(env, spec);
     case 'compare': return games.compare(env, spec);
     case 'well': return games.well(env, spec);
+    case 'order': return games.order(env, spec);
+    case 'table': return games.table(env, spec);
+    case 'rect': return games.rect(env, spec);
+    case 'poly': return games.poly(env, spec);
+    case 'ops': return games.ops(env, spec);
+    case 'round': return games.round(env, spec);
+    case 'word': return games.word(env, spec);
   }
 }

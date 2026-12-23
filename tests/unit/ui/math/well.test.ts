@@ -2,11 +2,17 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppCtx } from '../../../../src/app/contracts';
-import type { Fraction, MathAnswer, MathCheck, MathStep, WellSpec } from '../../../../src/core/types';
+import type { Fraction, MathAnswer, MathCheck, MathStep, WellField, WellSpec } from '../../../../src/core/types';
 import { MATH_WELL } from '../../../../src/i18n/math/well';
 import { levelDef } from '../../../../src/math/ladders';
 import { checkWell, genWell } from '../../../../src/math/well';
 import type { KeypadKey, MathGameEnv, MathGameUi, MathTap } from '../../../../src/ui/screens/math/game-api';
+// The particle bursts are never needed here, and the web animations they start stay alive in happy-dom (about 0.7 MB
+// per game): without them thousands of games per test fit in memory.
+vi.mock('../../../../src/ui/components/feedback', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../src/ui/components/feedback')>()),
+  burstFrom: () => Promise.resolve(),
+}));
 import { boxIsComplete, createWellGame, fieldCap, IDLE_HELP_MS, POUR_STEP_MS, wellTargets } from '../../../../src/ui/screens/math/well';
 
 // ───────────────────────── independent oracle (never calls the code under test) ─────────────────────────
@@ -62,6 +68,12 @@ interface Rig {
 }
 
 function rig(step: MathStep = 'plain'): Rig {
+  // Thousands of games run in one test and would not fit in memory: a game that is still pouring keeps its timers
+  // (and its whole DOM) alive, so a new rig drops the pending timers of the games before it. A spy also remembers the
+  // `this` of every call (env.stage: the whole DOM) for as long as vitest lives, so the spies are called through
+  // plain arrow functions, which have no `this` to remember.
+  disposeStanding();
+  vi.clearAllTimers();
   const stage = document.createElement('div');
   stage.dir = 'ltr';
   document.body.appendChild(stage);
@@ -75,15 +87,22 @@ function rig(step: MathStep = 'plain'): Rig {
   const helpOpened = vi.fn();
   const check = vi.fn((s: WellSpec, a: MathAnswer): MathCheck => checkWell(s, a));
   const ctx = {
-    audio: { sfx },
+    audio: { sfx: (...a: unknown[]) => sfx(...a) },
     clock: {
       now: () => now.t,
       onTick: (cb: (n: number) => void) => { ticks.add(cb); return () => { ticks.delete(cb); }; },
       fake: true,
     },
-    math: { check },
+    math: { check: (sp: WellSpec, an: MathAnswer) => check(sp, an) },
   } as unknown as AppCtx;
-  const env: MathGameEnv = { ctx, stage, step, keypad, entry, nudge, helpOpened, finish };
+  const env = {
+    ctx, stage, step,
+    keypad: (...a: unknown[]) => keypad(...a),
+    entry: (...a: unknown[]) => entry(...a),
+    nudge: (...a: unknown[]) => nudge(...a),
+    helpOpened: (...a: unknown[]) => helpOpened(...a),
+    finish: (...a: unknown[]) => finish(...a),
+  } as unknown as MathGameEnv;
   return {
     stage, env, now, sfx, entry, finish, keypad, nudge, helpOpened, check,
     tick: (ms) => { now.t += ms; ticks.forEach((cb) => cb(now.t)); },
@@ -91,18 +110,35 @@ function rig(step: MathStep = 'plain'): Rig {
   };
 }
 
+/** Every game started and not yet disposed: a game left standing keeps its whole DOM alive (a megabyte each in happy-dom). */
+const standing = new Set<MathGameUi>();
+const disposeStanding = (): void => { for (const u of standing) u.dispose(); standing.clear(); };
+
 function start(r: Rig, spec: WellSpec): MathGameUi {
-  return createWellGame(r.env, { ...spec, step: r.env.step as MathStep });
+  const ui = createWellGame(r.env, { ...spec, step: r.env.step as MathStep });
+  standing.add(ui);
+  return ui;
 }
 
-const q = (r: Rig, testid: string): HTMLElement | null => r.stage.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+// Walks the tree by hand: happy-dom keeps every querySelector result alive (about 0.5 MB per game), and these loops
+// look at tens of thousands of games.
+const findTestid = (el: Element, testid: string): HTMLElement | null => {
+  for (const c of Array.from(el.children)) {
+    if (c.getAttribute('data-testid') === testid) return c as HTMLElement;
+    const hit = findTestid(c, testid);
+    if (hit) return hit;
+  }
+  return null;
+};
+const q = (r: Rig, testid: string): HTMLElement | null => findTestid(r.stage, testid);
 const must = (r: Rig, testid: string): HTMLElement => {
   const el = q(r, testid);
   if (!el) throw new Error(`no element ${testid}`);
   return el;
 };
-const fieldText = (r: Rig, f: 'whole' | 'n' | 'd'): string => must(r, `well-field-${f}`).textContent ?? '';
-const fieldState = (r: Rig, f: 'whole' | 'n' | 'd'): string | undefined => must(r, `well-field-${f}`).dataset.state;
+type Box = WellField;
+const fieldText = (r: Rig, f: Box): string => must(r, `well-field-${f}`).textContent ?? '';
+const fieldState = (r: Rig, f: Box): string | undefined => must(r, `well-field-${f}`).dataset.state;
 
 /** One real tap: the keypad is owned by the host (onKey), everything else is clicked. */
 function tap(r: Rig, ui: MathGameUi, t: MathTap): void {
@@ -112,7 +148,7 @@ function tap(r: Rig, ui: MathGameUi, t: MathTap): void {
 }
 const tapAll = (r: Rig, ui: MathGameUi): void => { for (const t of ui.solution()) tap(r, ui, t); };
 const keys = (ui: MathGameUi, s: string): void => { for (const ch of s) ui.onKey(ch as KeypadKey); };
-const field = (r: Rig, ui: MathGameUi, f: 'whole' | 'n' | 'd', digits: string): void => {
+const field = (r: Rig, ui: MathGameUi, f: Box, digits: string): void => {
   must(r, `well-field-${f}`).click();
   keys(ui, digits);
 };
@@ -121,7 +157,7 @@ const field = (r: Rig, ui: MathGameUi, f: 'whole' | 'n' | 'd', digits: string): 
 const finishPour = (): void => { vi.advanceTimersByTime(8000); };
 
 /** How many sectors of a well are filled, and in which owner colours. */
-function filled(r: Rig, well: 1 | 2): { a: number; b: number; total: number } {
+function filled(r: Rig, well: number): { a: number; b: number; total: number } {
   const root = q(r, `well-${well}`);
   if (!root) return { a: 0, b: 0, total: 0 };
   const parts = [...root.querySelectorAll<SVGElement>('.well-part.is-full')];
@@ -141,6 +177,7 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 afterEach(() => {
+  disposeStanding();
   vi.useRealTimers();
   document.body.innerHTML = '';
 });
@@ -266,8 +303,8 @@ describe('continuous typing (no box taps): every answer shape lands in the right
         const s = genSpec(lvl, seed);
         const ui = start(r, s);
         const t = wellTargets(s);
-        typeAndOk(ui, s.fields.map((f) => t[f]).join(''));
-        for (const f of s.fields) expect(fieldText(r, f), `${lvl} #${seed} ${f}`).toBe(t[f]);
+        typeAndOk(ui, (s.fields as ('whole' | 'n' | 'd')[]).map((f) => t[f]).join(''));
+        for (const f of s.fields as ('whole' | 'n' | 'd')[]) expect(fieldText(r, f), `${lvl} #${seed} ${f}`).toBe(t[f]);
         expect(r.finish.mock.calls[0]?.[0], `${lvl} #${seed}`).toMatchObject({ correct: true });
         document.body.innerHTML = '';
       }
@@ -977,7 +1014,7 @@ describe('typing', () => {
         const roll = rnd();
         if (roll < 0.15 && s.fields.length) must(r, `well-field-${s.fields[Math.floor(rnd() * s.fields.length)]}`).click();
         else ui.onKey(all[Math.floor(rnd() * all.length)]!);
-        for (const f of s.fields) expect(fieldText(r, f).length).toBeLessThanOrEqual(fieldCap(s, f));
+        for (const f of s.fields as ('whole' | 'n' | 'd')[]) expect(fieldText(r, f).length).toBeLessThanOrEqual(fieldCap(s, f));
       }
       expect(r.finish.mock.calls.length).toBeLessThanOrEqual(1);
       expect(r.entry.mock.calls.length).toBeLessThanOrEqual(1);

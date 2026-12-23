@@ -105,6 +105,13 @@ function blocks(): Record<BlockId, BlockArt> {
     rail: cube(planks(), { transparent: true }), 'rock-band': cube(noise({ a: '#b8502e', b: '#d08a3a' }, 'ab')),
     beam: cube(planks()), slate: cube(noise({ a: '#4a5a78', b: '#3a4a68' }, 'aab')),
     'well-stone': cube(stone()), 'water-glass': cube(noise({ a: '#5ab0e8', b: '#4aa0d8' }, 'aab'), { transparent: true }),
+    // phase 2 (dev-art versions; the real textures are in src/art)
+    'cascade-stone': cube(over(noise({ a: '#4f7f8c', b: '#437282' }, 'aab'), { w: '#e2f5fa' }, (x, _y, c) => (x % 5 === 2 ? 'w' : c))),
+    hay: cube(border(noise({ a: '#e8c860', b: '#c8a840' }, 'aab'), { t: '#7a5230' }, 't', 3)),
+    crystal: cube(over(noise({ a: '#26a3c4', b: '#1a6f8f' }, 'ab'), { w: '#bff7fb' }, (x, y, c) => (x === y || x + y === 15 ? 'w' : c)), { emissive: true }),
+    'temple-stone': cube(border(noise({ a: '#47435c', b: '#3d3a50' }, 'aab'), { r: '#46d8e6' }, 'r', 4)),
+    'market-stall': cube(over(planks(), { r: '#d9453b', w: '#f6ecd0' }, (x, y, c) => (y < 6 ? (x % 4 < 2 ? 'r' : 'w') : c))),
+    'number-lamp': cube(border(noise({ a: '#ffe27a', b: '#ffc94a', c: '#fff3b0' }, 'aabc'), { d: '#9c8660' }, 'd', 0), { emissive: true }),
   };
 }
 
@@ -143,10 +150,12 @@ function shade(hex: string): string {
 function slime(col: string, scale?: number): VoxelModel {
   return { parts: [part('body', [12, 12, 12], [0, 6, 0], noise({ a: col, b: shade(col) }, 'aaab', 12, 12), { front: face(12, 12, col, '#1a3a1a') })], ...(scale ? { scale } : {}) };
 }
-function spider(scale?: number): VoxelModel {
+function spider(scale?: number, tint?: string): VoxelModel {
   const legs: BoxPart[] = [];
-  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) legs.push(part(`leg-${s < 0 ? 'l' : 'r'}${i}`, [12, 2, 2], [s * 10, 6, -4 + i * 3], flat(12, 2, '#2a2224'), {}, 12));
-  return { parts: [part('body', [12, 7, 14], [0, 6, 0], noise({ a: '#3a3034', b: '#2a2224' }, 'aab', 12, 7), { front: face(12, 7, '#3a3034', '#e02020') }), ...legs], ...(scale ? { scale } : {}) };
+  const dark = tint ? shade(tint) : '#2a2224';
+  const base = tint ?? '#3a3034';
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) legs.push(part(`leg-${s < 0 ? 'l' : 'r'}${i}`, [12, 2, 2], [s * 10, 6, -4 + i * 3], flat(12, 2, dark), {}, 12));
+  return { parts: [part('body', [12, 7, 14], [0, 6, 0], noise({ a: base, b: dark }, 'aab', 12, 7), { front: face(12, 7, base, tint ? '#202040' : '#e02020') }), ...legs], ...(scale ? { scale } : {}) };
 }
 function ghost(): VoxelModel {
   return { parts: [part('body', [10, 14, 10], [0, 9, 0], flat(10, 14, '#eef2ff'), { front: face(10, 14, '#eef2ff', '#202040') }), part('arm-l', [3, 6, 3], [-6.5, 11, 0], flat(3, 6, '#eef2ff'), {}, 25), part('arm-r', [3, 6, 3], [6.5, 11, 0], flat(3, 6, '#eef2ff'), {}, 25)] };
@@ -176,6 +185,12 @@ function bosses(): Record<BossKind, VoxelModel> {
     'thunder-engine': slime('#3a3a4a', 1 / 6),
     'tower-warden': humanoid('#4a5a78', '#3a4a68', '#2a3a58', '#d0d8e8', '#ffd040', 1 / 7),
     'well-spirit': slime('#5ab0e8', 1 / 6),
+    // phase 2 (dev-art versions; the real models are in src/art)
+    'mist-serpent': slime('#a0c8e8', 1 / 6),
+    'raging-bull': humanoid('#6a3a1a', '#4a2a1a', '#3a1a0a', '#e8d0a0', '#ffd040', 1 / 7),
+    'web-weaver': spider(1 / 7, '#6a5aa8'),
+    'trickster-merchant': humanoid('#8a3a8a', '#6a2a6a', '#4a1a4a', '#e8d0a0', '#ffd040', 1 / 7),
+    'ink-dragon': slime('#2f3b7a', 1 / 6),
   };
 }
 
@@ -195,6 +210,13 @@ const SKINS: Record<SkinId, [string, string, string, string]> = {
   'rail-rider': ['#e0b08a', '#3a3a4a', '#2a2a3a', '#c83a3a'],
   'tower-builder': ['#e0b08a', '#4a5a78', '#3a3a4a', '#e8c020'],
   'well-keeper': ['#e0b08a', '#5ab0e8', '#3a5a8a', '#3a2a1a'],
+  // phase 2 (dev-art versions; the real skins are in src/art)
+  'falls-diver': ['#e0b08a', '#a0c8e8', '#3a5a8a', '#3a2a1a'],
+  'fence-builder': ['#e0b08a', '#8a6a3a', '#5a4a2a', '#e8c860'],
+  'beam-keeper': ['#e0b08a', '#6a4a9a', '#3a2f5a', '#7ae8f0'],
+  'village-hero': ['#e0b08a', '#c83a3a', '#5a4a2a', '#ffd040'],
+  'table-master': ['#e0b08a', '#e8c020', '#3a3a4a', '#ffd040'],
+  'citadel-knight': ['#e0b08a', '#8a8aa8', '#4a4a6a', '#e8c020'],
 };
 
 export function createDevArt(): ArtLibrary {

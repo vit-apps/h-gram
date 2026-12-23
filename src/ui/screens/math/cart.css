@@ -187,6 +187,7 @@
   justify-content: center;
   gap: 6px;
   direction: ltr;
+  unicode-bidi: isolate; /* the equation is one LTR run: the ':' and '=' never jump sides in the RTL page */
   font-family: var(--font-clear);
   font-weight: 800;
 }
@@ -236,6 +237,7 @@
 /* ───────── three big answer blocks ───────── */
 
 .cart-opts {
+  unicode-bidi: isolate;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;

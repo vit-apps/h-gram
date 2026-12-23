@@ -360,7 +360,7 @@ describe('math sounds: every name has a recipe', () => {
   it('SFX_NAMES lists all eleven math names, in addition to the older ones', () => {
     for (const n of MATH_NAMES) expect(SFX_NAMES).toContain(n);
     expect([...MATH_SFX_NAMES].sort()).toEqual([...MATH_NAMES].sort());
-    expect(SFX_NAMES.length).toBe(20 + 11);
+    expect(SFX_NAMES.length).toBe(20 + 11 + 15); // + phase 2 (9 math, 6 citadel)
   });
 
   it.each(MATH_NAMES)('%s is a real recipe: it makes voices and is not a copy of another sound', (name) => {

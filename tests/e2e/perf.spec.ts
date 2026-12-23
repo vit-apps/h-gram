@@ -249,3 +249,74 @@ test('perf: switching islands and booting on the math island stay quick under th
   expect(await game.island()).toBe('math');
   expect(Date.now() - t2).toBeLessThan(12_000);
 });
+
+// ───────────── phase 2 (E2-P2): the table frame and the citadel tower stay at 30 fps ─────────────
+
+import { learnFacts, ALL_TABLE_FACTS } from './p2-setup';
+
+test('perf (phase 2): the math island with a full table frame (all rows crafted, the wall at night) renders at >= 30 fps at 4x throttle', async ({ game, page, context }) => {
+  test.setTimeout(120_000);
+  await throttle(context, page);
+  await game.open();
+  await game.switchIsland('math');
+  await learnFacts(game, ALL_TABLE_FACTS, 4);
+  await game.setState((st) => {
+    st.table.foundationGiven = true;
+    st.table.rowsCrafted = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    st.table.complete = true;
+  });
+  await game.reopen();
+  await page.waitForTimeout(3000);
+  const w = await game.world();
+  expect(w.island).toBe('math');
+  expect(w.table?.lit ?? 0, 'the frame is drawn with its cells').toBeGreaterThan(0);
+  const samples: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    samples.push(await rafFps(page, 1000));
+    await page.waitForTimeout(200);
+  }
+  console.log('math island + full table frame, rAF fps at 4x:', samples.map((x) => x.toFixed(0)).join(', '));
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+});
+
+test('perf (phase 2): the math island with the table frame at night, 6 creatures, drops and rocks, stays >= 30 fps at 4x throttle', async ({ game, page, context }) => {
+  test.setTimeout(120_000);
+  await throttle(context, page);
+  await game.open();
+  await game.switchIsland('math');
+  await learnFacts(game, ALL_TABLE_FACTS, 3);
+  await game.setState((st) => { st.table.foundationGiven = true; st.table.rowsCrafted = [1, 2, 3, 4, 5]; st.hearts = 5; });
+  await game.forceNight(['m-add.1', 'f-2x5', 'm-sub.1', 'f-3x4', 'm-add.2', 'f-6x7'], ['f-2x5', 'f-6x7']);
+  await game.go('night');
+  await game.go('world');
+  await page.waitForTimeout(3500);
+  const samples: number[] = [];
+  for (let i = 0; i < 5; i++) { samples.push(await rafFps(page, 1000)); await page.waitForTimeout(200); }
+  console.log('math island night + table frame, rAF fps at 4x:', samples.map((x) => x.toFixed(0)).join(', '));
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+});
+
+test('perf (phase 2): the word island with the full citadel tower (3 stars on every station, crowns) renders at >= 30 fps at 4x throttle', async ({ game, page, context }) => {
+  test.setTimeout(120_000);
+  await throttle(context, page);
+  await game.open();
+  await game.setState((st) => {
+    st.citadel.keys = 3;
+    st.citadel.opened = ['bridge', 'duel', 'detective', 'forge', 'arena', 'scroll'];
+    const stars: Record<string, number[]> = {};
+    for (const s of st.citadel.opened) stars[s] = [3, 3, 3];
+    st.citadel.stars = stars;
+  });
+  await game.reopen();
+  await page.waitForTimeout(3000);
+  const w = await game.world();
+  expect(w.citadel, 'the tower is on the word island with its floors').toBeTruthy();
+  expect(w.citadel?.floors ?? 0).toBeGreaterThan(0);
+  const samples: number[] = [];
+  for (let i = 0; i < 5; i++) { samples.push(await rafFps(page, 1000)); await page.waitForTimeout(200); }
+  console.log('word island + full citadel tower, rAF fps at 4x:', samples.map((x) => x.toFixed(0)).join(', '));
+  const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+  expect(median, `fps samples ${samples.join(',')}`).toBeGreaterThanOrEqual(30);
+});

@@ -17,7 +17,7 @@ test.describe('v1 save → v2', () => {
     await page.evaluate(() => (window as any).__hgram.flush());
     const st = await game.state();
 
-    expect(st.version).toBe(2);
+    expect(st.version).toBe(3);
     expect(st.currentIsland).toBe('word');
     expect(st.parked).toEqual({});
 
@@ -81,7 +81,7 @@ test.describe('v1 save → v2', () => {
     expect(backup.version).toBe(1);
     expect(backup).toEqual(v1);
     const main = (await game.idbGet('main')) as any;
-    expect(main.version, 'the live record is v2 after the first write').toBe(2);
+    expect(main.version, 'the live record is v3 after the first write').toBe(3);
 
     // play a little (the live record changes), reload twice: the backup stays the original v1 record
     await game.setState((s) => { s.xp += 5; });
@@ -89,7 +89,7 @@ test.describe('v1 save → v2', () => {
     await game.reopen();
     await game.reopen();
     expect(await game.idbGet('backup-v1')).toEqual(v1);
-    expect(((await game.idbGet('main')) as any).version).toBe(2);
+    expect(((await game.idbGet('main')) as any).version).toBe(3);
     expect((await game.state()).xp).toBe(v1.xp + 5);
   });
 
@@ -151,13 +151,13 @@ test.describe('v1 save → v2', () => {
 
 test.describe('saves the app must not touch', () => {
   test('a save from a NEWER version is refused with the retry screen and is never overwritten', async ({ game, page }) => {
-    const record = await loadV1SaveFixture(page, { mutate: (r) => { r.version = 3; r.futureField = { keep: 'me' }; } });
+    const record = await loadV1SaveFixture(page, { mutate: (r) => { r.version = 4; r.futureField = { keep: 'me' }; } });
     await page.goto(gameUrl('/', { seed: 7 }));
     await expect(page.locator(tid('load-retry'))).toBeVisible({ timeout: 20_000 });
     await expect(page.locator(tid('load-fresh'))).toBeVisible();
     // nothing was written over the child's record
     const main = (await game.idbGet('main')) as any;
-    expect(main.version).toBe(3);
+    expect(main.version).toBe(4);
     expect(main.futureField).toEqual({ keep: 'me' });
     expect(main.xp).toBe(record.xp);
     expect(await game.idbKeys()).not.toContain('backup-v1');
@@ -170,7 +170,7 @@ test.describe('saves the app must not touch', () => {
     await game.switchIsland('math');
     await game.setState((s) => { s.xp = 321; });
     await page.evaluate(() => (window as any).__hgram.flush());
-    expect(((await game.idbGet('main')) as any).version).toBe(2);
+    expect(((await game.idbGet('main')) as any).version).toBe(3);
     await game.reopen();
     expect(await game.island()).toBe('math');
     expect((await game.state()).xp).toBe(321);

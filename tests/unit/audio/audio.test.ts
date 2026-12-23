@@ -116,6 +116,9 @@ const ALL_SFX: SfxName[] = [
   // math island
   'crack-step', 'carry-tok', 'cart-whistle', 'cart-brake', 'tower-clunk', 'well-glug', 'fountain',
   'fuse-hiss', 'fuse-pop', 'portal', 'high-five',
+  // math phase 2 and the citadel
+  'block-land', 'row-fuse', 'fence-tock', 'tile-slap', 'beam-zap', 'beam-fizzle', 'merge-chunk', 'cart-whoosh', 'drain',
+  'hammer', 'bridge-block', 'lava-plop', 'case-closed', 'combo', 'lantern-out',
 ];
 
 beforeEach(() => {
@@ -326,7 +329,7 @@ describe('music', () => {
     }
   });
 
-  it.each(['day', 'night', 'boss'] as TrackName[])('%s schedules notes, loops, and stays under the peak limit', (name) => {
+  it.each(['day', 'night', 'boss'] as Exclude<TrackName, 'arena'>[])('%s schedules notes, loops, and stays under the peak limit', (name) => {
     const { audio, ctx } = unlocked();
     const busCount = ctx.gains.length;
     audio.music(name);

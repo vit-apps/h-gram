@@ -71,7 +71,7 @@ describe('constants fixed by the gameplay spec', () => {
     expect(TIMER.table.fact).toEqual({ expectedMs: 5000, minInitialMs: 20000, floorMs: 6000 });
     expect(TIMER.table['hear-type']).toEqual({ expectedMs: 15000, minInitialMs: 40000, floorMs: 15000 });
     expect(TIMER.table.dictation.minInitialMs * 3).toBe(120000);
-    expect(Object.keys(TIMER.table)).toHaveLength(16);
+    expect(Object.keys(TIMER.table)).toHaveLength(24); // 10 word + 6 math + 8 phase-2 keys
     expect(TIMER).toMatchObject({ startFactor: 3, shrink: 0.95, relaxTimeout: 1.3, relaxWrong: 1.1, keep: 9, minSamples: 5, ratioCap: 3, comfortMs: 2000 });
     expect(FAST_MOB).toEqual({ every: 3, maxPerNight: 2, forceFromMobs: 3, approachSpeed: 0.5, extraCommon: 1 });
   });

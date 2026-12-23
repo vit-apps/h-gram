@@ -1,10 +1,14 @@
 /**
  * מסילת הקרונות: the multiplication-facts game as a math game plug-in (screens-dev U2; gameplay §7.2).
  *
- * One game instance = one fact. Three forms (spec.form):
+ * One game instance = one fact. Four forms (spec.form):
  *   choose   three big answer blocks (testids fact-opt-<i>, i = index in spec.options), no keypad
  *   type     a × b = [slot], the host's digit keypad fills the slot, ✔ submits
  *   missing  a × [slot] = product (or [slot] × b = product)
+ *   divide   product : shown = [slot] (phase 2; `shown` is the factor that is not hidden, the answer the hidden one).
+ *            The spec always carries 3 options. By default it is typed on the keypad like `missing` (it is drawn at
+ *            the fact-missing step); it turns into the 3 big blocks when the exercise is a choose exercise
+ *            (env.step or spec.step is 'fact-choose', or the golden-apple recovery variant).
  * One try: a wrong entry is a miss at once (gameplay §0.1). Typed leading zeros are accepted ("056").
  *
  * The cart: each right answer lays 3 rail pieces, speeds the cart up (1.0 → 1.3 → 1.6 → 2.0 → 2.5×, wind and
@@ -88,6 +92,10 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
   const startedAt = ctx.clock.now();
   const options = spec.options && spec.options.length > 0 ? spec.options : [spec.answer];
   const answerText = String(spec.answer);
+  const divide = spec.form === 'divide';
+  /** Answered by tapping one of the 3 blocks (no keypad): the choose form, and a divide that is a choose exercise. */
+  const tiles = spec.form === 'choose'
+    || (divide && (env.step === 'fact-choose' || spec.step === 'fact-choose' || spec.variant === 'recovery'));
 
   let streak = cartRideStreak(startedAt);
   let rails = streak * CART_RAILS_PER_RIGHT;
@@ -134,28 +142,41 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
   });
   const num = (n: number) => h('span', { class: 'cart-num' }, String(n));
   const part = (name: string, ...kids: (Node | string)[]) => h('span', { class: 'cart-part', 'data-part': name }, ...kids);
-  // reading order of an LTR equation: first factor, ×, second factor, =, product
-  const aPart = spec.form === 'missing' && spec.hidden === 'a' ? part('a', slotEl) : part('a', num(spec.a));
-  const bPart = spec.form === 'missing' && spec.hidden === 'b' ? part('b', slotEl) : part('b', num(spec.b));
-  const productPart = spec.form === 'missing' ? part('product', num(spec.product)) : part('product', slotEl);
+  // reading order of an LTR equation: first factor, ×, second factor, =, product (divide: product, :, shown, =, answer)
   const known = spec.hidden === 'a' ? spec.b : spec.a;
+  let eqParts: HTMLElement[];
+  let eqLabel: string;
+  if (divide) {
+    eqParts = [
+      part('product', num(spec.product)),
+      part('colon', h('span', { class: 'cart-sign' }, ':')),
+      part('shown', num(known)),
+      part('eq', h('span', { class: 'cart-sign' }, '=')),
+      part('answer', slotEl),
+    ];
+    eqLabel = T.askDivide(spec.product, known);
+  } else {
+    const missing = spec.form === 'missing';
+    eqParts = [
+      missing && spec.hidden === 'a' ? part('a', slotEl) : part('a', num(spec.a)),
+      part('times', h('span', { class: 'cart-sign' }, '×')),
+      missing && spec.hidden === 'b' ? part('b', slotEl) : part('b', num(spec.b)),
+      part('eq', h('span', { class: 'cart-sign' }, '=')),
+      missing ? part('product', num(spec.product)) : part('product', slotEl),
+    ];
+    eqLabel = missing ? T.askMissing[spec.hidden === 'a' ? 'a' : 'b'](known, spec.product) : T.ask(spec.a, spec.b);
+  }
   const eqEl = h('div', {
     class: 'cart-eq',
     testid: 'cart-eq',
     dir: 'ltr',
     role: 'img',
-    'aria-label': spec.form === 'missing' ? T.askMissing[spec.hidden === 'a' ? 'a' : 'b'](known, spec.product) : T.ask(spec.a, spec.b),
-  },
-    aPart,
-    part('times', h('span', { class: 'cart-sign' }, '×')),
-    bPart,
-    part('eq', h('span', { class: 'cart-sign' }, '=')),
-    productPart,
-  );
+    'aria-label': eqLabel,
+  }, ...eqParts);
 
   const optEls: HTMLButtonElement[] = [];
   const optsEl = h('div', { class: 'cart-opts', dir: 'ltr' });
-  if (spec.form === 'choose') {
+  if (tiles) {
     options.forEach((value, i) => {
       const el = h('button', {
         type: 'button',
@@ -170,19 +191,19 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
     });
   }
 
-  const root = h('div', { class: 'cart-game', dir: 'ltr', 'data-form': spec.form },
+  const root = h('div', { class: 'cart-game', dir: 'ltr', 'data-form': spec.form, 'data-mode': tiles ? 'choose' : 'keypad' },
     h('div', { class: 'cart-hint' }, T.hint[spec.form]),
     trackEl,
     eqEl,
-    spec.form === 'choose' ? optsEl : null,
+    tiles ? optsEl : null,
   );
   env.stage.appendChild(root);
-  env.keypad(spec.form !== 'choose');
+  env.keypad(!tiles);
 
   // ── view updates (all synchronous: a right input reacts within the same frame) ──
 
   function renderSlot(): void {
-    if (spec.form === 'choose') { slotEl.textContent = '?'; return; }
+    if (tiles) { slotEl.textContent = '?'; return; }
     slotEl.textContent = typed;
     slotEl.dataset.value = typed;
   }
@@ -265,7 +286,7 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
 
     if (chosen) chosen.classList.add('is-correct');
     slotEl.classList.add('is-right');
-    if (spec.form === 'choose') slotEl.textContent = answerText;
+    if (tiles) slotEl.textContent = answerText;
     burst(chosen ?? slotEl, 14);
     ctx.audio.sfx('cart-whistle');
   }
@@ -279,7 +300,7 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
     ctx.audio.sfx('cart-brake');
 
     if (chosen) chosen.classList.add('is-wrong');
-    if (spec.form === 'choose') {
+    if (tiles) {
       optEls[options.indexOf(spec.answer)]?.classList.add('is-answer');
       slotEl.textContent = answerText;
     } else {
@@ -297,7 +318,10 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
     const right = verdict.verdict === 'correct';
     if (right) onRight(chosen); else onMiss(chosen);
     env.entry(right);
-    env.finish(right ? { correct: true, revealed: false } : { correct: false, revealed: false, expected: answerText });
+    if (right) env.finish({ correct: true, revealed: false });
+    else if (verdict.verdict === 'wrong' && verdict.misconception) {
+      env.finish({ correct: false, revealed: false, expected: answerText, misconception: verdict.misconception });
+    } else env.finish({ correct: false, revealed: false, expected: answerText });
   }
 
   function pickOption(i: number): void {
@@ -310,7 +334,7 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
   // ── keypad ──
 
   function onKey(k: KeypadKey): void {
-    if (done || disposed || spec.form === 'choose') return;
+    if (done || disposed || tiles) return;
     if (k === 'back') {
       typed = typed.slice(0, -1);
       renderSlot();
@@ -327,7 +351,7 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
 
   function solution(): MathTap[] {
     if (done || disposed) return [];
-    if (spec.form === 'choose') return [{ testid: `fact-opt-${Math.max(0, options.indexOf(spec.answer))}` }];
+    if (tiles) return [{ testid: `fact-opt-${Math.max(0, options.indexOf(spec.answer))}` }];
     const taps: MathTap[] = [];
     for (let i = 0; i < typed.length; i += 1) taps.push({ testid: keypadTestid('back') });
     for (const ch of answerText) taps.push({ testid: keypadTestid(ch as KeypadKey) });
@@ -341,7 +365,7 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
    */
   function wrongTap(): MathTap | null {
     if (done || disposed) return null;
-    if (spec.form === 'choose') {
+    if (tiles) {
       const i = options.findIndex((o) => o !== spec.answer);
       return i < 0 ? null : { testid: `fact-opt-${i}` };
     }
@@ -353,7 +377,7 @@ export const createCartGame: MathGameFactory<'fact'> = (env, spec: FactSpec): Ma
 
   function autoAnswer(correct: boolean): void {
     if (done || disposed) return;
-    if (spec.form === 'choose') {
+    if (tiles) {
       const i = correct ? options.indexOf(spec.answer) : options.findIndex((o) => o !== spec.answer);
       pickOption(Math.max(0, i));
       return;

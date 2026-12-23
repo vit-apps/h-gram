@@ -11,7 +11,7 @@
  */
 import type { SaveState } from '../core/types';
 import { BackupError } from './errors';
-import { BACKUP_V1_KEY, restoreState } from './save';
+import { BACKUP_V1_KEY, BACKUP_V2_KEY, backupKeyFor, restoreState } from './save';
 import { AUDIO_STORE, MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
 import { listAudioIds } from './audio-store';
 
@@ -103,19 +103,22 @@ export async function importBackup(db: IDBDatabase, file: Blob): Promise<SaveSta
   const { state, audio } = await parseBackup(file);
 
   const read = db.transaction(STATE_STORE, 'readonly').objectStore(STATE_STORE);
-  const [previous, hasBackupV1] = await Promise.all([
+  // all reads issued at once, in one transaction
+  const [previous, hasV1, hasV2] = await Promise.all([
     reqResult(read.get(MAIN_KEY)),
     reqResult(read.getKey(BACKUP_V1_KEY)).then((k) => k !== undefined),
+    reqResult(read.getKey(BACKUP_V2_KEY)).then((k) => k !== undefined),
   ]);
+  // importing over an old (v1 / v2) save that was never opened by this version: keep it as backup-v1 / backup-v2
+  const backupKey = backupKeyFor(previous);
+  const hasBackup = backupKey === BACKUP_V1_KEY ? hasV1 : backupKey === BACKUP_V2_KEY ? hasV2 : true;
 
   const tx = db.transaction([STATE_STORE, AUDIO_STORE], 'readwrite');
   const states = tx.objectStore(STATE_STORE);
   const audios = tx.objectStore(AUDIO_STORE);
   if (previous !== undefined) states.put(previous, `pre-import-${Date.now()}`);
-  // importing over a v1 save that was never opened by this version: keep it as backup-v1 (once, never replaced)
-  if (!hasBackupV1 && typeof previous === 'object' && previous !== null && (previous as { version?: unknown }).version === 1) {
-    states.put(previous, BACKUP_V1_KEY);
-  }
+  // (once, never replaced)
+  if (backupKey && !hasBackup) states.put(previous, backupKey);
   states.put(state, MAIN_KEY);
   audios.clear();
   for (const [id, blob] of audio) audios.put(blob, id);

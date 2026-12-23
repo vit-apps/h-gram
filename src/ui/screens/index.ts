@@ -20,6 +20,10 @@ import { skinsScreen } from './skins';
 import { splashScreen } from './splash';
 import { worldScreen } from './world';
 import { parentMathScreen } from './parents/math';
+import { mathTableScreen } from './math-table';
+import { mathJumpScreen } from './math-jump';
+import { citadelScreen } from './citadel';
+import { citadelStationScreen } from './citadel-station';
 
 export const GAME_SCREENS: Partial<Record<ScreenId, ScreenFactory>> = {
   splash: splashScreen,
@@ -42,6 +46,11 @@ export const GAME_SCREENS: Partial<Record<ScreenId, ScreenFactory>> = {
   'math-boss': mathBossScreen,
   'math-ride': mathRideScreen,
   'math-order': mathOrderScreen,
+  // phase 2 (plan 2026-12-23 §A.6)
+  'math-table': mathTableScreen,
+  'math-jump': mathJumpScreen,
+  citadel: citadelScreen,
+  'citadel-station': citadelStationScreen,
 };
 
 /** Parents' screens registered here rather than in parents/index.ts (owned by the parents' area builders). */
@@ -53,6 +62,7 @@ export const ALL_SCREEN_IDS: readonly ScreenId[] = [
   'splash', 'onboarding', 'world', 'mining', 'crafting', 'inventory', 'night', 'boss', 'recovery', 'quest',
   'achievements', 'skins', 'share', 'map', 'event',
   'math-mining', 'math-boss', 'math-ride', 'math-order',
+  'math-table', 'math-jump', 'citadel', 'citadel-station',
   'parent-gate', 'parent-home', 'parent-lists', 'parent-list-edit', 'parent-progress', 'parent-settings', 'parent-guide',
   'parent-math',
 ];

@@ -8,7 +8,13 @@ import type { FactStep, MathExerciseRef, MathExerciseSpec, MathItem, MathStep } 
 import { FACT_LADDER, MATH_LADDER } from '../core/types';
 import { mathCatalog } from './catalog';
 import { checkColumn, columnEntries, genColumn } from './column';
-import { checkCompare, genCompare } from './compare';
+import { checkCompare, checkOrder, genCompare } from './compare';
+import { checkOps, genOps, opsStep } from './ops';
+import { checkPoly, checkPolyPart, genPoly } from './poly';
+import { checkRect, checkRectPart, genRect } from './rect';
+import { checkRound, checkRoundPart, genRound } from './round';
+import { checkTable, genTable } from './table';
+import { checkWord, checkWordPart, genWord } from './word';
 import { checkFact, genFact } from './facts';
 import { levelDef } from './ladders';
 import { checkTower, genTower, towerEntries } from './tower';
@@ -41,7 +47,14 @@ export function createMathRegistry(): MathRegistry {
       case 'sub': return genColumn(r, def);
       case 'mul': return genTower(r, def);
       case 'cmp': return genCompare(r, def);
-      case 'fadd': return genWell(r, def);
+      case 'fadd':
+      case 'fsub':
+      case 'fmix': return genWell(r, def);
+      case 'round': return genRound(r, def);
+      case 'rect': return genRect(r, def);
+      case 'poly': return genPoly(r, def);
+      case 'ops': return genOps(r, def);
+      case 'word': return genWord(r, def);
     }
   };
 
@@ -56,10 +69,27 @@ export function createMathRegistry(): MathRegistry {
         case 'fact': return checkFact(spec, answer);
         case 'compare': return checkCompare(spec, answer);
         case 'well': return checkWell(spec, answer);
+        case 'order': return checkOrder(spec, answer);
+        case 'table': return checkTable(spec, answer);
+        case 'rect': return checkRect(spec, answer);
+        case 'poly': return checkPoly(spec, answer);
+        case 'ops': return checkOps(spec, answer);
+        case 'round': return checkRound(spec, answer);
+        case 'word': return checkWord(spec, answer);
       }
     },
     entries(spec) {
       return spec.game === 'column' ? columnEntries(spec) : towerEntries(spec);
     },
+    generateTable: genTable,
+    checkPart(spec, index, value) {
+      switch (spec.game) {
+        case 'rect': return checkRectPart(spec, index, value);
+        case 'poly': return checkPolyPart(spec, index, value);
+        case 'round': return checkRoundPart(spec, index, value);
+        case 'word': return checkWordPart(spec, index, value);
+      }
+    },
+    opsStep,
   };
 }

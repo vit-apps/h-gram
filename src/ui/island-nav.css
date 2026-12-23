@@ -46,25 +46,53 @@
 .island-path { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
 .island-path .biome { min-block-size: 76px; }
 .path-link { align-self: center; inline-size: 10px; block-size: 14px; background: #7a4a2a; border-inline: 2px solid var(--edge); }
+/* a card and the jump button under it (a sibling, never a button inside a button) */
+.biome-wrap { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-inline-size: 0; }
+.biome-wrap > .biome { flex: 1 1 auto; }
+.biome-jump { min-block-size: 48px; font-size: 16px; padding-block: 2px; }
+.biome-jump .btn-ico { font-size: 20px; }
+/* the ✨ dot: this biome grew new levels and its boss is back */
+.awake-dot {
+  background: rgba(232, 185, 58, 0.95); border-color: var(--gold-hi); color: #2b1d00; font-weight: 800;
+  animation: dot-bob 1.4s ease-in-out infinite;
+}
 .path-fork { display: flex; flex-direction: column; align-items: stretch; }
-/* the stem and the bridge over the two branches: a "⊓" drawn with borders */
-.fork-split { align-self: center; inline-size: 50%; block-size: 22px; border: 6px solid #7a4a2a; border-block-end: 0; box-sizing: border-box; position: relative; }
+/* the stem and the bridge over the branches: a "⊓" drawn with borders. Its ends sit over the first and last lane centres:
+   with N equal columns that is (N - 1) / N of the width (50% for two lanes, two thirds for three). */
+.fork-split {
+  align-self: center; inline-size: calc(100% * (var(--lanes, 2) - 1) / var(--lanes, 2)); block-size: 22px;
+  border: 6px solid #7a4a2a; border-block-end: 0; box-sizing: border-box; position: relative;
+}
 .fork-split::before { content: ""; position: absolute; inset-inline-start: calc(50% - 5px); inset-block-start: -14px; inline-size: 10px; block-size: 14px; background: #7a4a2a; }
-.fork-branches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.biome-compact { flex-direction: column; align-items: stretch; text-align: center; gap: 4px; min-block-size: 112px; padding-block: 8px; }
+/* and the same bridge turned over, where the lanes meet again (the village) */
+.fork-merge {
+  align-self: center; inline-size: calc(100% * (var(--lanes, 2) - 1) / var(--lanes, 2)); block-size: 22px;
+  border: 6px solid #7a4a2a; border-block-start: 0; box-sizing: border-box; position: relative;
+}
+.fork-merge::after { content: ""; position: absolute; inset-inline-start: calc(50% - 5px); inset-block-end: -14px; inline-size: 10px; block-size: 14px; background: #7a4a2a; }
+.fork-branches { display: grid; grid-template-columns: repeat(var(--lanes, 2), minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.fork-lane { display: flex; flex-direction: column; align-items: stretch; min-inline-size: 0; }
+/* a short lane (the temple) stretches to the bottom, so every lane reaches the merge bar */
+.fork-lane > .biome-wrap:last-child { flex: 1 1 auto; }
+.biome-compact { flex-direction: column; align-items: stretch; text-align: center; gap: 4px; min-block-size: 112px; padding: 8px 4px; }
 .biome-compact .biome-icon { font-size: 32px; align-self: center; }
 .biome-compact .biome-info { align-items: stretch; }
 .biome-compact .biome-name { font-size: 17px; }
 .biome-compact .biome-blurb { display: none; }
 .biome-compact .biome-tag { flex-direction: row; justify-content: center; flex-wrap: wrap; align-items: center; }
 .biome-preview { cursor: default; }
-/* the math path is long (three cards and a fork): keep every card to one short row so it fits a 360x640 screen */
+/* the math path is long (three cards, a fork of three lanes, the village): short rows, and it scrolls */
 .island-path[data-island="math"] .biome { min-block-size: 64px; padding-block: 6px; }
 .island-path[data-island="math"] .biome-name { font-size: 17px; }
 .island-path[data-island="math"] .biome-icon { font-size: 32px; }
 .island-path[data-island="math"] .biome:not(.biome-current) .biome-blurb { display: none; }
 .island-path[data-island="math"] .biome-compact { min-block-size: 104px; }
-.island-path[data-island="math"] .biome-compact .biome-name { font-size: 15px; }
+/* three lanes on 360 px are about 100 px each: the name wraps, the chips stack */
+.island-path[data-island="math"] .biome-compact .biome-name { font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.island-path[data-island="math"] .biome-compact .biome-words { font-size: 12px; line-height: 1.2; }
+.island-path[data-island="math"] .biome-compact .chip { font-size: 11px; padding-inline: 4px; }
+.island-path[data-island="math"] .biome-jump { min-block-size: 48px; }
+.island-path[data-island="math"] .fork-lane .biome-jump { font-size: 13px; gap: 2px; padding-inline: 2px; }
 
 /* the big switch button, always in reach under a long path */
 .switch-host {
@@ -135,8 +163,21 @@
 @keyframes finger-poke { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .island-dot, .digit-hint-finger, .portal-swirl, .portal-spark { animation: none; }
+  .island-dot, .awake-dot, .digit-hint-finger, .portal-swirl, .portal-spark { animation: none; }
 }
+
+/* ───────── world HUD: the table grid and the citadel button (phase 2) ───────── */
+
+.btn-keyed { position: relative; }
+/* the citadel key count: a gold coin on the button's top corner */
+.btn-badge {
+  position: absolute; inset-block-start: -8px; inset-inline-end: -4px; min-inline-size: 22px; block-size: 22px; padding-inline: 4px;
+  display: grid; place-items: center; font-size: 13px; font-weight: 800; line-height: 1; pointer-events: none;
+  color: #2b1d00; background: var(--gold); border: 2px solid var(--edge); border-radius: 999px;
+}
+.btn-badge::before { content: "🔑"; font-size: 9px; margin-inline-end: 1px; }
+.btn-badge-empty { background: #6b665c; color: var(--ink-dim); }
+.actions .btn[hidden] { display: none; }
 
 /* the gear keeps its 48 px tap target; the island chip gives way first */
 .world-top .gear, .world-top .hud { flex: none; }

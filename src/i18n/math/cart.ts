@@ -12,6 +12,7 @@ export const MATH_CART = {
     choose: 'איזו תשובה נכונה?',
     type: 'כתבו את התוצאה',
     missing: 'איזה מספר חסר?',
+    divide: 'כמה יוצא בחילוק?',
   },
 
   /** Screen-reader labels of the equation. */
@@ -21,6 +22,8 @@ export const MATH_CART = {
     a: (known: number | string, product: number | string): string => `כמה כפול ${known} שווה ${product}`,
     b: (known: number | string, product: number | string): string => `${known} כפול כמה שווה ${product}`,
   },
+  /** Division fact "42 : 6 = ?": the spoken order matches the visual one (product, divisor, the unknown last). */
+  askDivide: (product: number | string, divisor: number | string): string => `${product} חלקי ${divisor} שווה כמה`,
   answerSlot: 'התשובה שלכם',
   option: (n: number | string): string => `תשובה ${n}`,
 

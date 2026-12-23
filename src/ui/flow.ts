@@ -8,23 +8,28 @@
  */
 import type { AppCtx, BossKind, MobView } from '../app/contracts';
 import type {
-  AchievementId, AnyBiomeId, BiomeId, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec, ExerciseType,
-  ItemProgress, MathExerciseSpec, SaveState,
+  AchievementId, AnyBiomeId, BiomeId, CitadelStation, ContentItem, ExerciseContext, ExerciseOutcome, ExerciseSpec,
+  ExerciseType, ItemProgress, MathExerciseSpec, SaveState,
 } from '../core/types';
 import { MAX_HEARTS } from '../core/types';
 import { addXp } from '../core/economy';
 import { exerciseTypeFor, newProgress, recoveryType } from '../core/mastery';
 import { generateExercise } from '../core/exercises/generate';
+import type { GenerateCtx } from '../core/exercises/generate';
+import { grantCitadelKey, openStations } from '../core/citadel';
 import { gainHeart, loseHeart, mustRest } from '../core/hearts';
 import { checkAchievements, recordExercise } from '../core/progression';
 import type { AchievementHints } from '../core/progression';
 import { heartsAtStake } from '../core/hearts';
 import { NO_PUZZLE } from '../content/puzzle-exclusions';
+import { misconceptionDistractors } from '../content/misconceptions';
 import { exploreOf, maybeSpawnOre, pruneExplore } from '../core/explore';
 import { dailyEventReady, grantBossMap, offerDailyEvent } from '../core/events';
 import { pruneNight, shouldStartNight, startNight } from '../core/scheduler';
 import { isFastMob, onTimedWrong, onTimeout, recordTimerSample, timerKeyOf } from '../core/timer';
 import { ACHIEVEMENTS, G } from '../i18n/he-game';
+import { CITADEL_COMMON } from '../i18n/citadel/common';
+import { MATH_FLOWS } from '../i18n/math/flows';
 import { itemIdOfMob, mobIdFor, mobKindFor, xpInfo } from './format';
 import { fuseFor, islandPool, knownPool, mobBadge } from './math-flow';
 import { showDialog } from './components/dialog';
@@ -64,9 +69,17 @@ export function progressOf(ctx: AppCtx, item: ContentItem): ItemProgress {
   return ctx.store.get().progress[item.id] ?? newProgress(ctx.now());
 }
 
+/**
+ * What the core needs to build a word exercise. The app injects the named-misconception rules (ADR-0054): the core
+ * never imports content, and without this hook the distractors are phase-1 `misspell` output.
+ */
+export function generateCtxOf(ctx: AppCtx): GenerateCtx {
+  return { rng: ctx.rng, pool: ctx.content.all(), tts: ctx.tts.available(), misconceptions: misconceptionDistractors };
+}
+
 export function makeSpec(ctx: AppCtx, item: ContentItem, type?: ExerciseType): ExerciseSpec {
   const t = type ?? exerciseTypeFor(item, ctx.store.get().progress[item.id]);
-  return generateExercise(item, t, { rng: ctx.rng, pool: ctx.content.all(), tts: ctx.tts.available() });
+  return generateExercise(item, t, generateCtxOf(ctx));
 }
 
 export function toastAchievements(ctx: AppCtx, ids: readonly AchievementId[]): void {
@@ -325,10 +338,53 @@ export const BOSS_BY_BIOME: Record<AnyBiomeId, BossKind> = {
   valley: 'thunder-engine',
   towers: 'tower-warden',
   wells: 'well-spirit',
+  falls: 'mist-serpent',
+  farm: 'raging-bull',
+  temple: 'web-weaver',
+  village: 'trickster-merchant',
 };
 
 export function currentBossKind(ctx: AppCtx): BossKind {
   return BOSS_BY_BIOME[ctx.store.get().biomes.current];
+}
+
+// ───────────── the citadel after a word round (phase 2) ─────────────
+
+export interface CitadelRoundResult {
+  /** A key was added (one per finished round, at most CITADEL.maxKeys). */
+  key: boolean;
+  /** Stations that opened now, in order. */
+  opened: CitadelStation[];
+}
+
+/**
+ * After the summary of a finished word-island mining round (any score): open the stations whose boss was beaten
+ * or whose fast lane is met, then give one key (up to 3). The stations come first, so the round that opens the
+ * citadel already pays its first key. A built-in word is the only thing a fast lane counts (core/citadel.ts).
+ * No keys on the math island, and none before the citadel exists (the core decides both).
+ */
+export function afterWordRound(ctx: AppCtx): CitadelRoundResult {
+  const out: CitadelRoundResult = { key: false, opened: [] };
+  let earned: AchievementId[] = [];
+  ctx.store.update((s) => {
+    out.opened = openStations(s, ctx.content.all());
+    out.key = grantCitadelKey(s);
+    earned = checkAchievements(s, ctx.now());
+  });
+  toastAchievements(ctx, earned);
+  return out;
+}
+
+/** Say what `afterWordRound` did: a toast and a sound for each opened station and for the key. */
+export function announceCitadel(ctx: AppCtx, r: CitadelRoundResult): void {
+  for (const station of r.opened) {
+    ctx.audio.sfx('unlock');
+    ctx.toast(MATH_FLOWS.citadel.stationOpened(CITADEL_COMMON.stations[station]));
+  }
+  if (r.key) {
+    ctx.audio.sfx('key');
+    ctx.toast(MATH_FLOWS.citadel.keyEarned);
+  }
 }
 
 // ───────────── special events (ADR-0042) ─────────────

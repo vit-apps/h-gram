@@ -228,5 +228,13 @@ export const HE_PARENT = {
     prefix: 'אותיות שימוש',
     'plural-suffix': 'סיומות ים / ות',
     basic: 'תרגול כללי',
+    root: 'שורש ומשפחת מילים',
+    binyan: 'בניינים וצורות פועל',
+    'prefix-merge': 'ה׳ הידיעה אחרי ב, כ, ל',
+    smichut: 'סמיכות (בית הספר)',
+    possessive: 'כינויי שייכות (שלכם, חבריו)',
+    homophone: 'מילים שנשמעות דומה (עם / אם)',
+    'final-inflect': 'אותיות סופיות בהטיה ובצירופים',
+    'mater-edge': 'כתיב מלא: מקרים מיוחדים (הייתה, קווים)',
   } satisfies Record<SpellTag, string>,
 } as const;

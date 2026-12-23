@@ -14,6 +14,18 @@
  * (a "high-five" chime), and the middle button turns into the sign > < =. A wrong tap shakes softly in red
  * and shows the truth the same way; choosing the fraction with the bigger מכנה adds a kind one-line reminder.
  *
+ * Phase 2 (cmp.6, cmp.7):
+ *   halfLine  (cmp.6 at guided/plain) a glowing ½ line is drawn across both bars, and the bars are visible from
+ *             the start (a covered bar would make the line meaningless); at solo the line is gone and the bars are covered.
+ *   form 'sign' (cmp.7) the two fractions are display only, and the child taps one of three sign tiles < = >
+ *             that sit between them. The whole row is an isolated LTR run (dir="ltr" + unicode-bidi: isolate, on the row,
+ *             the tile group and every glyph), because < and > are mirrored characters in an RTL run. `>` is
+ *             'left' (the left fraction is bigger), `<` is 'right', `=` is 'equal' (SIGN_CHOICE). After the answer an
+ *             equation line "3/4 > 5/8" proves it. A miss shows the one generic line of MATH_FEEDBACK_EXTRA.signHelp.
+ *
+ * Testids: cmp-left cmp-right cmp-equal (pick) | cmp-left cmp-right (display) cmp-sign-lt cmp-sign-eq cmp-sign-gt
+ *   cmp-signs cmp-equation (sign) | cmp-bar-left cmp-bar-right cmp-crown-* cmp-sign cmp-note cmp-half-left cmp-half-right.
+ *
  * The right/wrong verdict always comes from ctx.math.check; this file never decides what the answer is
  * (it only reads spec.answer to know what to show after a miss). Never a focusable input; the row is dir="ltr".
  */
@@ -28,6 +40,16 @@ type Side = 'left' | 'right';
 type Choice = Side | 'equal';
 
 const SIGN: Record<Choice, string> = { left: '>', right: '<', equal: '=' };
+/** The sign form's mapping: `>` means the left fraction is bigger, `<` the right one, `=` they are equal. */
+export const SIGN_CHOICE = { '>': 'left', '<': 'right', '=': 'equal' } as const satisfies Record<string, Choice>;
+export type SignGlyph = keyof typeof SIGN_CHOICE;
+export const signToChoice = (sign: SignGlyph): Choice => SIGN_CHOICE[sign];
+export const choiceToSign = (choice: Choice): SignGlyph => SIGN[choice] as SignGlyph;
+/** The tiles from left to right, as printed (and as laid out in the LTR row). */
+export const SIGN_TILES: readonly { sign: SignGlyph; key: 'lt' | 'eq' | 'gt' }[] = [
+  { sign: '<', key: 'lt' }, { sign: '=', key: 'eq' }, { sign: '>', key: 'gt' },
+];
+const TILE_KEY: Record<Choice, 'lt' | 'eq' | 'gt'> = { right: 'lt', equal: 'eq', left: 'gt' };
 const OTHER: Record<Side, Side> = { left: 'right', right: 'left' };
 /** How long the "flipping in" class stays on a revealed picture. */
 const FLIP_MS = 400;
@@ -50,7 +72,9 @@ function partsOf(f: Fraction): { total: number; on: number } {
 
 export const createCompareGame: MathGameFactory<'compare'> = (env, spec: CompareSpec): MathGameUi => {
   const { ctx } = env;
-  const symbols = spec.view === 'symbols';
+  const signForm = spec.form === 'sign';
+  /** The ½ line needs visible bars, so a half-line exercise never covers them. */
+  const symbols = spec.view === 'symbols' && !spec.halfLine;
   const numerals = spec.view !== 'picture';
 
   let done = false;
@@ -64,7 +88,7 @@ export const createCompareGame: MathGameFactory<'compare'> = (env, spec: Compare
 
   // ── DOM ──
 
-  interface SideView { btn: HTMLButtonElement; wrap: HTMLElement; crown: HTMLElement }
+  interface SideView { btn: HTMLElement; wrap: HTMLElement; crown: HTMLElement }
 
   function buildSide(side: Side, f: Fraction): SideView {
     const { total, on } = partsOf(f);
@@ -74,17 +98,20 @@ export const createCompareGame: MathGameFactory<'compare'> = (env, spec: Compare
     }
     const wrap = h('div', { class: 'cmp-bar-wrap', testid: `cmp-bar-${side}`, 'data-covered': symbols ? 'true' : 'false' },
       bar,
+      spec.halfLine
+        ? h('div', { class: 'cmp-half', testid: `cmp-half-${side}`, role: 'img', 'aria-label': T.halfAria },
+          h('span', { class: 'cmp-half-tag', dir: 'ltr', 'aria-hidden': 'true' }, T.halfLabel))
+        : null,
       symbols ? h('div', { class: 'cmp-cover', role: 'img', 'aria-label': T.coverAria }, '?') : null,
     );
     const crown = h('span', { class: 'cmp-crown', testid: `cmp-crown-${side}`, hidden: true, role: 'img', 'aria-label': T.crownAria }, markup(CROWN_SVG));
-    const btn = h('button', {
-      type: 'button',
-      class: 'cmp-side',
-      tabindex: '-1',
+    // the sign form shows the fractions only; the child taps the sign tiles between them
+    const btn = h(signForm ? 'div' : 'button', {
+      ...(signForm ? { role: 'group' } : { type: 'button', tabindex: '-1', onclick: () => choose(side) }),
+      class: ['cmp-side', signForm && 'cmp-static'],
       testid: `cmp-${side}`,
       'data-side': side,
       'aria-label': T.sideAria(f.n, f.d),
-      onclick: () => choose(side),
     },
       crown,
       wrap,
@@ -107,19 +134,44 @@ export const createCompareGame: MathGameFactory<'compare'> = (env, spec: Compare
     'aria-label': T.equalAria,
     onclick: () => choose('equal'),
   }, h('span', { class: 'cmp-equal-label' }, T.equalButton));
+
+  // The sign form: < = > in an isolated LTR group (the glyphs are mirrored characters; an RTL run would flip them)
+  const signBtns = {} as Record<Choice, HTMLButtonElement>;
+  const signsGroup = h('div', { class: 'cmp-signs', testid: 'cmp-signs', dir: 'ltr', role: 'group', 'aria-label': T.signsAria },
+    ...SIGN_TILES.map(({ sign, key }) => {
+      const choice = signToChoice(sign);
+      const btn = h('button', {
+        type: 'button',
+        class: 'cmp-sign-tile',
+        tabindex: '-1',
+        dir: 'ltr',
+        testid: `cmp-sign-${key}`,
+        'data-sign': sign,
+        'data-choice': choice,
+        'aria-label': T.signAria[choice],
+        onclick: () => choose(choice),
+      }, h('span', { class: 'cmp-sign-glyph', dir: 'ltr', 'aria-hidden': 'true' }, sign));
+      signBtns[choice] = btn;
+      return btn;
+    }));
+  const equationEl = h('div', { class: 'cmp-eq-line', testid: 'cmp-equation', dir: 'ltr' });
   // Hebrew sentences (with ! and ?) keep their own RTL direction inside the LTR stage; only the numbers and signs are LTR
   const noteEl = h('div', { class: 'cmp-note', testid: 'cmp-note', dir: 'rtl', role: 'status', 'aria-live': 'polite' });
 
-  const root = h('div', { class: 'cmp-game', dir: 'ltr', 'data-view': spec.view },
-    h('div', { class: 'cmp-hint', dir: 'rtl' }, T.hint[spec.view]),
-    h('div', { class: 'cmp-row', dir: 'ltr' }, views.left.btn, equalBtn, views.right.btn),
+  const hintText = signForm ? T.signHint : spec.halfLine ? T.halfHint : T.hint[spec.view];
+  const root = h('div', { class: 'cmp-game', dir: 'ltr', 'data-view': spec.view, 'data-form': signForm ? 'sign' : 'pick', 'data-half': spec.halfLine ? 'true' : 'false' },
+    h('div', { class: 'cmp-hint', dir: 'rtl' }, hintText),
+    h('div', { class: 'cmp-row', dir: 'ltr' }, views.left.btn, signForm ? signsGroup : equalBtn, views.right.btn),
+    signForm ? equationEl : null,
     noteEl,
   );
   env.stage.appendChild(root);
   env.keypad(false);
 
-  const buttons = [views.left.btn, equalBtn, views.right.btn];
-  const tileOf = (c: Choice): HTMLButtonElement => (c === 'equal' ? equalBtn : views[c].btn);
+  const buttons: HTMLButtonElement[] = signForm
+    ? SIGN_TILES.map(({ sign }) => signBtns[signToChoice(sign)])
+    : [views.left.btn as HTMLButtonElement, equalBtn, views.right.btn as HTMLButtonElement];
+  const tileOf = (c: Choice): HTMLElement => (signForm ? signBtns[c] : c === 'equal' ? equalBtn : views[c].btn);
 
   // ── the answer (all synchronous: a tap reacts within the same frame) ──
 
@@ -141,12 +193,22 @@ export const createCompareGame: MathGameFactory<'compare'> = (env, spec: Compare
         later(() => v.wrap.classList.remove('is-flipping'), FLIP_MS);
       }
     }
+    if (signForm) {
+      // the tiles stay; the right one glows, and the equation line proves it (read left to right, one isolated run)
+      signBtns[truth].classList.add('is-truth');
+      equationEl.textContent = `${spec.left.n}/${spec.left.d} ${SIGN[truth]} ${spec.right.n}/${spec.right.d}`;
+      return;
+    }
     // the middle button becomes the sign of the relation
     equalBtn.replaceChildren(h('span', { class: 'cmp-sign', testid: 'cmp-sign', dir: 'ltr' }, SIGN[truth]));
     equalBtn.setAttribute('aria-label', T.signAria[truth]);
   }
 
   function caption(truth: Choice, right: boolean, misconception: string | undefined): string {
+    if (signForm) {
+      if (!right) return T.caption.signHelp;
+      return truth === 'equal' ? T.caption.equal : T.caption.signRight;
+    }
     if (truth === 'equal') return right ? T.caption.equal : T.caption.truthEqual;
     if (right) return T.caption.bigger;
     return misconception === 'bigger-denominator-bigger' ? T.caption.biggerDenominator : T.caption.truthBigger;
@@ -180,7 +242,9 @@ export const createCompareGame: MathGameFactory<'compare'> = (env, spec: Compare
       void burstFrom(root, truth === 'equal' ? equalBtn : views[truth].btn, { count: truth === 'equal' ? 22 : 16, palette: PARTICLE_PALETTES.gold, spread: 120 });
     }
     env.entry(right);
-    env.finish(right ? { correct: true, revealed: false } : { correct: false, revealed: false, expected: verdict.verdict === 'wrong' ? verdict.expected : '' });
+    env.finish(right
+      ? { correct: true, revealed: false }
+      : { correct: false, revealed: false, expected: verdict.verdict === 'wrong' ? verdict.expected : '', ...(misconception ? { misconception } : {}) });
   }
 
   // ── test bridge ──
@@ -190,14 +254,17 @@ export const createCompareGame: MathGameFactory<'compare'> = (env, spec: Compare
     return spec.answer === 'equal' ? 'left' : OTHER[spec.answer];
   }
 
+  /** The testid that makes this choice: the sign tile in the sign form, the side or "equal" otherwise. */
+  const tapId = (c: Choice): string => (signForm ? `cmp-sign-${TILE_KEY[c]}` : `cmp-${c}`);
+
   function solution(): MathTap[] {
     if (done || disposed) return [];
-    return [{ testid: `cmp-${spec.answer}` }];
+    return [{ testid: tapId(spec.answer) }];
   }
 
   function wrongTap(): MathTap | null {
     if (done || disposed) return null;
-    return { testid: `cmp-${wrongChoice()}` };
+    return { testid: tapId(wrongChoice()) };
   }
 
   function autoAnswer(correct: boolean): void {

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * The decision records (design/decisions): every ADR has the same header and sections, the numbers are
- * continuous, the README index lists every file exactly once, and the math-island records (0044 to 0052)
+ * continuous, the README index lists every file exactly once, and the math-island records (0044 to 0052) and the
+ * phase-2 records (0054 to 0058: the citadel, save v3, math phase 2, the table monument, the jump challenge)
  * exist, cite real files and point only at records that exist.
  */
 
@@ -15,6 +16,8 @@ const readme = readFileSync(join(DIR, 'README.md'), 'utf8');
 const num = (f: string): number => Number(/^ADR-(\d{4})/.exec(f)![1]);
 
 const MATH_ADRS = [44, 45, 46, 47, 48, 49, 50, 51, 52];
+const P2_ADRS = [54, 55, 56, 57, 58];
+const ALL_MATH_ADRS = [...MATH_ADRS, ...P2_ADRS];
 const SECTIONS = ['## Context', '## Options considered', '## Decision', '## Consequences'];
 
 describe('decision records: structure', () => {
@@ -45,7 +48,7 @@ describe('decision records: structure', () => {
       const t = read(f);
       for (const s of ['## Context', '## Decision', '## Consequences']) expect(t, `${f}: ${s}`).toContain(s);
     }
-    for (const f of files.filter((x) => MATH_ADRS.includes(num(x)))) {
+    for (const f of files.filter((x) => ALL_MATH_ADRS.includes(num(x)))) {
       const t = read(f);
       const at = SECTIONS.map((s) => t.indexOf(s));
       expect(at.every((i) => i >= 0), `${f} has all four sections`).toBe(true);
@@ -54,7 +57,7 @@ describe('decision records: structure', () => {
   });
 
   it('"Decided by" names USER, CALL or the lead in every math record', () => {
-    for (const f of files.filter((x) => MATH_ADRS.includes(num(x)))) {
+    for (const f of files.filter((x) => ALL_MATH_ADRS.includes(num(x)))) {
       const by = /^- \*\*Decided by:\*\* (.+)$/m.exec(read(f))![1]!;
       expect(by, f).toMatch(/USER|CALL|lead/);
     }
@@ -140,5 +143,99 @@ describe('decision records: the math island (ADR-0044 to ADR-0052)', () => {
         if (/^(design|docs)\//.test(rel)) expect(existsSync(join(process.cwd(), rel)), `${f}: ${rel}`).toBe(true);
       }
     }
+  });
+});
+
+describe('decision records: math phase 2 and the citadel (ADR-0054 to ADR-0058)', () => {
+  const p2 = files.filter((f) => P2_ADRS.includes(num(f)));
+  const t = (n: number): string => read(p2.find((f) => num(f) === n)!);
+
+  it('all five exist, dated 2026-12-23 and accepted, and ADR-0053 stays the last record before them', () => {
+    expect(p2.map(num)).toEqual(P2_ADRS);
+    expect(files.map(num).filter((n) => n <= 53).length).toBe(53);
+    for (const f of p2) {
+      expect(read(f), f).toMatch(/^- \*\*Date:\*\* 2026-12-23$/m);
+      expect(read(f), f).toMatch(/^- \*\*Status:\*\* Accepted/m);
+    }
+  });
+
+  it('every one of them has the four sections of the math records, in order, and a USER or CALL decider', () => {
+    for (const f of p2) {
+      const text = read(f);
+      const at = SECTIONS.map((s) => text.indexOf(s));
+      expect(at.every((i) => i >= 0), `${f} has all four sections`).toBe(true);
+      expect([...at].sort((a, b) => a - b), `${f} sections are in order`).toEqual(at);
+      expect(/^- \*\*Decided by:\*\* (.+)$/m.exec(text)![1]!, f).toMatch(/USER|CALL/);
+    }
+  });
+
+  it('ADR-0054 pins the citadel contracts: the ladders stay, citadel items stay out of the word pools', () => {
+    expect(t(54)).toMatch(/No `ExerciseType` is added and no ladder changes/);
+    expect(t(54)).toMatch(/`all\(\)` and `byBiome\(\)`/);
+    expect(t(54)).toMatch(/ScrollDef/);
+    expect(t(54)).toMatch(/StationFactory/);
+    expect(t(54)).toMatch(/pendingMisses/);
+    expect(t(54)).toMatch(/Hearts are never at stake in the citadel/);
+    expect(t(54)).toMatch(/מצודת האתגרים/);
+  });
+
+  it('ADR-0055 pins save v3: the sections, backup-v2 once, version 4 refused, bestTier not seeded', () => {
+    expect(t(55)).toMatch(/`table`/);
+    expect(t(55)).toMatch(/`citadel`/);
+    expect(t(55)).toMatch(/`mathGates`/);
+    expect(t(55)).toMatch(/backup-v2/);
+    expect(t(55)).toMatch(/never overwritten/);
+    expect(t(55)).toMatch(/refuses version 4 or higher/);
+    expect(t(55)).toMatch(/`bestTier` is not seeded/);
+    expect(t(55)).toMatch(/append-only/);
+  });
+
+  it('ADR-0056 pins the math phase-2 contracts: the four biomes, requires, the shared parts shape, the sign rule', () => {
+    for (const b of ['falls', 'farm', 'temple', 'village']) expect(t(56), b).toContain(`\`${b}\``);
+    for (const n of ['מפלי השברים', 'חוות הגדרות', 'היכל הגבישים', 'כפר הסיפורים']) expect(t(56), n).toContain(n);
+    expect(t(56)).toMatch(/requires: \['farm', 'temple'\]/);
+    expect(t(56)).toMatch(/MathPart\[\]/);
+    expect(t(56)).toMatch(/checkPart/);
+    expect(t(56)).toMatch(/unicode-bidi: isolate/);
+    expect(t(56)).toMatch(/200,000/);
+    expect(t(56)).toMatch(/reconcileUnlocks/);
+    expect(t(56)).toMatch(/f-10x10/);
+  });
+
+  it('ADR-0057 pins the anti-farming rules of the table monument', () => {
+    expect(t(57)).toMatch(/pure function of fact progress/);
+    expect(t(57)).toMatch(/`bestTier`/);
+    expect(t(57)).toMatch(/cannot be bought, traded, dropped or crafted/);
+    expect(t(57)).toMatch(/on time only/);
+    expect(t(57)).toMatch(/`rowFails`/);
+    expect(t(57)).toMatch(/first 3 rides each local day/);
+    expect(t(57)).toMatch(/חומת הכפל/);
+    expect(t(57)).toMatch(/f-10x10/);
+  });
+
+  it('ADR-0058 pins the jump challenge and the awakened boss', () => {
+    expect(t(58)).toMatch(/4 of 5 or 5 of 5 pass/);
+    expect(t(58)).toMatch(/hearts not at stake/);
+    expect(t(58)).toMatch(/failedAtRound/);
+    expect(t(58)).toMatch(/refreshAwakened/);
+    expect(t(58)).toMatch(/rematchWon/);
+    expect(t(58)).toMatch(/\+2 emeralds and an apple/);
+    expect(t(58)).toMatch(/Never for facts/);
+  });
+
+  it('the records only cite ADRs that exist, and the design files they point at exist', () => {
+    for (const f of p2) {
+      for (const m of read(f).matchAll(/ADR-(\d{4})/g)) {
+        expect(files.some((x) => x.startsWith(`ADR-${m[1]}`)), `${f} cites ADR-${m[1]}`).toBe(true);
+      }
+      for (const m of read(f).matchAll(/`((?:design|docs)\/[A-Za-z0-9_./-]+\.(?:md|html))`/g)) {
+        expect(existsSync(join(process.cwd(), m[1]!)), `${f}: ${m[1]}`).toBe(true);
+      }
+    }
+  });
+
+  it('the README index names the five records and the plan they come from', () => {
+    for (const n of P2_ADRS) expect(readme, `ADR-00${n}`).toContain(`[ADR-00${n}]`);
+    expect(readme).toContain('design/plans/2026-12-23-math2-spelling-advanced-plan.md');
   });
 });

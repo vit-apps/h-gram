@@ -4,7 +4,9 @@
  */
 
 .well-game {
-  --well: clamp(76px, 14vh, 96px);
+  --well-base: clamp(76px, 14vh, 96px);
+  --well: var(--well-base);
+  --well-gap: 10px;
   --water-a: #3fa0ff;
   --water-b: #7ce04a;
   position: relative;
@@ -22,6 +24,15 @@
   color: var(--ink, #f6eedc);
   touch-action: manipulation;
   user-select: none;
+  container-type: inline-size;
+}
+/* the picture level has two bars above the boxes: its wells are smaller to keep everything on a 360 x 640 screen */
+.well-game[data-ask='picture'] { --well-base: clamp(56px, 10vh, 72px); }
+/* many wells (a mixed first operand) or buckets (an improper fraction) share one row: each shrinks to fit */
+@supports (width: 1cqw) {
+  .well-game {
+    --well: min(var(--well-base), calc((100cqw - (var(--count, 1) - 1) * var(--well-gap)) / var(--count, 1)));
+  }
 }
 
 /* ───── the wells ───── */
@@ -30,7 +41,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 12px;
+  gap: var(--well-gap);
   inline-size: 100%;
   block-size: var(--well);
 }
@@ -61,7 +72,7 @@
   stroke: #0e0b08;
   stroke-width: 1.2;
   transition: fill 0.22s ease-out;
-  transition-delay: calc(var(--i, 0) * 90ms);
+  transition-delay: calc(var(--i, 0) * var(--step, 90ms));
 }
 .well-part.is-full[data-owner='a'] { fill: var(--water-a); }
 .well-part.is-full[data-owner='b'] { fill: var(--water-b); }
@@ -70,6 +81,21 @@
   stroke: #ffe27a;
   stroke-width: 3;
   stroke-linejoin: round;
+}
+/* buckets stand on one line, close together */
+.well-wells[data-kind='bucket'] { align-items: flex-end; gap: 6px; }
+/* a bucket (an improper fraction poured out): the parts are bands from the bottom up */
+.bucket-body { fill: #171310; stroke: #0e0b08; stroke-width: 2; stroke-linejoin: round; }
+.bucket-rim { fill: none; stroke: #bcbec4; stroke-width: 4; stroke-linecap: round; }
+.bucket-handle { fill: none; stroke: #8b8d93; stroke-width: 4; stroke-linecap: round; }
+/* a full bucket is one whole: it glows gold */
+.well-wrap.is-whole .bucket-rim { stroke: #ffe27a; }
+.well-wrap.is-whole { filter: drop-shadow(0 0 5px rgba(255, 226, 122, 0.75)); }
+/* draining: the subtrahend lights up in its colour (data-owner b), then runs out and leaves a dashed outline */
+.well-part.is-drained {
+  stroke: #ff9a84;
+  stroke-width: 1.6;
+  stroke-dasharray: 3 2;
 }
 .well-num {
   font-family: var(--font-clear);
@@ -129,9 +155,61 @@
   border: 1px solid var(--edge, #0e0b08);
   box-sizing: border-box;
 }
+.well-mixed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.well-whole-t {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  font-family: var(--font-clear);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 2px 2px 0 rgba(14, 11, 8, 0.85);
+}
+.well-mixed-a { color: #8fc8ff; }
 .well-frac-a { color: #8fc8ff; }
 .well-frac-b { color: #b6f08a; }
 .well-frac-ans { color: var(--ink, #f6eedc); gap: 2px; }
+
+/* ───── fadd.4: two pictures, each over the boxes of its own fraction ───── */
+.well-eq[data-ask='picture'] { align-items: flex-end; gap: 2px; }
+.well-eq[data-ask='picture'] .well-sign {
+  align-self: flex-end;
+  margin-block-end: 40px;
+  inline-size: 20px;
+}
+.well-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.well-frac-in { gap: 2px; }
+.well-pic {
+  display: flex;
+  gap: 2px;
+  box-sizing: border-box;
+  inline-size: calc(var(--cells, 4) * 11px + 6px);
+  max-inline-size: 100%;
+  block-size: 18px;
+  padding: 2px;
+  background: #171310;
+  border: 2px solid var(--edge, #0e0b08);
+}
+.well-pic-cell {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  background: #243447;
+  border: 1px solid #0e0b08;
+  box-sizing: border-box;
+}
+.well-pic-a .well-pic-cell[data-on='true'] { background: var(--water-a); }
+.well-pic-b .well-pic-cell[data-on='true'] { background: var(--water-b); }
+/* the boxes of a picture fraction take the colour of their water */
+.well-field[data-owner='a'] { color: #8fc8ff; }
+.well-field[data-owner='b'] { color: #b6f08a; }
 
 /* ───── the answer boxes ───── */
 .well-answer {
@@ -338,6 +416,7 @@
 @media (prefers-reduced-motion: reduce) {
   .well-wrap,
   .well-part,
+  .well-part.is-drained,
   .well-rainbow[data-show='true'] { transition: none; }
   .well-field[data-state='active'],
   .well-field[data-state='right'],

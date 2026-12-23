@@ -39,8 +39,9 @@ const EXPECT: Record<number, LevelExpect> = {
 };
 
 describe('the fadd ladder parameters', () => {
-  it('cover exactly fadd.1 … fadd.3', () => {
-    expect(Object.keys(FADD_LEVEL_PARAMS).sort()).toEqual(['fadd.1', 'fadd.2', 'fadd.3']);
+  it('cover fadd.1 … fadd.3 (phase 2 appends fadd.4+, tested in well-p2), and exactly the ladder', () => {
+    expect(Object.keys(FADD_LEVEL_PARAMS).sort().slice(0, 3)).toEqual(['fadd.1', 'fadd.2', 'fadd.3']);
+    expect(Object.keys(FADD_LEVEL_PARAMS).sort()).toEqual(MATH_LEVELS.fadd.map((d) => d.id).sort());
   });
   it('every fadd level in MATH_LEVELS has parameters (once M1 fills the ladder)', () => {
     for (const d of MATH_LEVELS.fadd) expect(FADD_LEVEL_PARAMS[d.id], d.id).toBeDefined();

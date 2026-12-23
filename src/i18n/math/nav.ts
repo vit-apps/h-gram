@@ -6,6 +6,8 @@
  * (an RTL paragraph renders it reversed); "1/4" is safe. Every function takes defaults so the i18n test can call it
  * with a placeholder and get clean text.
  */
+import { CITADEL_COMMON } from '../citadel/common';
+
 export const MATH_NAV = {
   /** The big button under the other island's path. */
   switchTo: 'עוברים לאי',
@@ -30,6 +32,33 @@ export const MATH_NAV = {
   levels: (done = 0, total = 0): string => `${done} מתוך ${total} שלבים`,
   forkLabel: 'שני שבילים. אפשר לבחור לאן ללכת',
 
+  /** Locked biome that needs several bosses (the village): "פותחים אחרי שמנצחים את הבוס של X וגם של Y". */
+  lockedBoth: (first = '', second = ''): string => `נפתח אחרי שמנצחים את הבוס של ${first} וגם של ${second}`,
+
+  /** The diamond-pickaxe jump button on a biome card (math-phase2-gameplay §3.3). */
+  jump: {
+    button: 'קפיצת יהלום',
+    aria: (biome = ''): string => `קפיצת יהלום ב${biome}: חמישה תרגילים קשים כדי לדלג קדימה`,
+  },
+
+  /** The ✨ dot on a beaten biome that grew new levels (the boss is back, stronger). */
+  awake: {
+    dot: 'חדש',
+    aria: (biome = ''): string => `יש שלבים חדשים ב${biome} והבוס חזר`,
+  },
+
+  /** The HUD grid button on the math island (opens the multiplication table). */
+  table: {
+    label: 'לוח כפל',
+    aria: 'פתיחת לוח הכפל',
+  },
+
+  /** The HUD citadel button on the word island, with the key count. */
+  citadel: {
+    label: 'מצודה',
+    aria: (keys = 0): string => `${CITADEL_COMMON.name}, ${CITADEL_COMMON.keyCount(keys)}`,
+  },
+
   /** The island chip on the world HUD (opens the map). */
   chipAria: (island = '', biome = ''): string => `${island}, ${biome}. פתיחת המפה`,
 
@@ -47,6 +76,18 @@ export const MATH_NAV = {
     /** One step to go. */
     bossAlmost: (boss = '', feminine = false): string => `עוד שלב אחד ו${boss} ${feminine ? 'מתעוררת' : 'מתעורר'}`,
     builder: 'הבנאי מחכה עם הזמנה',
+    /** A beaten biome grew new levels and its boss is ready for the rematch. */
+    rematch: (biome = ''): string => `שלבים חדשים! הבוס של ${biome} חזר חזק יותר`,
+    /** A table row has all its blocks at stone: craft it. "7" is the row's number. */
+    tableCraft: (row = 0): string => `אפשר ליצור את שורת ה־${row} בלוח הכפל`,
+    /** Every row is crafted: the last challenge turns the frame into a wall. */
+    tableWindow: 'מוכנים לאתגר האחרון של לוח הכפל',
+    /** Cracked blocks in the table: "אבן אחת" / "3 אבנים". */
+    tableRepair: (count = 1): string => (count === 1 ? 'אבן אחת בלוח הכפל נסדקה. בואו נתקן' : `${count} אבנים בלוח הכפל נסדקו. בואו נתקן`),
+    /** The closest row: "עוד 2 אבנים לשורת ה־5". */
+    tableRow: (row = 0, missing = 1): string => (missing === 1 ? `עוד אבן אחת לשורת ה־${row}` : `עוד ${missing} אבנים לשורת ה־${row}`),
+    /** Word island: one more star on a station tier pays an emerald. */
+    citadelStar: (station = '', tier = ''): string => `עוד כוכב אחד ב${station}, ${tier}, ומקבלים אזמרגד`,
   },
   /** aria-label of the builder's chip on the world (the visible label is MATH_COMMON.builder). */
   builderHere: 'הבנאי מחכה עם הזמנה',

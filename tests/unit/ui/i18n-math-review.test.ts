@@ -119,7 +119,11 @@ describe('math strings: school terms (Israeli curriculum)', () => {
       minuend: 'מחוסר', subtrahend: 'מחסר', difference: 'הפרש', sum: 'סכום', addend: 'מחובר',
       factor: 'גורם', product: 'מכפלה', numerator: 'מונה', denominator: 'מכנה', mixedNumber: 'מספר מעורב',
     });
-    expect(MATH_WELL.fieldNames).toEqual({ whole: 'שלם', n: 'מונה', d: 'מכנה' });
+    expect(MATH_WELL.fieldNames).toEqual({
+      whole: 'שלם', n: 'מונה', d: 'מכנה',
+      // phase 2 (fadd.4, the picture level): the boxes of the two fractions use the same terms
+      an: 'מונה של השבר הראשון', ad: 'מכנה של השבר הראשון', bn: 'מונה של השבר השני', bd: 'מכנה של השבר השני',
+    });
     expect(MATH_OVERLAY.nudge['want-mixed']).toContain(MATH_COMMON.terms.mixedNumber);
   });
 
@@ -151,7 +155,7 @@ describe('math strings: voice (warm, gender-neutral, plural)', () => {
     expect(MATH_COMMON.fastMobNames.ghost).toBe('רוח רפאים זריזה');
     for (const [k, v] of Object.entries(MATH_COMMON.fastMobNames)) if (k !== 'ghost') expect(v, k).toMatch(/ זריז$/);
     expect(MATH_COMMON.fastName('רוח רפאים', true)).toBe('רוח רפאים זריזה');
-    expect([...MATH_COMMON.bossFeminine]).toEqual(['well-spirit']);
+    expect([...MATH_COMMON.bossFeminine]).toEqual(['well-spirit', 'web-weaver']); // phase 2: אורגת הקורים
   });
 
   it('the first-win line names the real reward (2 emeralds and an apple, not a golden apple)', () => {

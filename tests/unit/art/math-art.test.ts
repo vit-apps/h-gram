@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Math island art (block-artist, task ART): 8 blocks, 5 bosses, 5 skins, island palettes, UI SVGs.
+ * Math island art (block-artist, tasks ART and ART2): 14 blocks, 9 bosses, 10 skins, island palettes, UI SVGs.
  * Properties only (shape, palette, identity features, determinism); the fun review judges the look.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -17,13 +17,22 @@ import {
 
 import { cubeRaster } from '../../../src/art/icons';
 
-const MATH_BLOCKS: MathBlockId[] = ['number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass'];
-const MATH_BOSSES: MathBossKind[] = ['digit-golem', 'borrow-crow', 'thunder-engine', 'tower-warden', 'well-spirit'];
-const MATH_SKINS: MathSkinId[] = ['digit-miner', 'canyon-ranger', 'rail-rider', 'tower-builder', 'well-keeper'];
-const WORD_BOSSES: BossKind[] = ['sand-worm', 'treant', 'yeti', 'stone-giant', 'cave-dragon', 'fire-king'];
-const WORD_SKINS: SkinId[] = ['classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut'];
+const MATH_BLOCKS: MathBlockId[] = [
+  'number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass',
+  'cascade-stone', 'hay', 'crystal', 'temple-stone', 'market-stall', 'number-lamp',
+];
+const MATH_BOSSES: MathBossKind[] = [
+  'digit-golem', 'borrow-crow', 'thunder-engine', 'tower-warden', 'well-spirit',
+  'mist-serpent', 'raging-bull', 'web-weaver', 'trickster-merchant',
+];
+const MATH_SKINS: MathSkinId[] = [
+  'digit-miner', 'canyon-ranger', 'rail-rider', 'tower-builder', 'well-keeper',
+  'falls-diver', 'fence-builder', 'beam-keeper', 'village-hero', 'table-master',
+];
+const WORD_BOSSES: BossKind[] = ['sand-worm', 'treant', 'yeti', 'stone-giant', 'cave-dragon', 'fire-king', 'ink-dragon'];
+const WORD_SKINS: SkinId[] = ['classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut', 'citadel-knight'];
 const WORD_BIOMES: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
-const MATH_BIOMES = ['quarry', 'canyon', 'valley', 'towers', 'wells'] as const;
+const MATH_BIOMES = ['quarry', 'canyon', 'valley', 'towers', 'wells', 'falls', 'farm', 'temple', 'village'] as const;
 const MOBS: MobKind[] = ['slime', 'skeleton', 'spider', 'zombie', 'ghost', 'golem'];
 
 // ───────────── helpers ─────────────
@@ -160,7 +169,7 @@ describe('math blocks', () => {
     expect(colours.size, `${id} colours`).toBeLessThanOrEqual(18);
   });
 
-  it('only water-glass is transparent; every other math block is fully opaque', () => {
+  it('only water-glass is transparent; every other math block is fully opaque; only the crystal and the number lamp glow', () => {
     for (const id of MATH_BLOCKS) {
       const b = ART.blocks[id];
       const holes = (['top', 'side', 'bottom'] as const).some((f) => b[f].rows.some((r) => r.includes('.')));
@@ -172,7 +181,8 @@ describe('math blocks', () => {
         expect(holes, `${id} has holes`).toBe(false);
       }
       expect(b.cross, id).toBeFalsy();
-      expect(b.emissive, id).toBeFalsy();
+      if (id === 'crystal' || id === 'number-lamp') expect(b.emissive, id).toBe(true);
+      else expect(b.emissive, id).toBeFalsy();
     }
   });
 
@@ -205,7 +215,7 @@ describe('math blocks', () => {
     expect(tops.size).toBe(MATH_BLOCKS.length);
   });
 
-  it('a child can tell the eight blocks apart: average side colours differ pairwise', () => {
+  it('a child can tell the fourteen blocks apart: average side colours differ pairwise', () => {
     const colours = MATH_BLOCKS.map((id) => avg(ART.blocks[id].side));
     for (let i = 0; i < colours.length; i++) {
       for (let j = i + 1; j < colours.length; j++) {
@@ -218,6 +228,9 @@ describe('math blocks', () => {
     const pairs: Array<[MathBlockId, BlockId]> = [
       ['number-stone', 'stone'], ['number-stone', 'sandstone'], ['terracotta', 'brick'], ['beam', 'planks'], ['beam', 'wood'],
       ['slate', 'stone'], ['well-stone', 'stone'], ['rock-band', 'sandstone'], ['water-glass', 'glass'], ['rail', 'stone'],
+      ['cascade-stone', 'stone'], ['cascade-stone', 'ice'], ['hay', 'wool-yellow'], ['hay', 'sand'], ['crystal', 'diamond-block'], ['crystal', 'ice'],
+      ['temple-stone', 'stone'], ['temple-stone', 'lava-rock'], ['market-stall', 'wool-red'], ['market-stall', 'brick'], ['market-stall', 'planks'],
+      ['number-lamp', 'glow-stone'], ['number-lamp', 'lantern'],
     ];
     for (const [m, w] of pairs) {
       expect(dist(avg(ART.blocks[m].side), avg(ART.blocks[w].side)), `${m} vs ${w}`).toBeGreaterThanOrEqual(14);
@@ -326,21 +339,21 @@ describe('math bosses', () => {
     expect(m.parts.length).toBeLessThanOrEqual(34);
   });
 
-  it('all five differ from each other and from the six word bosses', () => {
+  it('all nine differ from each other, from the six word bosses and from the ink dragon', () => {
     const sig = [...MATH_BOSSES, ...WORD_BOSSES].map((k) => JSON.stringify(ART.bosses[k]));
-    expect(new Set(sig).size).toBe(11);
+    expect(new Set(sig).size).toBe(MATH_BOSSES.length + WORD_BOSSES.length);
     const portraits = MATH_BOSSES.map((k) => bossPortraitSvg(k));
-    expect(new Set(portraits).size).toBe(5);
+    expect(new Set(portraits).size).toBe(MATH_BOSSES.length);
     portraits.forEach((p, i) => checkSvg(p, `portrait ${MATH_BOSSES[i]}`));
   });
 
   it('are friendly: big white-and-dark eyes on a face, no pure black, no scary red/black mix', () => {
-    const faces: Record<MathBossKind, string> = {
+    const faces: Partial<Record<BossKind, string>> = {
       'digit-golem': 'head', 'borrow-crow': 'head', 'thunder-engine': 'boiler', 'tower-warden': 'head', 'well-spirit': 'head',
     };
-    for (const k of MATH_BOSSES) {
+    for (const k of [...MATH_BOSSES, 'ink-dragon'] as BossKind[]) {
       const m = ART.bosses[k];
-      const f = part(m, faces[k]).faces.front!;
+      const f = part(m, faces[k] ?? 'head').faces.front!;
       expect(countColour(f, (c) => c === '#ffffff'), `${k} eye whites`).toBeGreaterThanOrEqual(6);
       expect(countColour(f, (c) => lum(c) < 70), `${k} pupils`).toBeGreaterThanOrEqual(4);
       expect(allColours(m).map((c) => c.toLowerCase()), `${k} black`).not.toContain('#000000');
@@ -447,10 +460,10 @@ describe('math skins', () => {
     expect(ART.avatar(s)).toBe(m);
   });
 
-  it('every one of the 14 skins looks different (model and preview)', () => {
+  it('every one of the 20 skins looks different (model and preview)', () => {
     const all = [...WORD_SKINS, ...MATH_SKINS];
-    expect(new Set(all.map((s) => JSON.stringify(ART.avatar(s)))).size).toBe(14);
-    expect(new Set(all.map((s) => skinPreviewSvg(s))).size).toBe(14);
+    expect(new Set(all.map((s) => JSON.stringify(ART.avatar(s)))).size).toBe(20);
+    expect(new Set(all.map((s) => skinPreviewSvg(s))).size).toBe(20);
     for (const s of MATH_SKINS) checkSvg(skinPreviewSvg(s), `skin ${s}`);
   });
 
@@ -458,7 +471,7 @@ describe('math skins', () => {
     const extras = (s: MathSkinId) => ART.avatar(s).parts.filter((p) => !/^(head|body|arm-[lr]|leg-[lr])$/.test(p.name));
     for (const s of MATH_SKINS) expect(extras(s).length, `${s} accessories`).toBeGreaterThanOrEqual(2);
     const names = MATH_SKINS.map((s) => extras(s).map((p) => p.name).sort().join(','));
-    expect(new Set(names).size, 'accessory sets are all different').toBe(5);
+    expect(new Set(names).size, 'accessory sets are all different').toBe(MATH_SKINS.length);
     const shirt = (s: MathSkinId) => toHex(avg(part(ART.avatar(s), 'body').faces.back!));
     expect(hue(shirt('canyon-ranger'))).toBeLessThanOrEqual(30); // red / ochre
     expect(hue(shirt('rail-rider'))).toBeGreaterThanOrEqual(190); // blue
@@ -533,7 +546,7 @@ describe('islandPalette', () => {
 describe('math biome backgrounds', () => {
   it('each math biome has its own tiled background, different from every word biome', () => {
     const css = [...WORD_BIOMES, ...MATH_BIOMES].map((b) => bgPatternCss(b));
-    expect(new Set(css).size).toBe(11);
+    expect(new Set(css).size).toBe(WORD_BIOMES.length + MATH_BIOMES.length);
     for (const b of MATH_BIOMES) {
       const c = bgPatternCss(b);
       expect(c).toContain('background-image:url(');

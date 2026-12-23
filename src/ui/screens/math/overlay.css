@@ -46,6 +46,14 @@
 .mx-feedback .chip { font-size: 14px; padding-block: 2px; min-block-size: 0; }
 .mx-feedback .feedback-label { font-size: 14px; }
 .mx-feedback .feedback-actions { margin-block-start: 0; }
+/* the one kind line of the misconception: the rule behind the miss, never the word "wrong" */
+.mx-feedback .mx-hint {
+  margin: 0; padding: 6px 10px; max-inline-size: 100%; text-align: center; overflow-wrap: anywhere;
+  font-weight: 700; font-size: 16px; line-height: 1.3; color: #fff4c4;
+  background: rgba(0, 0, 0, 0.35); border-inline-start: 4px solid var(--gold-hi); border-radius: 4px;
+  animation: pop-in 0.25s both;
+}
+@media (max-height: 680px) { .mx-feedback .mx-hint { font-size: 15px; padding-block: 4px; } }
 
 
 /* ───────── top bar: the context chip and the bag ───────── */
@@ -178,6 +186,151 @@
 }
 .mx-scene .sc-flag[data-state="up"]::after { transform: scaleX(1); }
 
+/* ───────── the phase 2 places: the falls, the farm, the temple, the village ───────── */
+/* each one resets the generic cloud look of .sc-a / .sc-b (a drifting white puff) before it draws its own; all are decoration only */
+
+/* the falls (the fraction shelf): two rock walls, a waterfall that runs, foam and mist at the bottom, a rainbow when it is right */
+.mx-scene[data-scene="falls"] { background: linear-gradient(#5b8fcf 0%, #9cc8ea 66%, #2f6f8f 100%); }
+.mx-scene[data-scene="falls"] .sc-a, .mx-scene[data-scene="falls"] .sc-b {
+  inset-block: 0; inline-size: 26%; block-size: auto; opacity: 1; animation: none;
+  background: repeating-linear-gradient(0deg, #6a6a74 0 14px, #50505a 14px 16px), #5d5d68;
+  box-shadow: inset 3px 0 0 rgba(255, 255, 255, 0.12), inset -3px 0 0 rgba(0, 0, 0, 0.3);
+}
+.mx-scene[data-scene="falls"] .sc-a { inset-inline-start: 0; border-inline-end: 5px solid #3c3c46; }
+.mx-scene[data-scene="falls"] .sc-b { inset-inline-end: 0; border-inline-start: 5px solid #3c3c46; }
+.mx-scene[data-scene="falls"] .sc-a::after, .mx-scene[data-scene="falls"] .sc-b::after {
+  content: ""; position: absolute; inset-block-start: 34%; inline-size: 9px; block-size: 14px; background: #7a7a86; border: 2px solid var(--edge); border-radius: 2px;
+}
+.mx-scene[data-scene="falls"] .sc-a::after { inset-inline-end: -9px; }
+.mx-scene[data-scene="falls"] .sc-b::after { inset-inline-start: -9px; }
+.mx-scene[data-scene="falls"] .sc-c {
+  inset-inline: 26%; inset-block: 0; block-size: auto;
+  background: repeating-linear-gradient(180deg, #d4efff 0 8px, #86c9f4 8px 18px, #a6d9f8 18px 26px);
+  border-inline: 3px solid #eaf7ff; animation: mx-fall 0.8s linear infinite;
+}
+.mx-scene[data-scene="falls"] .sc-d {
+  inset-inline: 20%; inset-block-end: 0; block-size: 18%; border-radius: 50% 50% 0 0; transform-origin: 50% 100%;
+  background: radial-gradient(ellipse at 50% 0, #fff 0 28%, #cdeaff 29% 54%, #4a9ad0 55%); animation: mx-foam 1.1s ease-in-out infinite alternate;
+}
+.mx-scene[data-scene="falls"]::after {
+  content: ""; position: absolute; inset-inline: 30%; inset-block-end: 2%; block-size: 34%; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 100%, rgba(255, 255, 255, 0.75), transparent 70%); animation: mx-mist 2.4s ease-in-out infinite alternate;
+}
+.mx-scene[data-scene="falls"]::before {
+  content: ""; position: absolute; inset-inline-start: 50%; margin-inline-start: -120px; inset-block-start: 18%; inline-size: 240px; block-size: 240px; border-radius: 50%;
+  background: radial-gradient(circle closest-side, transparent 0 62%, #ff5a5a 62% 67%, #ffa63a 67% 72%, #ffe14a 72% 77%, #4cd964 77% 82%, #4aa8ff 82% 87%, #a86bff 87% 92%, transparent 92%);
+  z-index: 2; pointer-events: none; opacity: 0; transform: scale(0.6); transform-origin: 50% 70%; transition: opacity 0.4s ease-out, transform 0.55s cubic-bezier(.3, 1.5, .5, 1);
+}
+.mx-scene[data-scene="falls"].is-cleared::before { opacity: 0.95; transform: scale(1); }
+.mx-scene[data-scene="falls"].is-cleared .sc-c { animation-duration: 0.45s; filter: brightness(1.12); }
+@keyframes mx-fall { to { background-position: 0 26px; } }
+@keyframes mx-foam { from { transform: scaleX(0.9); } to { transform: scaleX(1.08); } }
+@keyframes mx-mist { from { opacity: 0.55; transform: scale(0.95); } to { opacity: 1; transform: scale(1.1); } }
+
+/* the farm (area and perimeter): a barn and a fence on the horizon, a drifting cloud, a square sun, furrows with sprouts that ripen */
+.mx-scene[data-scene="farm"] { background: linear-gradient(#78b4e6 0 38%, #8fd06a 38% 100%); }
+.mx-scene[data-scene="farm"] .sc-a {
+  inset-inline-start: 12%; inset-block-end: 62%; inline-size: 34px; block-size: 24px; opacity: 1; animation: none;
+  background: linear-gradient(#c4513b 0 70%, #a03f2c 70%); border: 2px solid var(--edge); box-shadow: none;
+}
+.mx-scene[data-scene="farm"] .sc-a::before {
+  content: ""; position: absolute; inset-inline: -6px; inset-block-end: 100%; block-size: 14px; background: #5b3a2a; clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.mx-scene[data-scene="farm"] .sc-a::after {
+  content: ""; position: absolute; inset-inline: 10px; inset-block: 6px 0; background: #f3e9d0; border: 2px solid #5b3a2a;
+}
+.mx-scene[data-scene="farm"] .sc-b { inset-inline-start: 56%; inset-block-start: 14%; }
+.mx-scene[data-scene="farm"] .sc-c {
+  inset-inline: 0; inset-block-end: 0; block-size: 62%;
+  background: repeating-linear-gradient(0deg, #6b4a2a 0 7px, #7d5a35 7px 14px);
+}
+.mx-scene[data-scene="farm"] .sc-d {
+  inset-inline: 4%; inset-block-end: 14%; block-size: 14px; transform: scaleY(0.6); transform-origin: 50% 100%;
+  background: repeating-linear-gradient(90deg, transparent 0 6px, #3fae3a 6px 14px, transparent 14px 26px);
+  transition: transform 0.5s cubic-bezier(.3, 1.6, .5, 1), filter 0.4s;
+}
+.mx-scene[data-scene="farm"].is-cleared .sc-d {
+  transform: scaleY(1.5); filter: hue-rotate(-60deg) saturate(1.8) brightness(1.2);
+}
+.mx-scene[data-scene="farm"]::before {
+  content: ""; position: absolute; inset-inline-end: 10%; inset-block-start: 10%; inline-size: 20px; block-size: 20px;
+  background: #ffe27a; border: 3px solid #ffb830; box-shadow: 0 0 0 5px rgba(255, 226, 122, 0.3), 0 0 16px rgba(255, 226, 122, 0.8);
+}
+.mx-scene[data-scene="farm"].is-cleared::before { animation: mx-sun-pop 0.7s both; }
+.mx-scene[data-scene="farm"]::after {
+  content: ""; position: absolute; inset-inline: 0; inset-block-start: calc(38% - 10px); block-size: 16px; pointer-events: none;
+  background: linear-gradient(#a5703a, #a5703a) 0 5px / 100% 3px no-repeat, repeating-linear-gradient(90deg, #8b5a2b 0 4px, transparent 4px 18px);
+}
+
+/* the temple (polygons): dusk, two stone pillars under a roof, a crystal that sends out beams when the answer is right */
+.mx-scene[data-scene="temple"] { background: linear-gradient(#3a2a5e 0%, #8a5a7a 58%, #d9955a 100%); }
+.mx-scene[data-scene="temple"] .sc-a, .mx-scene[data-scene="temple"] .sc-b {
+  inset-block-end: 0; inline-size: 16px; block-size: 66%; opacity: 1; animation: none; box-shadow: none;
+  background: repeating-linear-gradient(90deg, #d3cab4 0 4px, #b0a68c 4px 6px); border-block-end: 4px solid #8c8268;
+}
+.mx-scene[data-scene="temple"] .sc-a { inset-inline-start: 22%; }
+.mx-scene[data-scene="temple"] .sc-b { inset-inline-end: 22%; }
+.mx-scene[data-scene="temple"] .sc-a::before, .mx-scene[data-scene="temple"] .sc-b::before {
+  content: ""; position: absolute; inset-inline: -4px; inset-block-start: 0; block-size: 6px; background: #e4dcc6; border: 2px solid var(--edge); border-radius: 2px;
+}
+.mx-scene[data-scene="temple"] .sc-c {
+  inset-inline: 14%; inset-block-start: 4%; block-size: 30%; clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, #e4dcc6 0 14%, #b9ad90 14% 82%, #7d7358 82%);
+}
+.mx-scene[data-scene="temple"] .sc-d {
+  inset-inline-start: 50%; margin-inline-start: -9px; inset-block-start: 42%; inline-size: 18px; block-size: 18px;
+  background: linear-gradient(135deg, #d6f6ff, #5fd0f0); border: 3px solid #2d7da0; transform: rotate(45deg); opacity: 0.7;
+  box-shadow: 0 0 10px rgba(123, 227, 255, 0.7); animation: mx-gem 1.8s ease-in-out infinite alternate;
+}
+.mx-scene[data-scene="temple"]::after {
+  content: ""; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 12%; pointer-events: none;
+  background: repeating-linear-gradient(0deg, #8c8268 0 3px, #6e654d 3px 6px);
+}
+.mx-scene[data-scene="temple"]::before {
+  content: ""; position: absolute; inset: -40%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg at 50% 62%, rgba(170, 238, 255, 0.55) 0 7deg, transparent 7deg 30deg);
+  opacity: 0; transition: opacity 0.5s ease-out;
+}
+.mx-scene[data-scene="temple"].is-cleared::before { opacity: 1; }
+.mx-scene[data-scene="temple"].is-cleared .sc-d { opacity: 1; animation: mx-gem-pop 0.7s both; }
+@keyframes mx-gem { from { filter: brightness(0.9); } to { filter: brightness(1.35); } }
+@keyframes mx-gem-pop { 0% { transform: rotate(45deg) scale(1); } 40% { transform: rotate(45deg) scale(1.7); filter: brightness(1.6); } 100% { transform: rotate(45deg) scale(1.25); filter: brightness(1.3); } }
+
+/* the village (order of operations, word problems): dusk over two houses; their windows light up when the answer is right */
+.mx-scene[data-scene="village"] { background: linear-gradient(#2e3f78 0%, #7a6aa8 56%, #f0a868 100%); }
+.mx-scene[data-scene="village"] .sc-a, .mx-scene[data-scene="village"] .sc-b {
+  inset-block-end: 22%; opacity: 1; animation: none; box-shadow: none; border: 2px solid var(--edge);
+}
+.mx-scene[data-scene="village"] .sc-a {
+  inset-inline-start: 14%; inline-size: 36px; block-size: 38%;
+  background: repeating-linear-gradient(0deg, #9a6a3a 0 5px, #7d5428 5px 6px);
+}
+.mx-scene[data-scene="village"] .sc-b {
+  inset-inline-start: 56%; inline-size: 42px; block-size: 50%;
+  background: repeating-linear-gradient(0deg, #9b9ba6 0 6px, #75757f 6px 7px);
+}
+.mx-scene[data-scene="village"] .sc-a::before, .mx-scene[data-scene="village"] .sc-b::before {
+  content: ""; position: absolute; inset-inline: -7px; inset-block-end: calc(100% + 2px); block-size: 14px; clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.mx-scene[data-scene="village"] .sc-a::before { background: #c4513b; }
+.mx-scene[data-scene="village"] .sc-b::before { background: #3f6aa6; }
+.mx-scene[data-scene="village"] .sc-a::after, .mx-scene[data-scene="village"] .sc-b::after {
+  content: ""; position: absolute; inset-inline-start: 50%; margin-inline-start: -5px; inset-block-start: 28%; inline-size: 10px; block-size: 10px;
+  background: #3a3046; border: 2px solid var(--edge); transition: background-color 0.3s, box-shadow 0.3s;
+}
+.mx-scene[data-scene="village"] .sc-c {
+  inset-inline: 0; inset-block-end: 0; block-size: 24%;
+  background: linear-gradient(#4b8f3a 0 30%, #3a6f2c 30% 62%, #6b4a2a 62%);
+}
+.mx-scene[data-scene="village"] .sc-d {
+  inset-inline-end: 10%; inset-block-start: 12%; inline-size: 18px; block-size: 18px; background: #fff6c8; border: 3px solid #e8d890;
+  box-shadow: 0 0 0 5px rgba(255, 246, 200, 0.25), 0 0 16px rgba(255, 246, 200, 0.7);
+}
+.mx-scene[data-scene="village"].is-cleared .sc-a::after, .mx-scene[data-scene="village"].is-cleared .sc-b::after {
+  background: #ffd24a; box-shadow: 0 0 10px 3px rgba(255, 210, 74, 0.85);
+}
+.mx-scene[data-scene="village"].is-cleared .sc-d { animation: mx-sun-pop 0.7s both; }
+
 /* ───────── the boss fight: a big boss with its hit blocks ───────── */
 
 .ex-boss .ex-foe.ex-foe-boss { position: relative; flex: 1 1 0; min-block-size: 72px; align-items: stretch; }
@@ -217,7 +370,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mx-shake, .ex-foe .fast-badge, .mx-scene .sc-a, .mx-scene .sc-b, .mx-scene > i, .mx-stage.is-collapsing, .mx-praise, .mx-bag.is-bumped { animation: none; }
+  .mx-shake, .ex-foe .fast-badge, .mx-scene .sc-a, .mx-scene .sc-b, .mx-scene > i, .mx-scene::before, .mx-scene::after, .mx-stage.is-collapsing, .mx-praise, .mx-bag.is-bumped, .mx-feedback .mx-hint { animation: none; }
+  .mx-scene::before, .mx-scene > i { transition: none; }
+  /* the places set their own animations with a higher specificity: calm them all, whatever state they are in */
+  .mx-scene[data-scene] i, .mx-scene[data-scene]::before, .mx-scene[data-scene]::after { animation: none !important; transition: none !important; }
   .mx-flight .mx-drop { display: none; }
   .mx-scene.is-cleared .sc-crown { opacity: 1; transform: none; }
   .mx-scene .sc-flag, .mx-scene .sc-flag::after { transition: none; }

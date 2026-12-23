@@ -1,17 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import type { ContentItem, IslandId, SaveState } from '../../../src/core/types';
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ContentItem, IslandId, MathBiomeId, SaveState } from '../../../src/core/types';
+import { jumpAvailable, refreshAwakened, rematchReady } from '../../../src/core/math-gates';
+import { createMathRegistry } from '../../../src/math/index';
+import { createStore } from '../../../src/app/store';
+import { createContentRegistry } from '../../../src/content/registry';
+import { createRng } from '../../../src/core/rng';
+import type { AppCtx, ScreenId, WorldTap, WorldView } from '../../../src/app/contracts';
+import { mapScreen } from '../../../src/ui/screens/map';
+import { worldScreen } from '../../../src/ui/screens/world';
+import { session } from '../../../src/ui/session';
 import { islandOf, switchIsland } from '../../../src/core/islands';
 import { nextGoal } from '../../../src/core/goals';
 import type { Goal } from '../../../src/core/goals';
 import { newProgress } from '../../../src/core/mastery';
-import { todayKey } from '../../../src/core/state';
+import { createInitialState, todayKey } from '../../../src/core/state';
 import { describeGoal } from '../../../src/ui/goal-view';
 import {
-  FAST_APPROACH_SPEED, ISLAND_ROUTES, bossIsReady, describeMathGoal, goalFor, islandPath, islandStatus, islandView, routesOf,
-  tutorialFor, villagerHere,
+  FAST_APPROACH_SPEED, ISLAND_ROUTES, bossIsReady, describeMathGoal, describeWordGoal, goalFor, hudShortcut, islandPath, islandStatus, islandView,
+  monumentRoute, routesOf, tutorialFor, villagerHere,
 } from '../../../src/ui/island-nav';
 import type { NavData } from '../../../src/ui/island-nav';
-import { BIOME_NAMES, BOSS_NAMES, G, MATH_COMMON, MATH_NAV } from '../../../src/i18n/he-game';
+import { BIOME_NAMES, BOSS_NAMES, CITADEL_COMMON, G, MATH_COMMON, MATH_NAV } from '../../../src/i18n/he-game';
 import { FAST_MOB } from '../../../src/core/timer';
 import { exploreOf } from '../../../src/core/explore';
 import { BIOMES as WORD_BIOMES, NOW, RECIPES, WORLD, state as wordState, word } from '../core/fixtures';
@@ -260,7 +270,9 @@ describe('islandPath (the biome path of one island)', () => {
     const biomes = MATH_BIOMES.map((b) => (b.id === 'canyon' ? { ...b, unlocks: ['valley', 'towers'] as typeof b.unlocks } : b.id === 'valley' ? { ...b, unlocks: [] as typeof b.unlocks } : b));
     const p = islandPath(s, 'math', { ...DATA, math: { items: CAT.items, biomes } });
     expect(p.fork.map((n) => n.id)).toEqual(['valley', 'towers']);
-    expect(p.line.map((n) => n.id)).toEqual(['quarry', 'canyon', 'wells']);
+    expect(p.line.map((n) => n.id)).toEqual(['quarry', 'canyon']);
+    // a biome nothing leads to still gets a card (after the branches)
+    expect(p.join.map((n) => n.id)).toEqual(['wells']);
   });
 
   it('never mutates the save', () => {
@@ -492,5 +504,737 @@ describe('MATH_NAV copy', () => {
 
   it('island names come from the shared table', () => {
     expect(MATH_COMMON.islands).toEqual({ word: 'אי המילים', math: 'אי המספרים' });
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// Phase 2 (plan 2026-12-23, task U-NAV): the four new nodes, the jump, the ✨ dot, the HUD shortcuts, the world taps
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+const REAL = createMathRegistry().catalog();
+const REAL_DATA: NavData = { words: meadow, wordBiomes: WORD_BIOMES, math: REAL };
+const realIds = (b: MathBiomeId): string[] => REAL.biomes.find((x) => x.id === b)!.levels.map((l) => `m-${l}`);
+const ALL_MATH: MathBiomeId[] = ['quarry', 'canyon', 'valley', 'towers', 'wells', 'falls', 'farm', 'temple', 'village'];
+/** A math-island save with these biomes open and these beaten. */
+function p2(unlocked: MathBiomeId[], beaten: MathBiomeId[] = [], current: MathBiomeId = unlocked[0]!): SaveState {
+  const s = mathState();
+  s.biomes = { unlocked: [...unlocked], current, bossesBeaten: [...beaten] };
+  return s;
+}
+const ids = (ns: { id: string }[]): string[] => ns.map((n) => n.id);
+
+describe('islandPath: the phase-2 fork (plan §A.6)', () => {
+  it('the real catalog: quarry, canyon, valley, then three lanes, then the village', () => {
+    const p = islandPath(onMath(), 'math', REAL_DATA, NOW);
+    expect(ids(p.line)).toEqual(['quarry', 'canyon', 'valley']);
+    expect(p.lanes.map(ids)).toEqual([['towers', 'farm'], ['wells', 'falls'], ['temple']]);
+    expect(ids(p.join)).toEqual(['village']);
+    // the flat list is every lane card, lane by lane
+    expect(ids(p.fork)).toEqual(['towers', 'farm', 'wells', 'falls', 'temple']);
+  });
+
+  it('every math biome of the catalog is on the map exactly once', () => {
+    const p = islandPath(onMath(), 'math', REAL_DATA, NOW);
+    const all = [...p.line, ...p.fork, ...p.join].map((n) => n.id);
+    expect([...all].sort()).toEqual([...ALL_MATH].sort());
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('the village knows what it needs (farm and temple), the others need nothing', () => {
+    const p = islandPath(onMath(), 'math', REAL_DATA, NOW);
+    expect(p.join[0]!.requires).toEqual(['farm', 'temple']);
+    expect([...p.line, ...p.fork].every((n) => n.requires.length === 0)).toBe(true);
+  });
+
+  it('phase-1 catalog: two lanes of one card and nothing after them', () => {
+    const p = islandPath(onMath(), 'math', DATA, NOW);
+    expect(p.lanes.map(ids)).toEqual([['towers'], ['wells']]);
+    expect(p.join).toEqual([]);
+  });
+
+  it('the valley boss opens towers, wells and the temple; towers then opens the farm; wells the falls', () => {
+    const s = p2(['quarry', 'canyon', 'valley', 'towers', 'wells', 'temple'], ['quarry', 'canyon', 'valley'], 'temple');
+    let p = islandPath(s, 'math', REAL_DATA, NOW);
+    const open = (id: string) => [...p.line, ...p.fork, ...p.join].find((n) => n.id === id)!.unlocked;
+    expect(['towers', 'wells', 'temple'].every(open)).toBe(true);
+    expect(['farm', 'falls', 'village'].some(open)).toBe(false);
+    s.biomes.unlocked.push('farm', 'falls');
+    s.biomes.bossesBeaten.push('towers', 'wells');
+    p = islandPath(s, 'math', REAL_DATA, NOW);
+    expect(open('farm') && open('falls')).toBe(true);
+    expect(open('village')).toBe(false);
+    expect(p.fork.find((n) => n.id === 'temple')!.current).toBe(true);
+  });
+
+  it('a lane never swallows a biome that has a second parent (a fork stays a fork)', () => {
+    const biomes = REAL.biomes.map((b) => (b.id === 'wells' ? { ...b, unlocks: ['falls', 'farm'] as typeof b.unlocks } : b));
+    const p = islandPath(onMath(), 'math', { ...REAL_DATA, math: { items: REAL.items, biomes } }, NOW);
+    expect(p.lanes[1]!.map((n) => n.id)).toEqual(['wells']);
+    expect(ids(p.join)).toContain('falls');
+    expect(ids(p.join)).toContain('village');
+  });
+
+  it('boss progress of the new biomes is counted per biome', () => {
+    const s = onMath();
+    learn(s, realIds('farm').slice(0, 3));
+    const farm = islandPath(s, 'math', REAL_DATA, NOW).fork.find((n) => n.id === 'farm')!;
+    expect(farm).toMatchObject({ ready: 3, needed: REAL.biomes.find((b) => b.id === 'farm')!.levels.length });
+  });
+
+  it('the word island has no lanes and no join', () => {
+    const p = islandPath(wordState(), 'word', REAL_DATA, NOW);
+    expect(p.lanes).toEqual([]);
+    expect(p.join).toEqual([]);
+    expect(p.fork).toEqual([]);
+    expect(p.line.every((n) => !n.jump && !n.awakened)).toBe(true);
+  });
+});
+
+describe('the jump button (jumpAvailable on a card)', () => {
+  const node = (s: SaveState, id: MathBiomeId, now = NOW) => {
+    const p = islandPath(s, 'math', REAL_DATA, now);
+    return [...p.line, ...p.fork, ...p.join].find((n) => n.id === id)!;
+  };
+
+  it('an open biome that is not beaten offers it; a locked one does not', () => {
+    const s = p2(['quarry', 'canyon']);
+    expect(node(s, 'quarry').jump).toBe(true);
+    expect(node(s, 'canyon').jump).toBe(true);
+    expect(node(s, 'valley').jump).toBe(false);
+    expect(node(s, 'village').jump).toBe(false);
+  });
+
+  it('a beaten biome does not (the boss is the gate there)', () => {
+    const s = p2(['quarry', 'canyon'], ['quarry']);
+    expect(node(s, 'quarry').jump).toBe(false);
+    expect(node(s, 'canyon').jump).toBe(true);
+  });
+
+  it('a biome whose levels are all boss-ready does not need it', () => {
+    const s = p2(['quarry']);
+    learn(s, realIds('quarry'));
+    expect(node(s, 'quarry').jump).toBe(false);
+  });
+
+  it('once per local day: a try (passed or not) closes it for today; a failed one reopens after one finished round', () => {
+    const s = p2(['quarry']);
+    s.mathGates.jump.quarry = { day: todayKey(NOW), failedAtRound: 0 };
+    expect(node(s, 'quarry').jump).toBe(false);
+    // same day, a round later: still today's try
+    exploreOf(s).miningRoundsDone = 1;
+    expect(node(s, 'quarry').jump).toBe(false);
+    // tomorrow it is back, even with no round
+    expect(node(s, 'quarry', NOW + 36 * 3600 * 1000).jump).toBe(true);
+  });
+
+  it('a failed try on an earlier day waits for one finished round after it', () => {
+    const s = p2(['quarry']);
+    s.mathGates.jump.quarry = { day: todayKey(NOW - 3 * 86400000), failedAtRound: 2 };
+    exploreOf(s).miningRoundsDone = 2;
+    expect(node(s, 'quarry').jump).toBe(false);
+    exploreOf(s).miningRoundsDone = 3;
+    expect(node(s, 'quarry').jump).toBe(true);
+  });
+
+  it('is the core rule exactly, for every biome and a few saves', () => {
+    const s = p2(['quarry', 'canyon', 'valley', 'towers', 'wells', 'temple'], ['quarry']);
+    learn(s, realIds('canyon'));
+    for (const b of ALL_MATH) expect(node(s, b).jump, b).toBe(jumpAvailable(s, REAL, b, NOW));
+  });
+});
+
+describe('the ✨ awakened dot', () => {
+  it('shows on a beaten biome that grew new levels (valley: add.7 to sub.8)', () => {
+    const s = p2(['quarry', 'canyon', 'valley'], ['quarry', 'canyon', 'valley']);
+    // the phase-1 levels were learned, the new ones were not
+    learn(s, ['m-add.1', 'm-add.2', 'm-add.3', 'm-add.4', 'm-sub.1', 'm-sub.2', 'm-sub.3', 'm-add.5', 'm-sub.4', 'm-add.6', 'm-sub.5', 'm-sub.6']);
+    expect(refreshAwakened(s, REAL)).toContain('valley');
+    const p = islandPath(s, 'math', REAL_DATA, NOW);
+    expect(p.line.find((n) => n.id === 'valley')!.awakened).toBe(true);
+    expect(p.line.find((n) => n.id === 'quarry')!.awakened).toBe(false);
+    expect(p.line.find((n) => n.id === 'canyon')!.awakened).toBe(false);
+  });
+
+  it('is exactly mathGates.awakened, and goes away after the rematch (rematchWon)', () => {
+    const s = p2(['quarry', 'canyon', 'valley', 'towers'], ['quarry', 'canyon', 'valley']);
+    s.mathGates.awakened = ['valley', 'quarry'];
+    let p = islandPath(s, 'math', REAL_DATA, NOW);
+    expect([...p.line, ...p.fork].filter((n) => n.awakened).map((n) => n.id).sort()).toEqual(['quarry', 'valley']);
+    s.mathGates.awakened = [];
+    s.mathGates.rematchWon = ['valley'];
+    p = islandPath(s, 'math', REAL_DATA, NOW);
+    expect([...p.line, ...p.fork].some((n) => n.awakened)).toBe(false);
+  });
+
+  it('a save from before the gates (no mathGates) reads as none instead of throwing', () => {
+    const s = onMath();
+    (s as unknown as { mathGates?: unknown }).mathGates = undefined;
+    expect(() => islandPath(s, 'math', DATA, NOW)).not.toThrow();
+    expect(islandPath(s, 'math', DATA, NOW).line.some((n) => n.awakened)).toBe(false);
+  });
+});
+
+describe('the HUD shortcut of each island', () => {
+  it('math island: the table, always (even before the frame was visited)', () => {
+    expect(hudShortcut(onMath())).toMatchObject({ kind: 'table', screen: 'math-table' });
+    const s = onMath();
+    s.citadel.opened = ['bridge'];
+    expect(hudShortcut(s)!.kind).toBe('table');
+  });
+
+  it('word island: nothing until a station opens, then the citadel with the keys', () => {
+    const s = wordState();
+    expect(hudShortcut(s)).toBeNull();
+    s.citadel.opened = ['bridge'];
+    s.citadel.keys = 2;
+    expect(hudShortcut(s)).toEqual({ kind: 'citadel', screen: 'citadel', keys: 2 });
+    s.citadel.keys = 0;
+    expect(hudShortcut(s)).toMatchObject({ keys: 0 });
+  });
+
+  it('follows the island the child is on, live', () => {
+    const s = onMath();
+    s.citadel.opened = ['bridge'];
+    switchIsland(s, 'word', () => structuredClone(WORLD));
+    expect(hudShortcut(s)!.kind).toBe('citadel');
+    switchIsland(s, 'math', () => structuredClone(WORLD));
+    expect(hudShortcut(s)!.kind).toBe('table');
+  });
+});
+
+describe('the world taps {kind:"table"} and {kind:"citadel"}', () => {
+  it('the table frame lives on the math island and leads to the table screen', () => {
+    expect(monumentRoute('table', 'math')).toEqual({ actor: 'table', screen: 'math-table' });
+    expect(monumentRoute('table', 'word')).toBeNull();
+  });
+
+  it('the citadel tower lives on the word island and leads to the hub', () => {
+    expect(monumentRoute('citadel', 'word')).toEqual({ actor: 'citadel', screen: 'citadel' });
+    expect(monumentRoute('citadel', 'math')).toBeNull();
+  });
+});
+
+describe('the goal chip of the phase-2 goals', () => {
+  const math = (s: SaveState) => goalFor(s, REAL_DATA, RECIPES, NOW, 'digit-golem');
+  const g = (goal: Goal, biome: MathBiomeId = 'quarry') => describeMathGoal(goal, 'digit-golem', biome, { ready: 1, needed: 4 });
+
+  it('a ready rematch is a goal of its own that opens the boss, with the biome', () => {
+    const v = g({ kind: 'rematch', biome: 'valley' });
+    expect(v).toMatchObject({ kind: 'rematch', icon: '✨', route: 'math-boss', target: 'boss', params: { biome: 'valley' } });
+    expect(v.text).toBe(MATH_NAV.goal.rematch(BIOME_NAMES.valley));
+    expect(v.text).toContain(BIOME_NAMES.valley);
+  });
+
+  it('every table goal leads to the table screen and pulses the HUD grid', () => {
+    for (const goal of [
+      { kind: 'table-craft', row: 7 }, { kind: 'table-window' }, { kind: 'table-repair', factId: 'f-6x7', count: 2 }, { kind: 'table-row', row: 5, missing: 2 },
+    ] as Goal[]) {
+      const v = g(goal);
+      expect(v.route, goal.kind).toBe('math-table');
+      expect(v.target, goal.kind).toBe('table');
+      expect(v.text.length).toBeGreaterThan(0);
+      expect(v.text).not.toMatch(/[A-Za-z]/);
+    }
+  });
+
+  it('table texts: the row, the count and the plural', () => {
+    expect(g({ kind: 'table-row', row: 5, missing: 2 }).text).toBe('עוד 2 אבנים לשורת ה־5');
+    expect(g({ kind: 'table-row', row: 5, missing: 1 }).text).toBe('עוד אבן אחת לשורת ה־5');
+    expect(g({ kind: 'table-craft', row: 7 }).text).toBe(MATH_NAV.goal.tableCraft(7));
+    expect(g({ kind: 'table-craft', row: 7 }).text).toContain('7');
+    expect(MATH_NAV.goal.tableRepair(1)).toContain('אחת');
+    expect(MATH_NAV.goal.tableRepair(3)).toContain('3');
+  });
+
+  it('through goalFor: a row ready to craft on the math island, once the frame was visited', () => {
+    const s = p2(['quarry'], []);
+    s.inventory = {};
+    exploreOf(s).miningRoundsDone = 1;
+    s.table.foundationGiven = true;
+    // row 2: 2x2 … 2x10 all at stone (the 10x2 / 2x10 pair is one fact)
+    learn(s, REAL.items.filter((i) => i.kind === 'math-fact' && (i.a === 2 || i.b === 2)).map((i) => i.id), 3);
+    const v = math(s);
+    expect(v.kind === 'table-craft' || v.kind === 'boss-progress' || v.kind === 'mine').toBe(true);
+    if (v.kind === 'table-craft') expect(v).toMatchObject({ route: 'math-table', target: 'table' });
+  });
+
+  it('word island: the citadel goals lead to the hub, and speak Hebrew', () => {
+    const s = wordState();
+    s.citadel.opened = ['bridge'];
+    s.inventory = {};
+    s.explore.tutorial = { walk: true, ring: true, skipped: false };
+    const v = goalFor(s, REAL_DATA, RECIPES, NOW, 'treant');
+    expect(v).toMatchObject({ kind: 'citadel-station', route: 'citadel', target: 'citadel', icon: '🏰' });
+    expect(v.text).toBe(CITADEL_COMMON.newStation);
+    const star = describeWordGoal({ kind: 'citadel-star', station: 'duel', tier: 'iron' }, 'treant');
+    expect(star).toMatchObject({ kind: 'citadel-star', route: 'citadel', target: 'citadel' });
+    expect(star.text).toContain(CITADEL_COMMON.stations.duel);
+    expect(star.text).toContain(CITADEL_COMMON.tierNames.iron);
+    expect(star.text).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('the old word goals are unchanged (same object shape as describeGoal)', () => {
+    const w = wordState();
+    learnWords(w, 20);
+    const v = describeWordGoal(nextGoal(w, meadow, WORD_BIOMES, RECIPES, NOW), 'treant');
+    expect(v).toEqual(describeGoal(nextGoal(w, meadow, WORD_BIOMES, RECIPES, NOW), 'treant'));
+  });
+
+  it('describeMathGoal never leaks a word route for any phase-2 goal', () => {
+    const goals: Goal[] = [
+      { kind: 'rematch', biome: 'towers' }, { kind: 'table-craft', row: 3 }, { kind: 'table-window' },
+      { kind: 'table-repair', factId: 'f-3x4', count: 1 }, { kind: 'table-row', row: 4, missing: 3 },
+    ];
+    for (const k of goals) expect(['mining', 'boss', 'quest', 'citadel']).not.toContain(g(k).route);
+  });
+});
+
+describe('the awakened boss in the world', () => {
+  it('a ready rematch wakes the boss of the current beaten biome; a beaten biome with nothing new does not', () => {
+    const s = p2(['quarry', 'canyon', 'valley'], ['quarry', 'canyon', 'valley'], 'valley');
+    expect(bossIsReady(s, REAL_DATA)).toBe(false);
+    s.mathGates.awakened = ['valley'];
+    learn(s, ['m-add.7', 'm-sub.7', 'm-add.8', 'm-sub.8']);
+    expect(rematchReady(s, REAL, 'valley')).toBe(true);
+    expect(bossIsReady(s, REAL_DATA)).toBe(true);
+    s.hearts = 1;
+    expect(bossIsReady(s, REAL_DATA)).toBe(false);
+  });
+});
+
+describe('MATH_NAV phase-2 copy', () => {
+  const strings = (o: unknown, out: string[] = []): string[] => {
+    if (typeof o === 'string') out.push(o);
+    else if (o && typeof o === 'object') for (const v of Object.values(o)) strings(v, out);
+    return out;
+  };
+
+  it('has no Latin letters anywhere (functions called with their defaults and with real arguments)', () => {
+    const all = strings(MATH_NAV);
+    all.push(
+      MATH_NAV.jump.aria(BIOME_NAMES.towers), MATH_NAV.awake.aria(BIOME_NAMES.valley), MATH_NAV.lockedBoth(BIOME_NAMES.farm, BIOME_NAMES.temple),
+      MATH_NAV.citadel.aria(0), MATH_NAV.citadel.aria(3), MATH_NAV.goal.rematch(BIOME_NAMES.wells), MATH_NAV.goal.tableRow(4, 6), MATH_NAV.goal.tableRepair(4),
+      MATH_NAV.goal.citadelStar('גשר המשפטים', 'דרגת אבן'),
+    );
+    for (const t of all) expect(t, t).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('the jump button speaks plural imperative and names the challenge', () => {
+    expect(MATH_NAV.jump.button).toBe('קפיצת יהלום');
+    expect(MATH_NAV.jump.aria(BIOME_NAMES.towers)).toContain(BIOME_NAMES.towers);
+  });
+
+  it('the village lock reason names both bosses', () => {
+    const t = MATH_NAV.lockedBoth(BIOME_NAMES.farm, BIOME_NAMES.temple);
+    expect(t).toContain(BIOME_NAMES.farm);
+    expect(t).toContain(BIOME_NAMES.temple);
+  });
+
+  it('the citadel shortcut says how many keys are held', () => {
+    expect(MATH_NAV.citadel.aria(2)).toContain(CITADEL_COMMON.keyCount(2));
+    expect(MATH_NAV.citadel.aria(0)).toContain(CITADEL_COMMON.keyCount(0));
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// The screens (happy-dom): the map's cards and buttons, the world's buttons and taps, per island
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+interface Rig {
+  ctx: AppCtx;
+  went: { id: ScreenId; params?: Record<string, string> }[];
+  toasts: string[];
+  sfx: string[];
+  taps: { cb: ((t: WorldTap) => void) | null };
+  walks: unknown[];
+  at: { screen: ScreenId };
+}
+
+const contentReg = createContentRegistry();
+const mathReg = createMathRegistry();
+
+function fakeWorld(rig: Pick<Rig, 'taps' | 'walks'>): WorldView {
+  const canvas = document.createElement('canvas');
+  const base: Record<string, unknown> = {
+    canvas: () => canvas,
+    project: () => null,
+    avatarPos: () => ({ x: 0, y: 0, z: 0 }),
+    walkTo: async (t: unknown) => { rig.walks.push(t); return 'arrived'; },
+    getBlock: () => null,
+    oreCandidates: () => [],
+    onTap: (cb: (t: WorldTap) => void) => { rig.taps.cb = cb; },
+  };
+  return new Proxy(base, {
+    get(t, k: string) { return k in t ? t[k] : () => undefined; },
+  }) as unknown as WorldView;
+}
+
+function setup(state: SaveState): Rig {
+  const rig: Rig = { ctx: undefined as unknown as AppCtx, went: [], toasts: [], sfx: [], taps: { cb: null }, walks: [], at: { screen: 'map' } };
+  const store = createStore(state, async () => undefined);
+  rig.ctx = {
+    channel: 'dev',
+    store,
+    content: contentReg,
+    math: mathReg,
+    rng: createRng(5),
+    tts: { available: () => true, sayItem: async () => undefined, say: async () => undefined, cancel: () => undefined },
+    stt: { available: () => false, listenOnce: async () => '' },
+    audio: { unlock: () => undefined, sfx: (n: string) => { rig.sfx.push(n); }, music: () => undefined, setVolumes: () => undefined, stream: () => null },
+    now: () => Date.now(),
+    toast: (t: string) => { rig.toasts.push(t); },
+    world: fakeWorld(rig),
+    router: {
+      go: async (id: ScreenId, params?: Record<string, string>) => { rig.went.push({ id, params }); rig.at.screen = id; },
+      back: async () => undefined,
+      current: () => rig.at.screen,
+    },
+    switchIsland: async (to: IslandId) => { store.update((st) => { switchIsland(st, to, () => structuredClone(WORLD)); }); },
+  } as unknown as AppCtx;
+  return rig;
+}
+
+let root: HTMLElement;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  root = document.createElement('div');
+  document.body.appendChild(root);
+  session.worldMounted = false;
+  session.hotbar = [];
+  session.selected = null;
+  session.placeHintUntil = 0;
+  session.lastFightEndAt = null;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.innerHTML = '';
+});
+
+const q = (id: string, scope: ParentNode = document): HTMLElement | null => scope.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const must = (id: string, scope: ParentNode = document): HTMLElement => {
+  const el = q(id, scope);
+  if (!el) throw new Error(`missing ${id}`);
+  return el;
+};
+const latin = (scope: ParentNode): string[] => {
+  const out: string[] = [];
+  for (const el of Array.from(scope.querySelectorAll('*'))) {
+    for (const a of ['aria-label', 'title', 'alt', 'placeholder']) { const v = el.getAttribute(a); if (v && /[A-Za-z]/.test(v)) out.push(v); }
+    for (const c of Array.from(el.childNodes)) if (c.nodeType === 3 && /[A-Za-z]/.test(c.textContent ?? '')) out.push(c.textContent!);
+  }
+  return out;
+};
+const startWord = (): SaveState => createInitialState(NOW, structuredClone(WORLD));
+const startMath = (): SaveState => {
+  const s = startWord();
+  switchIsland(s, 'math', () => structuredClone(WORLD));
+  return s;
+};
+const quiet = (s: SaveState): SaveState => {
+  s.inventory = {};
+  s.explore.tutorial = { walk: true, ring: true, skipped: false };
+  return s;
+};
+const mountMap = async (s: SaveState): Promise<Rig> => {
+  const rig = setup(s);
+  await mapScreen().mount(root, rig.ctx, {});
+  return rig;
+};
+const mountWorld = async (s: SaveState): Promise<Rig> => {
+  const rig = setup(s);
+  rig.at.screen = 'world';
+  await worldScreen().mount(root, rig.ctx, {});
+  return rig;
+};
+
+describe('map screen: the fork of plan §A.6', () => {
+  it('shows every math biome once; the three lanes sit in the fork, the village after it', async () => {
+    await mountMap(startMath());
+    for (const id of ['quarry', 'canyon', 'valley']) expect(q(`biome-${id}`)).not.toBeNull();
+    const fork = must('biome-fork');
+    const lanes = Array.from(fork.querySelectorAll('[data-lane]'));
+    expect(lanes).toHaveLength(3);
+    const laneIds = lanes.map((l) => Array.from(l.querySelectorAll('[data-testid^="biome-"]')).map((e) => (e as HTMLElement).dataset.testid));
+    expect(laneIds).toEqual([['biome-towers', 'biome-farm'], ['biome-wells', 'biome-falls'], ['biome-temple']]);
+    expect(fork.querySelector('[data-testid="biome-village"]')).toBeNull();
+    const village = must('biome-village');
+    expect(village.closest('[data-testid="biome-fork"]')).toBeNull();
+    // the village is after the fork in reading order
+    expect(fork.compareDocumentPosition(village) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(root.querySelectorAll('[data-testid^="biome-"]:not([data-testid="biome-list"]):not([data-testid="biome-fork"])')).toHaveLength(9);
+  });
+
+  it('the four new nodes are named in Hebrew and locked at the start', async () => {
+    await mountMap(startMath());
+    for (const id of ['falls', 'farm', 'temple', 'village'] as const) {
+      expect(must(`biome-${id}`).textContent).toContain(BIOME_NAMES[id]);
+      expect(must(`biome-${id}`).className).toContain('biome-closed');
+    }
+  });
+
+  it('tapping a locked new biome explains; the village says it needs both bosses', async () => {
+    const rig = await mountMap(startMath());
+    must('biome-falls').click();
+    expect(rig.toasts.at(-1)).toBe(G.map.lockedToast);
+    must('biome-village').click();
+    expect(rig.toasts.at(-1)).toBe(MATH_NAV.lockedBoth(BIOME_NAMES.farm, BIOME_NAMES.temple));
+  });
+
+  it('an open new biome can be chosen as the current one', async () => {
+    const s = startMath();
+    s.biomes = { unlocked: ['quarry', 'canyon', 'valley', 'towers', 'wells', 'temple'], current: 'towers', bossesBeaten: ['quarry', 'canyon', 'valley'] };
+    const rig = await mountMap(s);
+    must('biome-temple').click();
+    expect(rig.ctx.store.get().biomes.current).toBe('temple');
+    expect(must('biome-temple').className).toContain('biome-current');
+  });
+
+  it('no Latin letters, a test id on every button, no inputs', async () => {
+    const s = startMath();
+    s.mathGates.awakened = ['quarry'];
+    s.biomes.bossesBeaten = ['quarry'];
+    await mountMap(s);
+    expect(latin(root)).toEqual([]);
+    for (const b of Array.from(root.querySelectorAll('button'))) expect(b.getAttribute('data-testid'), b.outerHTML.slice(0, 90)).toBeTruthy();
+    expect(root.querySelector('input, textarea, select')).toBeNull();
+  });
+});
+
+describe('map screen: the jump button', () => {
+  it('is a sibling of the card (never a button inside a button) on every open, unbeaten biome of the island the child is on', async () => {
+    const s = startMath();
+    s.biomes = { unlocked: ['quarry', 'canyon'], current: 'quarry', bossesBeaten: [] };
+    await mountMap(s);
+    for (const id of ['quarry', 'canyon']) {
+      const btn = must(`jump-${id}`);
+      expect(btn.tagName).toBe('BUTTON');
+      expect(btn.closest('button[data-testid^="biome-"]')).toBeNull();
+      expect(btn.textContent).toContain(MATH_NAV.jump.button);
+      expect(btn.getAttribute('aria-label')).toBe(MATH_NAV.jump.aria(BIOME_NAMES[id as MathBiomeId]));
+    }
+    expect(q('jump-valley')).toBeNull();
+    expect(q('jump-village')).toBeNull();
+  });
+
+  it('opens the jump screen for that biome', async () => {
+    const rig = await mountMap(startMath());
+    must('jump-quarry').click();
+    expect(rig.went).toEqual([{ id: 'math-jump', params: { biome: 'quarry' } }]);
+    expect(rig.sfx).toContain('tap');
+  });
+
+  it('is not offered on a beaten biome, after today\'s try, or while the boss is ready', async () => {
+    const s = startMath();
+    s.biomes = { unlocked: ['quarry', 'canyon'], current: 'canyon', bossesBeaten: ['quarry'] };
+    s.mathGates.jump.canyon = { day: todayKey(NOW), failedAtRound: 0 };
+    await mountMap(s);
+    expect(q('jump-quarry')).toBeNull();
+    expect(q('jump-canyon')).toBeNull();
+  });
+
+  it('is not shown for the other island (its path is only a preview)', async () => {
+    await mountMap(startWord());
+    must('island-tab-math').click();
+    expect(q('biome-quarry')).not.toBeNull();
+    expect(q('jump-quarry')).toBeNull();
+    // and never on the word island
+    must('island-tab-word').click();
+    expect(root.querySelectorAll('[data-testid^="jump-"]')).toHaveLength(0);
+  });
+
+  it('is gone when the jump was taken, after the map is rebuilt', async () => {
+    const s = startMath();
+    const rig = await mountMap(s);
+    rig.ctx.store.update((st) => { st.mathGates.jump.quarry = { day: todayKey(NOW), failedAtRound: 0 }; });
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    await mapScreen().mount(root, rig.ctx, {});
+    expect(q('jump-quarry')).toBeNull();
+  });
+});
+
+describe('map screen: the ✨ awakened dot', () => {
+  it('shows on the card of an awakened biome with a Hebrew label, and nowhere else', async () => {
+    const s = startMath();
+    s.biomes = { unlocked: ['quarry', 'canyon', 'valley'], current: 'valley', bossesBeaten: ['quarry', 'canyon', 'valley'] };
+    s.mathGates.awakened = ['valley'];
+    await mountMap(s);
+    const dot = must('awake-valley');
+    expect(dot.textContent).toContain('✨');
+    expect(dot.textContent).toContain(MATH_NAV.awake.dot);
+    expect(must('biome-valley').contains(dot)).toBe(true);
+    expect(dot.getAttribute('aria-label')).toBe(MATH_NAV.awake.aria(BIOME_NAMES.valley));
+    expect(q('awake-quarry')).toBeNull();
+    expect(q('awake-canyon')).toBeNull();
+  });
+
+  it('is not on the word island', async () => {
+    await mountMap(startWord());
+    expect(root.querySelectorAll('[data-testid^="awake-"]')).toHaveLength(0);
+  });
+});
+
+describe('world screen: the HUD shortcuts', () => {
+  it('math island: a grid button next to the bag opens the table', async () => {
+    const rig = await mountWorld(quiet(startMath()));
+    const btn = must('btn-table');
+    expect(btn.hidden).toBe(false);
+    expect(btn.getAttribute('aria-label')).toBe(MATH_NAV.table.aria);
+    expect(btn.previousElementSibling).toBe(must('btn-inventory'));
+    expect(must('btn-citadel').hidden).toBe(true);
+    btn.click();
+    expect(rig.went.at(-1)).toEqual({ id: 'math-table', params: undefined });
+    expect(rig.sfx).toContain('tap');
+  });
+
+  it('word island: no table button, and the citadel button only once a station is open', async () => {
+    const rig = await mountWorld(quiet(startWord()));
+    expect(must('btn-table').hidden).toBe(true);
+    expect(must('btn-citadel').hidden).toBe(true);
+    rig.ctx.store.update((st) => { st.citadel.opened = ['bridge']; st.citadel.keys = 2; });
+    const btn = must('btn-citadel');
+    expect(btn.hidden).toBe(false);
+    expect(must('citadel-keys').textContent).toContain('2');
+    expect(btn.getAttribute('aria-label')).toBe(MATH_NAV.citadel.aria(2));
+    btn.click();
+    expect(rig.went.at(-1)).toEqual({ id: 'citadel', params: undefined });
+  });
+
+  it('the key count follows the store, and an empty count still shows the button', async () => {
+    const s = quiet(startWord());
+    s.citadel.opened = ['bridge', 'duel'];
+    s.citadel.keys = 3;
+    const rig = await mountWorld(s);
+    expect(must('citadel-keys').textContent).toContain('3');
+    rig.ctx.store.update((st) => { st.citadel.keys = 0; });
+    expect(must('citadel-keys').textContent).toContain('0');
+    expect(must('btn-citadel').hidden).toBe(false);
+    expect(must('btn-citadel').getAttribute('aria-label')).toBe(MATH_NAV.citadel.aria(0));
+  });
+
+  it('switching island while the world is up swaps the shortcut', async () => {
+    const s = quiet(startWord());
+    s.citadel.opened = ['bridge'];
+    const rig = await mountWorld(s);
+    expect(must('btn-citadel').hidden).toBe(false);
+    expect(must('btn-table').hidden).toBe(true);
+    await rig.ctx.switchIsland('math');
+    const st = rig.ctx.store.get();
+    st.inventory = {};
+    rig.ctx.store.update(() => undefined);
+    expect(must('btn-table').hidden).toBe(false);
+    expect(must('btn-citadel').hidden).toBe(true);
+    await rig.ctx.switchIsland('word');
+    expect(must('btn-citadel').hidden).toBe(false);
+    expect(must('btn-table').hidden).toBe(true);
+  });
+
+  it('every button of the HUD has a test id; no Latin on either island', async () => {
+    const s = quiet(startMath());
+    await mountWorld(s);
+    for (const b of Array.from(root.querySelectorAll('button'))) expect(b.getAttribute('data-testid'), b.outerHTML.slice(0, 90)).toBeTruthy();
+    expect(latin(root)).toEqual([]);
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    const w = quiet(startWord());
+    w.citadel.opened = ['bridge'];
+    w.citadel.keys = 1;
+    await mountWorld(w);
+    expect(latin(root)).toEqual([]);
+  });
+});
+
+describe('world screen: taps on the monuments', () => {
+  it('{kind:"table"} on the math island walks to the frame, then opens the table', async () => {
+    const rig = await mountWorld(quiet(startMath()));
+    rig.taps.cb!({ kind: 'table' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(rig.walks.at(-1)).toEqual({ actor: 'table' });
+    expect(rig.went.at(-1)).toEqual({ id: 'math-table', params: undefined });
+  });
+
+  it('{kind:"citadel"} on the word island walks to the tower, then opens the hub', async () => {
+    const s = quiet(startWord());
+    s.citadel.opened = ['bridge'];
+    const rig = await mountWorld(s);
+    rig.taps.cb!({ kind: 'citadel' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(rig.walks.at(-1)).toEqual({ actor: 'citadel' });
+    expect(rig.went.at(-1)).toEqual({ id: 'citadel', params: undefined });
+  });
+
+  it('a tap for the other island\'s monument does nothing (no walk, no screen)', async () => {
+    const m = await mountWorld(quiet(startMath()));
+    m.taps.cb!({ kind: 'citadel' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(m.walks).toEqual([]);
+    expect(m.went).toEqual([]);
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    const w = await mountWorld(quiet(startWord()));
+    w.taps.cb!({ kind: 'table' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.walks).toEqual([]);
+    expect(w.went).toEqual([]);
+  });
+
+  it('the other taps still route per island (boss, villager)', async () => {
+    const m = await mountWorld(quiet(startMath()));
+    m.taps.cb!({ kind: 'boss' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(m.went.at(-1)?.id).toBe('math-boss');
+  });
+});
+
+describe('world screen: the goal chip of the phase-2 goals', () => {
+  it('a table goal opens the table screen and pulses the grid button', async () => {
+    const s = quiet(startMath());
+    exploreOf(s).miningRoundsDone = 1;
+    s.table.foundationGiven = true;
+    // every cell of row 2 at stone: row 2 is ready to craft
+    learn(s, mathReg.catalog().items.filter((i) => i.kind === 'math-fact' && (i.a === 2 || i.b === 2)).map((i) => i.id), 3);
+    const rig = await mountWorld(s);
+    const chip = must('goal-chip');
+    if (chip.dataset.goal === 'table-craft') {
+      expect(chip.dataset.route).toBe('math-table');
+      expect(must('btn-table').className).toContain('btn-pulse');
+      chip.click();
+      expect(rig.went.at(-1)?.id).toBe('math-table');
+    } else {
+      // the core goal order decides; the chip must at least be a real one
+      expect(['boss-progress', 'mine', 'table-craft', 'table-row']).toContain(chip.dataset.goal);
+    }
+  });
+
+  it('a ready rematch opens the boss screen for the awakened biome', async () => {
+    const s = quiet(startMath());
+    exploreOf(s).miningRoundsDone = 1;
+    s.biomes = { unlocked: ['quarry', 'canyon', 'valley'], current: 'valley', bossesBeaten: ['quarry', 'canyon', 'valley'] };
+    s.mathGates.awakened = ['valley'];
+    learn(s, ['m-add.7', 'm-sub.7', 'm-add.8', 'm-sub.8']);
+    const rig = await mountWorld(s);
+    const chip = must('goal-chip');
+    expect(chip.dataset.goal).toBe('rematch');
+    expect(chip.dataset.route).toBe('math-boss');
+    chip.click();
+    expect(rig.went.at(-1)).toEqual({ id: 'math-boss', params: { biome: 'valley' } });
+    // the awakened boss stands on the island too
+    expect(must('boss-banner')).not.toBeNull();
+  });
+
+  it('word island: a new station is the goal chip and opens the hub', async () => {
+    const s = quiet(startWord());
+    s.citadel.opened = ['bridge'];
+    const rig = await mountWorld(s);
+    const chip = must('goal-chip');
+    expect(chip.dataset.goal).toBe('citadel-station');
+    expect(chip.textContent).toContain(CITADEL_COMMON.newStation);
+    expect(must('btn-citadel').className).toContain('btn-pulse');
+    chip.click();
+    expect(rig.went.at(-1)?.id).toBe('citadel');
   });
 });

@@ -1,0 +1,195 @@
+/*
+ * בלש השגיאות: styles of the citadel station detective (screens-dev U-DETECTIVE). Scoped under .ct-detective.
+ * Logical properties only. At 360 x 640 the note scrolls and the dock (edit panel + keyboard, or the finish button)
+ * stays stuck to the bottom of the stage. Tap targets are at least 48 px. Motion is CSS-only and silenced at the end.
+ */
+
+.ct-detective, .ct-detective *, .ct-detective *::before, .ct-detective *::after { box-sizing: border-box; }
+.ct-detective [hidden] { display: none !important; }
+
+.ct-detective {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  inline-size: 100%;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+}
+
+.dt-prompt { margin: 0; font-size: 15px; line-height: 1.35; color: var(--ink-dim, #c1b8a2); text-align: center; }
+.dt-counter {
+  align-self: center;
+  min-block-size: 32px;
+  padding: 4px 14px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--gold-hi, #ffe27a);
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px solid var(--edge);
+  border-radius: 4px;
+}
+
+/* ───────── the note: a paper with a stain ───────── */
+
+.dt-note {
+  position: relative;
+  padding: 12px 14px 16px;
+  color: #2b1d10;
+  background:
+    radial-gradient(circle at 18% 88%, rgba(120, 70, 20, 0.28) 0 22px, transparent 24px),
+    linear-gradient(#f3e4bd, #e7d3a0);
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.4), inset -3px -3px 0 rgba(120, 80, 30, 0.35), 0 4px 0 rgba(0, 0, 0, 0.5);
+}
+.dt-note-title {
+  margin: 0 0 6px;
+  font-family: var(--font-pixel);
+  font-size: 18px;
+  font-weight: 400;
+  text-align: center;
+  color: #6b3b14;
+}
+.dt-line { margin: 0 0 6px; line-height: 1.2; }
+
+.dt-word {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 48px;
+  min-inline-size: 48px;
+  margin: 2px 1px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 26px;
+  font-weight: 600;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.35);
+  border: 2px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, transform 0.15s;
+}
+.dt-word:active { transform: scale(0.96); }
+.dt-word.is-selected {
+  background: #fff3b0;
+  border-color: var(--gold, #e8b93a);
+  box-shadow: 0 0 0 3px rgba(232, 185, 58, 0.45), 0 0 16px rgba(255, 226, 122, 0.8);
+}
+.dt-word.is-caught { color: #1f5d12; background: rgba(147, 221, 100, 0.45); border-color: var(--green, #5aa83a); }
+.dt-word.is-helped { color: #7a4a00; background: rgba(255, 210, 74, 0.5); border-color: var(--gold, #e8b93a); }
+.dt-word.is-missed { color: #7a1c10; background: rgba(255, 122, 100, 0.45); border-color: var(--red, #c4513b); animation: dt-reveal 0.45s both; animation-delay: calc(var(--i, 0) * 0.35s); }
+.dt-word.is-cleared { opacity: 0.55; text-decoration: line-through wavy var(--red, #c4513b); text-decoration-thickness: 1px; }
+.dt-word.is-wobble { animation: dt-wobble 0.5s both; }
+.dt-word.is-bounce { animation: bounce 0.6s both; }
+.dt-w { pointer-events: none; }
+
+.dt-stamp {
+  position: absolute;
+  inset-block-start: -10px;
+  inset-inline-end: -4px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.5;
+  color: #fff;
+  background: var(--green, #5aa83a);
+  border: 2px solid var(--edge);
+  border-radius: 3px;
+  transform: rotate(-8deg);
+  pointer-events: none;
+  animation: dt-stamp-in 0.4s both;
+}
+.dt-word.is-missed .dt-stamp { background: var(--red, #c4513b); }
+.dt-word.is-helped .dt-stamp { background: var(--gold-lo, #a06f10); }
+
+.dt-case-stamp {
+  position: absolute;
+  inset-inline: 10%;
+  inset-block-start: 38%;
+  display: grid;
+  place-items: center;
+  padding: 8px 12px;
+  font-family: var(--font-pixel);
+  font-size: 28px;
+  color: var(--red, #c4513b);
+  background: rgba(255, 243, 200, 0.9);
+  border: 5px solid var(--red, #c4513b);
+  border-radius: 8px;
+  transform: rotate(-9deg);
+  text-align: center;
+  pointer-events: none;
+  z-index: 3;
+}
+.dt-case-stamp.is-slam { animation: dt-slam 0.7s both; }
+
+.dt-msg { margin: 0; min-block-size: 40px; font-size: 16px; font-weight: 700; text-align: center; color: var(--ink, #f6eedc); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6); }
+
+/* ───────── the dock: edit panel + keyboard, or the finish button ───────── */
+
+.dt-dock {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block-start: auto;
+  padding-block: 6px;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border-radius: 6px;
+}
+.dt-dock.is-over { display: none; }
+.dt-dock > .btn { align-self: center; min-block-size: var(--tap, 48px); }
+.dt-edit { display: flex; flex-direction: column; gap: 4px; padding-inline: 8px; }
+.dt-edit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dt-edit-heading { font-size: 15px; font-weight: 800; color: var(--gold-hi, #ffe27a); }
+.dt-edit-head .btn { min-block-size: var(--tap, 48px); }
+.dt-edit-was-row { font-size: 14px; color: var(--ink-dim, #c1b8a2); }
+.dt-edit-was { color: var(--bad, #ff7a64); font-weight: 800; text-decoration: line-through; }
+.dt-edit-text {
+  min-block-size: 56px;
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 1px;
+  color: var(--ink, #f6eedc);
+  background: rgba(0, 0, 0, 0.5);
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+}
+.dt-edit-text.is-shake { animation: shake 0.45s both; }
+.dt-kb { padding-inline: 4px; }
+
+@keyframes dt-wobble {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-6deg) scale(1.05); }
+  75% { transform: rotate(6deg) scale(1.05); }
+}
+@keyframes dt-stamp-in {
+  0% { transform: rotate(-8deg) scale(2.4); opacity: 0; }
+  70% { transform: rotate(-8deg) scale(0.9); opacity: 1; }
+  100% { transform: rotate(-8deg) scale(1); opacity: 1; }
+}
+@keyframes dt-slam {
+  0% { transform: rotate(-9deg) scale(3); opacity: 0; }
+  60% { transform: rotate(-9deg) scale(0.92); opacity: 1; }
+  100% { transform: rotate(-9deg) scale(1); opacity: 1; }
+}
+@keyframes dt-reveal {
+  0% { transform: scale(0.8); opacity: 0.2; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-word.is-wobble, .dt-word.is-bounce, .dt-word.is-missed, .dt-stamp, .dt-case-stamp.is-slam, .dt-edit-text.is-shake { animation: none; }
+  .dt-word { transition: none; }
+}

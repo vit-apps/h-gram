@@ -11,6 +11,7 @@ import type { Channel, IslandId, IslandState, MathExerciseRef, MathExerciseSpec,
 import type { FuseDebug } from '../../src/app/contracts';
 import type { MathTap } from '../../src/ui/screens/math/game-api';
 import { MATH_HOOKS, idbGet, idbKeys, loadV1SaveFixture, type V1LoadOpts } from './math-helpers';
+import { loadV2SaveFixture, type V2LoadOpts } from './p2-helpers';
 
 export { expect };
 export type { MathTap };
@@ -544,7 +545,7 @@ export class Game {
       const tap = await this.tapWrong();
       if (!tap) break;
       await this.page.waitForTimeout(80);
-      if (i >= 1 && !(await feedback.count()) && (await ok.count())) await ok.first().tap();
+      if (i >= 1 && !(await feedback.count()) && (await ok.count()) && (await ok.first().isVisible())) await ok.first().tap();
       await this.page.waitForTimeout(80);
     }
     await expect(feedback, 'wrong taps never produced the miss feedback').toBeVisible({ timeout: 5000 });
@@ -619,6 +620,18 @@ export class Game {
    */
   async openWithV1Fixture(o: V1LoadOpts & { seed?: number; fakeclock?: boolean } = {}): Promise<any> {
     const record = await loadV1SaveFixture(this.page, o);
+    await this.reopen({ seed: o.seed, path: o.path, fakeclock: o.fakeclock });
+    await expect(this.page.locator('#ui')).toHaveAttribute('data-screen', 'world');
+    return record;
+  }
+
+  /**
+   * Boot the real app on the v2 fixture (tests/e2e/fixtures/v2-save.json: a phase-1 save with both islands, the math one
+   * parked): seeds IndexedDB first, opens the game, taps through the splash and lands on the world. Returns the record
+   * that was seeded. The phase-2 drivers (table, jump, citadel, new games) live in p2-helpers.ts (`p2(game)`).
+   */
+  async openWithV2Fixture(o: V2LoadOpts & { seed?: number; fakeclock?: boolean } = {}): Promise<any> {
+    const record = await loadV2SaveFixture(this.page, o);
     await this.reopen({ seed: o.seed, path: o.path, fakeclock: o.fakeclock });
     await expect(this.page.locator('#ui')).toHaveAttribute('data-screen', 'world');
     return record;

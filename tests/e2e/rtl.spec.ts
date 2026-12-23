@@ -190,3 +190,88 @@ for (const vp of [{ width: 360, height: 640 }, { width: 412, height: 915 }]) {
     expect(bad).toEqual([]);
   });
 }
+
+// ───────────── phase 2 (E2-P2): the table, jump and citadel screens, the new games, the sign row ─────────────
+
+import { mathRef, MATH } from './math-helpers';
+import { P2_SCREENS } from './p2-helpers';
+import type { MathItemId } from '../../src/core/types';
+
+const P2_RTL_LEVELS = ['add.7', 'sub.8', 'mul.6', 'cmp.5', 'cmp.7', 'cmp.8', 'fadd.4', 'fsub.2', 'fmix.2', 'round.3', 'round.4', 'rect.1', 'rect.4', 'poly.3', 'poly.7', 'ops.2', 'ops.4', 'word.2', 'word.4'] as const;
+
+for (const vp of [{ width: 360, height: 640 }, { width: 412, height: 915 }]) {
+  test(`rtl (phase 2): the table, jump and citadel screens are RTL with no sideways scroll at ${vp.width}x${vp.height}`, async ({ game, page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize(vp);
+    await game.open();
+    await game.setState((st) => {
+      st.hearts = 5;
+      st.citadel.keys = 3;
+      st.citadel.opened = ['bridge', 'duel', 'detective', 'forge', 'arena', 'scroll'];
+    });
+    const bad: string[] = [];
+    const visit = async (id: string, params?: Record<string, string>, label = id) => {
+      await page.evaluate(() => { document.getElementById('overlay')?.replaceChildren(); });
+      await game.go(id, params);
+      await page.waitForTimeout(500);
+      const o = await horizontalOverflow(page);
+      if (o.overflow || o.culprits.length) bad.push(`${label}: sw=${o.sw} vw=${o.cw} ${o.culprits.join(' | ')}`);
+      const dir = await page.evaluate(() => getComputedStyle(document.getElementById('ui')!).direction);
+      if (dir !== 'rtl') bad.push(`${label}: direction ${dir}`);
+    };
+    await visit(P2_SCREENS.citadel);
+    for (const s of ['bridge', 'duel', 'detective', 'forge', 'arena', 'scroll']) await visit(P2_SCREENS.station, { station: s, tier: 'stone' }, `citadel-station ${s}`);
+    await game.switchIsland('math');
+    await game.setState((st) => {
+      st.biomes = { unlocked: ['quarry', 'canyon', 'valley', 'towers', 'wells', 'farm', 'temple', 'falls'], current: 'towers', bossesBeaten: ['quarry', 'canyon', 'valley', 'towers', 'wells'] };
+    });
+    await visit(P2_SCREENS.table);
+    await visit(P2_SCREENS.jump, { biome: 'towers' }, 'math-jump towers');
+    expect(bad).toEqual([]);
+  });
+
+  test(`rtl (phase 2): the new games keep the RTL chrome, LTR numbers and the sign row in order at ${vp.width}x${vp.height}`, async ({ game, page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize(vp);
+    await game.open();
+    await game.switchIsland('math');
+    const bad: string[] = [];
+    for (const lvl of P2_RTL_LEVELS) {
+      const id = `m-${lvl}` as MathItemId;
+      let ref;
+      try { ref = mathRef(id, { step: 'plain', seed: 9 }); MATH.generate(ref); } catch (e) { bad.push(`${id}: the generator throws (${String(e).slice(0, 80)})`); continue; }
+      await game.setState((st) => { st.hearts = 5; });
+      await game.openMath(ref);
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const ov = document.querySelector('[data-testid="exercise"]:not(.ex-out)') as HTMLElement;
+        const stage = ov.querySelector('[data-testid="exercise-stage"]') as HTMLElement;
+        const prompt = ov.querySelector('[data-testid="exercise-prompt"]') as HTMLElement;
+        const kp = ov.querySelector('[data-testid="math-keypad"]') as HTMLElement | null;
+        const l = ov.querySelector('[data-testid="cmp-left"]')?.getBoundingClientRect();
+        const rt = ov.querySelector('[data-testid="cmp-right"]')?.getBoundingClientRect();
+        const signs = ov.querySelector('[data-testid="cmp-signs"]') as HTMLElement | null;
+        return {
+          ovDir: getComputedStyle(ov).direction, stageDir: getComputedStyle(stage).direction,
+          promptDir: getComputedStyle(prompt).direction, promptText: prompt.textContent ?? '',
+          kpDir: kp && !kp.hidden ? getComputedStyle(kp).direction : 'ltr',
+          cmpOrder: l && rt ? l.left < rt.left : null,
+          signsDir: signs ? getComputedStyle(signs).direction : null,
+        };
+      });
+      if (r.ovDir !== 'rtl') bad.push(`${id}: the overlay is ${r.ovDir}`);
+      if (r.promptDir !== 'rtl') bad.push(`${id}: the prompt is ${r.promptDir}`);
+      if (r.stageDir !== 'ltr') bad.push(`${id}: the stage is ${r.stageDir} (numbers must read left to right)`);
+      if (r.kpDir !== 'ltr') bad.push(`${id}: the keypad is ${r.kpDir}`);
+      if (!/[֐-׿]/.test(r.promptText)) bad.push(`${id}: the prompt is not Hebrew: ${r.promptText}`);
+      if (r.cmpOrder === false) bad.push(`${id}: the right fraction sits left of the left one (bidi glyph order)`);
+      if (r.signsDir && r.signsDir !== 'ltr') bad.push(`${id}: the sign row is ${r.signsDir}`);
+      const o = await horizontalOverflow(page);
+      if (o.overflow || o.culprits.length) bad.push(`${id}: sideways ${o.sw}>${o.cw} ${o.culprits.join(' | ')}`);
+      await game.answer(true);
+      await game.overlayGone();
+      await game.dismissAppleIfAny();
+    }
+    expect(bad).toEqual([]);
+  });
+}

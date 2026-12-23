@@ -3,7 +3,7 @@
  * (crispEdges, no text). Block icons are little isometric cubes sampled
  * straight from the block textures, so art and icons can never drift apart.
  */
-import type { CraftId, InventoryId, MaterialId } from '../core/types';
+import type { CitadelStation, CitadelTier, CraftId, InventoryId, MaterialId } from '../core/types';
 import type { BlockArt } from './types';
 import { BLOCK_ART } from './blocks';
 import { Grid, blit, mix, newRaster, outline, patternToRaster, rasterToRects, rasterToSvg, shade, svgWrap, type Raster } from './kit';
@@ -395,4 +395,240 @@ export function disabledOverlaySvg(): string {
       rasterToRects(slash).replace('<path fill=', '<path fill-opacity="0.85" fill=');
     return svgWrap(22, 22, body);
   });
+}
+
+// ───────────── phase 2 icons: the table grid, the citadel key, lanterns, stations, tier ores ─────────────
+
+/** Mirror a raster left-right. */
+function flipX(r: Raster): Raster {
+  const out = newRaster(r.w, r.h);
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) out.px[y * r.w + x] = r.px[y * r.w + (r.w - 1 - x)] ?? '';
+  return out;
+}
+
+const TABLE_PAL: Pal = {
+  k: '#3a2a22', e: '#5a4838',
+  s: '#9d9b96', S: '#c2c0ba', t: '#6d6b68',
+  i: '#e6e8ee', I: '#ffffff', j: '#a9acb4',
+  g: '#f6cf45', G: '#fff0a0', h: '#c99a1a',
+};
+
+/**
+ * The multiplication table as a little board: 4 × 4 lit blocks, gold at the corner where the child began,
+ * then iron, then stone, then dark cells still to be earned. 15×15, no text.
+ */
+export function tableGridRaster(): Raster {
+  const g = new Grid(15, 15, 'k');
+  const tiers = [['g', 'G', 'h'], ['i', 'I', 'j'], ['s', 'S', 't']] as const;
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < 4; i++) {
+      const d = i + j;
+      const x = i * 4;
+      const y = j * 4;
+      if (d >= 4) {
+        g.rect(x, y, 3, 3, 'e');
+        continue;
+      }
+      const [main, hi, lo] = tiers[Math.min(2, Math.max(0, d - 1))]!;
+      g.rect(x, y, 3, 3, main).rect(x, y, 3, 1, hi).px(x, y + 1, hi).rect(x + 1, y + 2, 2, 1, lo).px(x + 2, y + 1, lo);
+    }
+  }
+  return patternToRaster(g.pattern(TABLE_PAL));
+}
+export function tableGridSvg(): string {
+  return cachedSvg('table-grid', () => rasterToSvg(outline(tableGridRaster())));
+}
+
+const KEY_PAL: Pal = { y: '#f6cf45', G: '#fff0a0', o: '#c99a1a', d: '#8a6410', w: '#ffffff' };
+/** The citadel key (מפתח): a gold key with a round bow, a long shaft and two teeth. 16×16. */
+export function citadelKeyRaster(): Raster {
+  const g = new Grid(16, 16);
+  // the bow: a ring around (5,5)
+  for (let y = 0; y < 11; y++) {
+    for (let x = 0; x < 11; x++) {
+      const d = Math.hypot(x + 0.5 - 5.5, y + 0.5 - 5.5);
+      if (d > 5.1 || d < 2.4) continue;
+      g.px(x, y, x + y < 7 ? 'G' : x + y > 11 ? 'o' : 'y');
+    }
+  }
+  // the shaft, running down and to the right, and two teeth
+  for (let i = 0; i < 8; i++) g.px(8 + i, 8 + i, 'y').px(9 + i, 8 + i, 'o').px(8 + i, 9 + i, 'o');
+  g.px(8, 8, 'G').px(9, 9, 'G');
+  g.rect(12, 14, 2, 1, 'o').px(13, 13, 'o').px(11, 13, 'd');
+  g.rect(14, 11, 2, 1, 'o').px(14, 12, 'o');
+  g.px(14, 15, 'd').px(15, 14, 'd').px(15, 12, 'd');
+  g.px(2, 3, 'w').px(3, 2, 'w');
+  return patternToRaster(g.pattern(KEY_PAL));
+}
+export function citadelKeySvg(): string {
+  return cachedSvg('citadel-key', () => rasterToSvg(outline(citadelKeyRaster())));
+}
+
+const LANTERN_PAL: Pal = {
+  k: '#3a3a44', m: '#6d6d7a', g: '#ffd860', h: '#fff3b0', o: '#ffa030', w: '#ffffff', f: '#fff3b0',
+  s: '#4a4a56', l: '#7a7a88', d: '#2a2a32',
+};
+/**
+ * A lantern, one of the three that stake a citadel run. Lit: warm glass and tiny sparks of light.
+ * Blown out: smoked grey glass and a wisp of smoke. 14×16.
+ */
+export function lanternRaster(lit: boolean): Raster {
+  const g = new Grid(14, 16);
+  // handle, cap, frame
+  g.rect(5, 0, 4, 1, 'k').px(4, 1, 'k').px(9, 1, 'k').px(4, 2, 'k').px(9, 2, 'k');
+  g.rect(3, 3, 8, 1, 'k').rect(4, 4, 6, 1, 'm');
+  g.rect(3, 5, 1, 7, 'k').rect(10, 5, 1, 7, 'k').rect(6, 5, 2, 7, 'k');
+  if (lit) {
+    g.rect(4, 5, 2, 7, 'g').rect(8, 5, 2, 7, 'g');
+    g.rect(4, 7, 2, 3, 'h').rect(8, 7, 2, 3, 'h').rect(4, 11, 2, 1, 'o').rect(8, 11, 2, 1, 'o');
+    g.px(4, 5, 'f').px(8, 5, 'f');
+    // sparks of light around it
+    g.px(0, 8, 'f').px(13, 8, 'f').px(1, 4, 'w').px(12, 4, 'w').px(1, 12, 'f').px(12, 12, 'f');
+  } else {
+    g.rect(4, 5, 2, 7, 's').rect(8, 5, 2, 7, 's');
+    g.px(4, 5, 'l').px(4, 6, 'l').px(8, 5, 'l').px(8, 6, 'l').rect(4, 11, 2, 1, 'd').rect(8, 11, 2, 1, 'd');
+    // a wisp of smoke
+    g.px(7, 2, 'l').px(8, 1, 'l').px(7, 0, 'l');
+  }
+  g.rect(3, 12, 8, 1, 'k').rect(4, 13, 6, 1, 'm').rect(5, 14, 4, 1, 'k');
+  return patternToRaster(g.pattern(LANTERN_PAL));
+}
+export function lanternSvg(lit: boolean): string {
+  return cachedSvg(`lantern:${lit}`, () => rasterToSvg(outline(lanternRaster(lit))));
+}
+
+const STATION_PAL: Pal = {
+  k: '#2a2118', s: '#9d9b96', S: '#c2c0ba', t: '#6d6b68',
+  p: '#b98349', q: '#8a5c30', P: '#d9a566',
+  o: '#ff8a2a', y: '#ffd23f', r: '#d9453b', w: '#ffffff',
+  c: '#9fd8ff', C: '#5aa6d8', v: '#f3e2b0', V: '#d9c58a', d: '#2f3b7a', u: '#6a8ad8',
+  m: '#c4cad6', n: '#8e96a6', a: '#4e9a35', b: '#7ccb4a', e: '#59606e', f: '#3a3f4a',
+};
+
+function station(draw: (g: Grid) => void): Raster {
+  const g = new Grid(16, 16);
+  draw(g);
+  return patternToRaster(g.pattern(STATION_PAL));
+}
+
+const STATION_DRAW: Record<CitadelStation, () => Raster> = {
+  // bridge: two cliffs, a bridge of planks between them, lava below and a block plopping in
+  bridge: () => station((g) => {
+    g.rect(0, 5, 4, 11, 's').rect(0, 5, 4, 1, 'S').rect(3, 6, 1, 10, 't');
+    g.rect(12, 5, 4, 11, 's').rect(12, 5, 4, 1, 'S').rect(12, 6, 1, 10, 't');
+    g.rect(4, 5, 8, 2, 'p').rect(4, 5, 8, 1, 'P').rect(4, 7, 8, 1, 'q');
+    for (const x of [6, 9]) g.px(x, 6, 'q');
+    g.rect(4, 12, 8, 4, 'o').rect(4, 12, 8, 1, 'y').px(6, 14, 'y').px(10, 13, 'y').px(8, 15, 'r');
+    g.rect(7, 9, 2, 2, 'p').px(7, 9, 'P').px(8, 10, 'q');
+    g.px(2, 3, 'a').px(1, 4, 'a').px(14, 3, 'a').px(13, 4, 'a');
+  }),
+  // duel: two crossed blades and a spark where they meet
+  duel: () => {
+    const a = outline(ITEMS.sword());
+    const out = newRaster(a.w, a.h);
+    blit(out, flipX(a), 0, 0);
+    blit(out, a, 0, 0);
+    out.px[8 * out.w + 8] = '#ffffff';
+    out.px[7 * out.w + 9] = '#ffe98a';
+    return out;
+  },
+  // detective: a note with scribbles and a magnifying glass over it
+  detective: () => station((g) => {
+    g.rect(0, 0, 10, 13, 'v').rect(0, 0, 10, 1, 'V').rect(0, 12, 10, 1, 'V');
+    for (const y of [2, 4, 6, 8]) g.rect(1, y, 7 - (y % 3), 1, 'u');
+    g.rect(1, 10, 3, 1, 'r');
+    // lens
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const d = Math.hypot(x + 0.5 - 10.5, y + 0.5 - 9.5);
+        if (d < 4.6 && d >= 3.4) g.px(x, y, 'q');
+        else if (d < 3.4) g.px(x, y, (x + y) % 5 === 0 ? 'w' : 'c');
+      }
+    }
+    g.px(8, 7, 'w').px(9, 7, 'w').px(8, 8, 'w');
+    for (let i = 0; i < 4; i++) g.px(13 + i - (i > 2 ? 1 : 0), 12 + i, 'q').px(14 + i - (i > 2 ? 1 : 0), 12 + i, 'p');
+  }),
+  // forge: an anvil with sparks flying
+  forge: () => station((g) => {
+    g.rect(0, 7, 3, 1, 'e').rect(1, 8, 2, 1, 'e');
+    g.rect(3, 6, 12, 3, 'e').rect(3, 6, 12, 1, 'n');
+    g.rect(5, 9, 6, 2, 'f').rect(4, 11, 8, 1, 'e').rect(3, 12, 10, 3, 'f').rect(3, 12, 10, 1, 'e');
+    g.px(6, 7, 'n').px(7, 7, 'n');
+    g.px(7, 3, 'y').px(10, 1, 'y').px(12, 3, 'o').px(5, 4, 'o').px(9, 4, 'w').px(8, 2, 'o').px(13, 1, 'y').px(4, 2, 'y');
+    g.px(9, 3, 'y').px(8, 3, 'y').px(8, 4, 'o');
+  }),
+  // arena: a gate with a raised portcullis between two torches
+  arena: () => station((g) => {
+    g.rect(1, 4, 14, 12, 's').rect(1, 4, 14, 1, 'S').rect(1, 5, 14, 2, 't');
+    g.rect(4, 7, 8, 9, 'k').rect(5, 6, 6, 1, 'k').rect(6, 5, 4, 1, 'k');
+    for (const x of [5, 7, 9, 11]) g.rect(x, 7, 1, 5, 'm');
+    g.rect(4, 11, 8, 1, 'n');
+    // torches on the corners
+    for (const x of [2, 13]) g.rect(x, 2, 1, 2, 'q').px(x, 1, 'y').px(x - 1, 1, 'o').px(x + 1, 1, 'o').px(x, 0, 'o');
+    g.px(2, 8, 'S').px(13, 8, 'S').px(2, 12, 'S').px(13, 12, 'S');
+  }),
+  // scroll: a rolled scroll with a little block picture (sun and grass) and a drop of ink
+  scroll: () => station((g) => {
+    g.rect(1, 0, 14, 3, 'V').rect(1, 0, 14, 1, 'v').rect(0, 0, 1, 3, 'q').rect(15, 0, 1, 3, 'q');
+    g.rect(1, 13, 14, 3, 'V').rect(1, 15, 14, 1, 'q').rect(0, 13, 1, 3, 'q').rect(15, 13, 1, 3, 'q');
+    g.rect(2, 3, 12, 10, 'v');
+    g.rect(3, 4, 10, 5, 'c').rect(3, 7, 10, 2, 'b').rect(3, 8, 10, 1, 'a').px(10, 5, 'y').px(11, 5, 'y').px(10, 6, 'y').px(11, 6, 'y');
+    g.rect(3, 10, 8, 1, 'd').rect(3, 12, 5, 1, 'd').px(12, 11, 'u').px(12, 12, 'd');
+  }),
+};
+
+export function stationIconRaster(st: CitadelStation): Raster {
+  const make = STATION_DRAW[st] ?? STATION_DRAW.scroll;
+  const r = make();
+  // the duel is already outlined (it reuses the outlined sword)
+  return st === 'duel' ? r : outline(r);
+}
+export function stationIconSvg(st: CitadelStation): string {
+  return cachedSvg(`station:${st}`, () => rasterToSvg(stationIconRaster(st)));
+}
+
+const ORE_ICON_PAL: Pal = {
+  a: '#8e8c88', l: '#b3b1ac', d: '#6d6b68', D: '#55534f',
+  // iron flecks
+  i: '#d9a97c', I: '#f1cfa8', j: '#a8774f',
+  // diamond facets
+  m: '#4fdcd6', M: '#c8fffb', n: '#259ab8', w: '#ffffff',
+};
+/** A rock chunk, shaded from its top-left, 16×14 (rows 1–14 of a 16 high canvas). */
+function rockChunk(g: Grid): void {
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const dx = (x + 0.5 - 8) / 7.2;
+      const dy = (y + 0.5 - 8.8) / 5.8;
+      const d2 = dx * dx + dy * dy - (y < 5 ? 0.18 : 0) - (x > 12 && y < 6 ? 0.25 : 0);
+      if (d2 >= 1) continue;
+      const lit = x + y < 14 && d2 < 0.8;
+      const dark = x + y > 19 || d2 > 0.78 && x + y > 15;
+      g.px(x, y, lit ? 'l' : dark ? 'D' : (x * 3 + y * 5) % 7 === 0 ? 'd' : 'a');
+    }
+  }
+  g.px(4, 8, 'd').px(5, 9, 'd').px(11, 7, 'd').px(10, 8, 'd');
+}
+/** The three tier ores: a plain stone chunk, a chunk with iron flecks, a chunk with diamond facets. 16×16. */
+export function tierOreRaster(tier: CitadelTier): Raster {
+  const g = new Grid(16, 16);
+  rockChunk(g);
+  if (tier === 'stone') {
+    // a pale vein only
+    g.px(6, 6, 'l').px(7, 7, 'l').px(8, 8, 'l');
+  } else if (tier === 'iron') {
+    for (const [x, y] of [[4, 6], [5, 6], [4, 7], [9, 5], [10, 5], [8, 10], [9, 10], [9, 11], [12, 8]] as const) g.px(x, y, 'i');
+    for (const [x, y] of [[4, 6], [9, 5], [8, 10]] as const) g.px(x, y, 'I');
+    for (const [x, y] of [[5, 7], [10, 6], [10, 11]] as const) g.px(x, y, 'j');
+  } else {
+    // diamond: three bright gems pushing out of the rock
+    for (const [x, y] of [[4, 5], [5, 5], [4, 6], [5, 6], [5, 7], [10, 9], [11, 9], [10, 10], [11, 10], [8, 4], [9, 4], [8, 5]] as const) g.px(x, y, 'm');
+    for (const [x, y] of [[4, 5], [10, 9], [8, 4]] as const) g.px(x, y, 'M');
+    for (const [x, y] of [[5, 7], [11, 10], [9, 5]] as const) g.px(x, y, 'n');
+    g.px(4, 4, 'w').px(12, 8, 'w').px(7, 3, 'w');
+  }
+  return patternToRaster(g.pattern(ORE_ICON_PAL));
+}
+export function tierOreSvg(tier: CitadelTier): string {
+  return cachedSvg(`tier-ore:${tier}`, () => rasterToSvg(outline(tierOreRaster(tier))));
 }

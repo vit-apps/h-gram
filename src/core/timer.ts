@@ -10,7 +10,7 @@
  * max(1, 1.5 × median ratio), and relaxes after a timeout (× 1.3; 2 in a row → 3.0) or a timed wrong (× 1.1).
  */
 import type {
-  ExerciseContext, ExerciseSpec, MathExerciseSpec, MathTimerKey, SaveState, TimerKey, TimerState,
+  ExerciseContext, ExerciseSpec, MathExerciseSpec, MathPart, MathTimerKey, SaveState, TimerKey, TimerState, WordSpec,
 } from './types';
 
 /** One row of the §4.2 table. Vertical/fraction keys: expectedMs is the base; expectedMs() adds per digit/regrouping. */
@@ -34,11 +34,52 @@ export const TIMER = {
     'vertical-mul': { expectedMs: 6000, minInitialMs: 45000, floorMs: 30000 },
     'frac-compare': { expectedMs: 8000, minInitialMs: 25000, floorMs: 8000 },
     'frac-add': { expectedMs: 15000, minInitialMs: 45000, floorMs: 15000 },
+    // phase 2 (gameplay phase 2 §3.4, pedagogy §9 R-GD2). expectedMs is the base; expectedMs() adds the per-item,
+    // per-part, per-node and per-step times of TIMER.p2 (game-rules-tuning.md "Math phase 2: timers").
+    'frac-order': { expectedMs: 4000, minInitialMs: 35000, floorMs: 12000 },
+    'frac-convert': { expectedMs: 12000, minInitialMs: 45000, floorMs: 15000 },
+    rounding: { expectedMs: 2000, minInitialMs: 25000, floorMs: 8000 },
+    'area-perimeter': { expectedMs: 8000, minInitialMs: 40000, floorMs: 15000 },
+    polygon: { expectedMs: 5000, minInitialMs: 30000, floorMs: 10000 },
+    'order-ops': { expectedMs: 4000, minInitialMs: 45000, floorMs: 25000 },
+    'word-problem': { expectedMs: 20000, minInitialMs: 90000, floorMs: 45000 },
+    table: { expectedMs: 4000, minInitialMs: 60000, floorMs: 20000 },
   } satisfies Record<TimerKey, TimerRow>,
   /** Per-digit and per-regrouping additions of the vertical keys, and the mixed-result addition of frac-add. */
   perDigitMs: { add: 4000, mul: 5000 },
   perRegroupMs: 3000,
   mixedExtraMs: 8000,
+  /** fadd.4: each addend field read from the picture ('an', 'ad', 'bn', 'bd'). */
+  perWellFieldMs: 3000,
+  /** mul.6: picking the estimate tile before the tower. */
+  estimateMs: 5000,
+  /** Phase-2 additions on top of each key's base. */
+  p2: {
+    orderPerItem: 3000,
+    /** rounding: per answer field; the product estimate of round.4 on top. */
+    roundPerPart: 6000,
+    roundProduct: 6000,
+    /** rect: per number box, per tile, per grid unit of width + height (counting / tapping sides). */
+    rectNumber: 6000,
+    rectTile: 3000,
+    rectGridUnit: 1000,
+    /** poly: per tile or number, per beam of a vertex set, per vertex or side pair, per shape pick. */
+    polyTile: 5000,
+    polyNumber: 5000,
+    polyBeam: 4000,
+    polyVertexPair: 8000,
+    polySidePair: 6000,
+    polyShape: 6000,
+    /** ops: per operation node, plus per digit of its value (typed in step mode, held in mind in final mode). */
+    opsNode: 6000,
+    opsDigit: 1500,
+    /** word: per step, per result digit; a 2-digit-multiplier product adds per digit pair; a division adds a flat. */
+    wordStep: 15000,
+    wordDigit: 3000,
+    wordMulPair: 4000,
+    wordDivide: 5000,
+    tableBlank: 5000,
+  },
   startFactor: 3,
   shrink: 0.95,
   relaxTimeout: 1.3,
@@ -57,6 +98,8 @@ export const TIMER = {
 } as const;
 
 export const FAST_MOB = { every: 3, maxPerNight: 2, forceFromMobs: 3, approachSpeed: 0.5, extraCommon: 1 } as const;
+/** Items never picked as fast night creatures: story problems are too long for a fuse in the dark (phase 2 §3.4). */
+export const NEVER_FAST_PREFIXES: readonly string[] = ['m-word.'];
 
 type AnyEx = ExerciseSpec | MathExerciseSpec;
 
@@ -64,6 +107,9 @@ const isMath = (ex: AnyEx): ex is MathExerciseSpec => 'game' in ex;
 
 /** A finite, non-negative count (bad generator numbers count as 0). */
 const count = (n: number): number => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+/** Decimal digits of a finite number (bad numbers count as 1). */
+const digits = (n: number): number => (Number.isFinite(n) ? String(Math.floor(Math.abs(n))).length : 1);
+const list = <T>(xs: readonly T[] | undefined | null): readonly T[] => (Array.isArray(xs) ? xs : []);
 
 function mathKey(ex: MathExerciseSpec): MathTimerKey {
   switch (ex.game) {
@@ -71,7 +117,14 @@ function mathKey(ex: MathExerciseSpec): MathTimerKey {
     case 'tower': return 'vertical-mul';
     case 'fact': return 'fact';
     case 'compare': return 'frac-compare';
-    case 'well': return 'frac-add';
+    case 'well': return ex.op === 'convert' ? 'frac-convert' : 'frac-add';
+    case 'order': return 'frac-order';
+    case 'table': return 'table';
+    case 'rect': return 'area-perimeter';
+    case 'poly': return 'polygon';
+    case 'ops': return 'order-ops';
+    case 'round': return 'rounding';
+    case 'word': return 'word-problem';
   }
 }
 
@@ -89,12 +142,55 @@ export function expectedMs(ex: AnyEx): number {
     case 'column':
       return base + TIMER.perDigitMs.add * count(ex.digitsWritten) + TIMER.perRegroupMs * count(ex.regroupings);
     case 'tower':
-      return base + TIMER.perDigitMs.mul * count(ex.digitsWritten) + TIMER.perRegroupMs * count(ex.regroupings);
-    case 'well':
-      return base + (ex.form === 'mixed' ? TIMER.mixedExtraMs : 0);
+      return base + TIMER.perDigitMs.mul * count(ex.digitsWritten) + TIMER.perRegroupMs * count(ex.regroupings)
+        + (ex.estimate ? TIMER.estimateMs : 0);
+    case 'well': {
+      if (ex.op === 'convert') return base;
+      const mixed = ex.form === 'mixed' || count(ex.aWhole ?? 0) > 0 ? TIMER.mixedExtraMs : 0;
+      const addends = list(ex.fields).filter((f) => f === 'an' || f === 'ad' || f === 'bn' || f === 'bd').length;
+      return base + mixed + TIMER.perWellFieldMs * addends;
+    }
+    case 'order':
+      return base + P2.orderPerItem * list(ex.items).length;
+    case 'table':
+      return base + P2.tableBlank * list(ex.blanks).length;
+    case 'round':
+      return base + P2.roundPerPart * list(ex.parts).length + (ex.product ? P2.roundProduct : 0);
+    case 'rect': {
+      const parts = list(ex.parts);
+      const grid = ex.grid ? P2.rectGridUnit * (count(ex.w) + count(ex.h)) : 0;
+      return base + parts.reduce((a, p) => a + (p.kind === 'tile' ? P2.rectTile : P2.rectNumber), 0) + grid;
+    }
+    case 'poly':
+      return base + list(ex.parts).reduce((a, p) => a + polyPartMs(p), 0);
+    case 'ops':
+      return base + list(ex.nodes).reduce((a, n) => a + P2.opsNode + P2.opsDigit * digits(n.value), 0);
+    case 'word':
+      return base + list(ex.steps).reduce((a, st) => a + wordStepMs(st), 0);
     default:
       return base;
   }
+}
+
+const P2 = TIMER.p2;
+
+function polyPartMs(p: MathPart): number {
+  switch (p.kind) {
+    case 'tile': return P2.polyTile;
+    case 'number': return P2.polyNumber;
+    case 'vertex-set': return P2.polyBeam * list(p.answer).length;
+    case 'vertex-pair': return P2.polyVertexPair;
+    case 'side-pair': return P2.polySidePair;
+    case 'shape': return P2.polyShape;
+    default: return P2.polyTile;
+  }
+}
+
+function wordStepMs(st: WordSpec['steps'][number]): number {
+  let ms = P2.wordStep + P2.wordDigit * digits(st.result);
+  if (st.op === '×' && Math.abs(st.a) >= 10 && Math.abs(st.b) >= 10) ms += P2.wordMulPair * digits(st.a) * digits(st.b);
+  if (st.op === ':') ms += P2.wordDivide;
+  return ms;
 }
 
 /** max(minInitial, 3 × expected): the first limit, and the cap forever after. */
@@ -235,14 +331,14 @@ const levelOf = (state: SaveState, id: string): number => state.progress[id]?.le
 /**
  * The fast mobs of a new night (stored in night.fast by startNight; call it BEFORE lastNightDay is set).
  * - none on the island's first-ever night (lastNightDay null), none with timers off;
- * - never an item at level 0 (or unseen);
+ * - never an item at level 0 (or unseen), never a story problem (NEVER_FAST_PREFIXES);
  * - hash(itemId + nightDay) % 3 === 0 → fast, at most 2, in mob order;
  * - ≥ 3 mobs and none qualified → the highest-level mob (level ≥ 1; first on ties) is forced fast.
  */
 export function pickFastMobs(state: SaveState, mobs: readonly string[], nightDay: string): string[] {
   if (!timersOn(state) || state.night.lastNightDay === null) return [];
   const unique = [...new Set(mobs)];
-  const eligible = unique.filter((id) => levelOf(state, id) > 0);
+  const eligible = unique.filter((id) => levelOf(state, id) > 0 && !NEVER_FAST_PREFIXES.some((p) => id.startsWith(p)));
   const fast = eligible.filter((id) => fastHash(id + nightDay) % FAST_MOB.every === 0).slice(0, FAST_MOB.maxPerNight);
   if (fast.length > 0 || unique.length < FAST_MOB.forceFromMobs || eligible.length === 0) return fast;
   let best = eligible[0] as string;

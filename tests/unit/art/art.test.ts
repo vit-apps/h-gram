@@ -19,6 +19,8 @@ const BLOCKS: BlockId[] = [
   'chest', 'lantern', 'fence', 'bookshelf', 'crafting-table',
   // math island
   'number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass',
+  // math phase 2
+  'cascade-stone', 'hay', 'crystal', 'temple-stone', 'market-stall', 'number-lamp',
 ];
 const MATERIALS: MaterialId[] = ['stick', 'coal', 'iron', 'gold', 'diamond', 'emerald', 'string', 'apple', 'golden-apple'];
 const CRAFTS: CraftId[] = [...BLOCKS, 'sword', 'pickaxe', 'shield'];
@@ -27,10 +29,14 @@ const MOBS: MobKind[] = ['slime', 'skeleton', 'spider', 'zombie', 'ghost', 'gole
 const BOSSES: BossKind[] = [
   'sand-worm', 'treant', 'yeti', 'stone-giant', 'cave-dragon', 'fire-king',
   'digit-golem', 'borrow-crow', 'thunder-engine', 'tower-warden', 'well-spirit',
+  // phase 2
+  'mist-serpent', 'raging-bull', 'web-weaver', 'trickster-merchant', 'ink-dragon',
 ];
 const SKINS: SkinId[] = [
   'classic', 'explorer', 'knight', 'desert-runner', 'mountain-climber', 'miner', 'fire-hero', 'ninja', 'astronaut',
   'digit-miner', 'canyon-ranger', 'rail-rider', 'tower-builder', 'well-keeper',
+  // phase 2
+  'falls-diver', 'fence-builder', 'beam-keeper', 'village-hero', 'table-master', 'citadel-knight',
 ];
 const BIOMES: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
 
@@ -86,7 +92,7 @@ describe('block textures', () => {
     }
   });
   it('flags light-emitting and cross blocks as designed', () => {
-    for (const id of ['torch', 'lantern', 'glow-stone', 'lava-rock'] as BlockId[]) expect(ART.blocks[id].emissive).toBe(true);
+    for (const id of ['torch', 'lantern', 'glow-stone', 'lava-rock', 'crystal', 'number-lamp'] as BlockId[]) expect(ART.blocks[id].emissive).toBe(true);
     for (const id of ['flower', 'torch'] as BlockId[]) expect(ART.blocks[id].cross).toBe(true);
     for (const id of ['glass', 'leaves', 'flower', 'torch'] as BlockId[]) expect(ART.blocks[id].transparent).toBe(true);
   });
@@ -109,7 +115,7 @@ describe('models', () => {
     expect(top(ART.bosses[k])).toBeGreaterThan(tallestMob);
   });
   it('villager', () => checkModel(ART.villager, 'villager'));
-  it('has exactly the six mobs and the eleven bosses (six word, five math)', () => {
+  it('has exactly the six mobs and the sixteen bosses (six word, nine math, the ink dragon)', () => {
     expect(Object.keys(ART.mobs).sort()).toEqual([...MOBS].sort());
     expect(Object.keys(ART.bosses).sort()).toEqual([...BOSSES].sort());
   });
@@ -126,7 +132,7 @@ describe('avatar', () => {
     // feet on the ground, head on top: 32 units tall
     expect(get('head').pos[1] + 4).toBe(32);
   });
-  it('all 14 skins (nine word, five math) are visibly different from each other', () => {
+  it('all 20 skins (nine word, ten math, the citadel knight) are visibly different from each other', () => {
     const sigs = SKINS.map((s) => JSON.stringify(ART.avatar(s)));
     expect(new Set(sigs).size).toBe(SKINS.length);
     const previews = SKINS.map((s) => skinPreviewSvg(s));

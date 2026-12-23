@@ -253,6 +253,9 @@ export function knownItems(state: SaveState): number {
   return Object.entries(state.progress).filter(([id, p]) => isWordItemId(id) && p.correct > 0).length;
 }
 
+/** Fact items behind the 10 × 10 table: 36 (2..9) + 8 anchors (10 × 2..9) + f-10x10. */
+export const TABLE_FACT_COUNT = 45;
+
 const RULES: Record<AchievementId, (s: SaveState, h: AchievementHints) => boolean> = {
   'first-block': (s) => s.stats.blocksPlaced >= 1,
   'first-craft': (_s, h) => !!h.crafted,
@@ -284,6 +287,20 @@ const RULES: Record<AchievementId, (s: SaveState, h: AchievementHints) => boolea
     const m = islandOf(s, 'math');
     return !!m && m.biomes.bossesBeaten.includes('towers') && m.biomes.bossesBeaten.includes('wells');
   },
+  // phase 2: the multiplication-table monument (math-phase2-gameplay §1.5); 45 fact items incl. f-10x10
+  'table-first-row': (s) => s.table.rowsCrafted.some((r) => r >= 2),
+  'table-complete': (s) => s.table.complete,
+  'table-gold': (s) => Object.values(s.table.bestTier).filter((t) => t === 4).length >= TABLE_FACT_COUNT,
+  // the village capstone (math-phase2-gameplay §3.1)
+  'math-island-complete': (s) => !!islandOf(s, 'math')?.biomes.bossesBeaten.includes('village'),
+  // the citadel (spelling-advanced-gameplay §4.2); a 3-star run is one with no lantern lost (a 5-0 duel)
+  'citadel-open': (s) => s.citadel.opened.length > 0,
+  'root-shelf': (s) => s.citadel.families.length >= 10,
+  'detective-diamond': (s) => (s.citadel.stars.detective?.[2] ?? 0) >= 3,
+  'arena-500': (s) => s.citadel.arenaBest >= 500,
+  'duel-flawless': (s) => (s.citadel.stars.duel ?? [0, 0, 0]).some((n) => n >= 3),
+  'scroll-master': (s) => s.citadel.scrollsWon.length >= 12,
+  'gold-seal-25': (s) => Object.values(s.citadel.seals).filter((st) => st.length >= 3).length >= 25,
 };
 
 /**

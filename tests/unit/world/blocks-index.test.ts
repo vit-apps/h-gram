@@ -3,7 +3,7 @@ import { BLOCK_IDS, blockToByte, byteToBlock } from '../../../src/world/blocks-i
 
 describe('blocks-index', () => {
   it('lists every block id once', () => {
-    expect(BLOCK_IDS.length).toBe(44);
+    expect(BLOCK_IDS.length).toBe(50);
     expect(new Set(BLOCK_IDS).size).toBe(BLOCK_IDS.length);
   });
 
@@ -26,12 +26,15 @@ describe('blocks-index', () => {
 
   it('appends the 8 math blocks at bytes 37..44', () => {
     const MATH = ['number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass'] as const;
-    expect(BLOCK_IDS.slice(36)).toEqual(MATH);
+    expect(BLOCK_IDS.slice(36, 44)).toEqual(MATH);
+    // math phase 2, bytes 45..50 (append only)
+    expect(BLOCK_IDS.slice(44)).toEqual(['cascade-stone', 'hay', 'crystal', 'temple-stone', 'market-stall', 'number-lamp']);
+    expect(blockToByte('number-lamp')).toBe(50);
     MATH.forEach((id, i) => {
       expect(blockToByte(id)).toBe(37 + i);
       expect(byteToBlock(37 + i)).toBe(id);
     });
-    expect(byteToBlock(45)).toBeNull();
+    expect(byteToBlock(51)).toBeNull();
   });
 
   it('round-trips every block through its byte (index + 1)', () => {

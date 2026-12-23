@@ -840,6 +840,176 @@ const waterGlassSide = ((): Pattern => {
 const waterGlassTop = waterPane(82, 3);
 const waterGlassBottom = waterPane(83, 2);
 
+// ───────────── phase 2 blocks: falls, farm, temple, village, the table lamp ─────────────
+
+const CASCADE_PAL: Pal = {
+  a: '#4f7f8c', b: '#437282', c: '#5f929d', d: '#33596a', w: '#e2f5fa', x: '#9bd7ea', y: '#68b6d6',
+};
+/** Streaks of falling water down the face: three columns, broken, with foam where they land. */
+function cascadeFace(g: Grid, r: () => number, foam: boolean): void {
+  g.noise(r, 'aabc', [5, 4, 3, 1]);
+  g.speckle(r, 'd', 5);
+  for (const [x, len] of [[2, 14], [7, 16], [12, 12]] as const) {
+    for (let y = 0; y < len; y++) {
+      const edge = y % 5 === 4;
+      g.px(x, y, edge ? 'x' : 'y').px(x + 1, y, y % 3 === 0 ? 'w' : 'x');
+      if (r() < 0.25) g.px(x - 1, y, 'x');
+    }
+  }
+  if (foam) {
+    for (let x = 0; x < S; x++) if (r() < 0.55) g.px(x, 15, 'w');
+    for (let x = 0; x < S; x++) if (r() < 0.3) g.px(x, 14, 'x');
+  }
+}
+const cascadeSide = tex(90, CASCADE_PAL, (g, r) => cascadeFace(g, r, true));
+const cascadeTop = tex(91, CASCADE_PAL, (g, r) => {
+  g.noise(r, 'aabc', [5, 4, 3, 1]);
+  g.speckle(r, 'd', 4);
+  // wet flagstone with two puddles and their ripples
+  for (const [cx, cy] of [[4, 4], [11, 10]] as const) {
+    g.rect(cx - 1, cy - 1, 3, 3, 'y').px(cx, cy, 'x');
+    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]] as const) g.px(cx + dx, cy + dy, 'w');
+  }
+  g.px(13, 3, 'x').px(2, 12, 'x');
+});
+const cascadeBottom = tex(92, CASCADE_PAL, (g, r) => g.noise(r, 'abdd', [3, 4, 3, 2]));
+
+const HAY_PAL: Pal = {
+  a: '#d9b04a', b: '#c99a36', c: '#ecc866', d: '#a87a24', s: '#f4de92', t: '#7a5230', u: '#5e3e22',
+};
+/** Straw strands run along the bale: short dashes in a few golds, two twine bands around it. */
+function strawField(g: Grid, r: () => number, vertical: boolean): void {
+  g.noise(r, 'aabc', [5, 4, 3, 1]);
+  for (let i = 0; i < 46; i++) {
+    const x = Math.floor(r() * S);
+    const y = Math.floor(r() * S);
+    const len = 2 + Math.floor(r() * 3);
+    const c = pick(r, 'sdcb', [3, 3, 2, 1]);
+    for (let k = 0; k < len; k++) vertical ? g.px(x, y + k, c) : g.px(x + k, y, c);
+  }
+}
+const haySide = tex(93, HAY_PAL, (g, r) => {
+  strawField(g, r, false);
+  for (const x of [3, 11]) g.rect(x, 0, 2, S, 't').rect(x + 2, 0, 1, S, 'u');
+  for (let y = 1; y < S; y += 4) g.px(3, y, 'u').px(12, y + 1, 'u');
+});
+const hayTop = tex(94, HAY_PAL, (g, r) => {
+  strawField(g, r, true);
+  for (const y of [3, 11]) g.rect(0, y, S, 2, 't').rect(0, y + 2, S, 1, 'u');
+});
+const hayBottom = tex(95, HAY_PAL, (g, r) => {
+  g.noise(r, 'abbd', [3, 4, 3, 2]);
+  for (const y of [3, 11]) g.rect(0, y, S, 1, 'u');
+});
+
+const CRYSTAL_PAL: Pal = {
+  e: '#0d3b5e', d: '#16598a', b: '#2b8fcc', a: '#4fc0ee', c: '#a6e6fb', w: '#ffffff',
+};
+/** Tall shards: a light left facet, a mid body, a dark right facet and a bright tip. */
+function shard(g: Grid, x: number, top: number, bottom: number, half: number): void {
+  for (let y = top; y <= bottom; y++) {
+    const t = (y - top) / Math.max(1, bottom - top);
+    const hw = Math.max(0, Math.min(half, Math.round(half * Math.min(1, t * 2.2))));
+    for (let i = -hw; i <= hw; i++) g.px(x + i, y, i < -hw / 3 ? 'c' : i > hw / 3 ? 'd' : 'a');
+  }
+  g.px(x, top, 'w').px(x - 1, top + 1, 'w');
+}
+const crystalSide = tex(96, CRYSTAL_PAL, (g, r) => {
+  g.noise(r, 'eedb', [4, 3, 3, 2]);
+  shard(g, 4, 3, 15, 3);
+  shard(g, 10, 0, 15, 4);
+  shard(g, 14, 6, 15, 2);
+  g.px(7, 9, 'w').px(12, 5, 'w').px(3, 8, 'w');
+});
+const crystalTop = tex(97, CRYSTAL_PAL, (g, r) => {
+  g.noise(r, 'eedb', [4, 3, 3, 2]);
+  // a faceted star seen from above: bright heart, four light points
+  g.rect(6, 6, 4, 4, 'a').rect(7, 7, 2, 2, 'w');
+  for (const [x, y, w, h] of [[7, 1, 2, 5], [7, 10, 2, 5], [1, 7, 5, 2], [10, 7, 5, 2]] as const) g.rect(x, y, w, h, 'c').rect(x + w - 1, y, 1, h, 'b');
+  for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]] as const) g.px(x, y, 'c');
+});
+const crystalBottom = tex(98, CRYSTAL_PAL, (g, r) => g.noise(r, 'eddb', [4, 4, 3, 1]));
+
+const TEMPLE_PAL: Pal = {
+  a: '#47435c', b: '#3d3a50', c: '#58546f', d: '#2e2c3f', e: '#232131', r: '#46d8e6', s: '#2a8fa0',
+};
+/** A rune plate: framed dark slab with a carved diamond (the polygon) inlaid in cyan. */
+const templeSide = tex(99, TEMPLE_PAL, (g, r) => {
+  g.noise(r, 'aabc', [5, 4, 3, 1]);
+  g.speckle(r, 'd', 4);
+  g.frame(0, 0, S, S, 'e').frame(1, 1, 14, 14, 'c');
+  g.frame(2, 2, 12, 12, 'd');
+  // a diamond ring (the polygon): bright cyan at its four points, dim between
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const d = Math.abs(x - 7.5) + Math.abs(y - 7.5);
+      if (d >= 5 && d <= 6) g.px(x, y, Math.abs(x - 7.5) < 2 || Math.abs(y - 7.5) < 2 ? 'r' : 's');
+    }
+  }
+  g.rect(7, 7, 2, 2, 'r');
+});
+const templeTop = tex(100, TEMPLE_PAL, (g, r) => {
+  g.noise(r, 'aabc', [5, 4, 3, 1]);
+  g.speckle(r, 'd', 4);
+  g.frame(0, 0, S, S, 'e').frame(2, 2, 12, 12, 'd').frame(4, 4, 8, 8, 'c').frame(6, 6, 4, 4, 'd');
+  g.rect(7, 7, 2, 2, 'r');
+});
+const templeBottom = tex(101, TEMPLE_PAL, (g, r) => {
+  g.noise(r, 'abdd', [3, 4, 3, 2]);
+  g.frame(0, 0, S, S, 'e');
+});
+
+const STALL_PAL: Pal = {
+  r: '#d9453b', R: '#b0372a', w: '#f6ecd0', W: '#d9ccaa',
+  a: '#94603a', b: '#7e5030', c: '#a9754a', k: '#4e3018', g: '#4e9a35', y: '#f2c94c',
+};
+/** Market awning: red and cream stripes with a scalloped hem, over a wooden counter with a pile of fruit. */
+const stallSide = tex(102, STALL_PAL, (g, r) => {
+  // counter
+  for (let y = 7; y < S; y++) for (let x = 0; x < S; x++) g.px(x, y, r() < 0.12 ? 'b' : x % 5 === 4 ? 'b' : 'a');
+  g.rect(0, 7, S, 1, 'k').rect(0, 15, S, 1, 'k');
+  g.rect(0, 8, S, 1, 'c');
+  // fruit on the counter
+  for (const [x, c] of [[2, 'r'], [5, 'g'], [8, 'y'], [11, 'r'], [14, 'g']] as const) g.rect(x - 1, 9, 2, 2, c).px(x - 1, 9, 'w');
+  g.rect(3, 12, 10, 2, 'k').rect(4, 12, 8, 1, 'b');
+  // awning
+  for (let y = 0; y < 6; y++) for (let x = 0; x < S; x++) g.px(x, y, Math.floor(x / 2) % 2 === 0 ? (y === 0 ? 'R' : 'r') : (y === 0 ? 'W' : 'w'));
+  // scalloped hem: the red stripes hang a pixel lower than the cream ones
+  for (let x = 0; x < S; x++) g.px(x, 6, Math.floor(x / 2) % 2 === 0 ? 'R' : 'k');
+});
+const stallTop = tex(103, STALL_PAL, (g, r) => {
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) g.px(x, y, Math.floor(x / 2) % 2 === 0 ? (r() < 0.1 ? 'R' : 'r') : (r() < 0.1 ? 'W' : 'w'));
+  // the ridge pole along the middle and a stitched seam
+  g.rect(7, 0, 2, S, 'a').rect(7, 0, 1, S, 'c');
+  for (let y = 1; y < S; y += 4) g.px(8, y, 'k');
+});
+const stallBottom = tex(104, STALL_PAL, (g, r) => {
+  g.noise(r, 'abbk', [4, 4, 3, 1]);
+  g.frame(0, 0, S, S, 'k');
+});
+
+const LAMP_PAL: Pal = {
+  a: '#cdb890', b: '#c0aa80', c: '#dcc9a2', d: '#9c8660', e: '#5b4631',
+  g: '#ffe27a', h: '#fff3b0', i: '#ffc94a', j: '#d9871a',
+};
+/** A glowing window set in sandstone; the face carries a carved multiplication cross. */
+function lampPlate(g: Grid, r: () => number, cross: boolean): void {
+  g.noise(r, 'aabc', [5, 4, 2, 1]);
+  bevel(g, 'c', 'd');
+  g.frame(2, 2, 12, 12, 'd');
+  g.rect(3, 3, 10, 10, 'i');
+  g.rect(4, 4, 8, 8, 'g');
+  g.rect(6, 6, 4, 4, 'h');
+  if (cross) for (let i = 0; i < 6; i++) g.px(5 + i, 5 + i, 'j').px(10 - i, 5 + i, 'j');
+  for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14]] as const) g.px(x, y, 'e');
+}
+const lampSide = tex(105, LAMP_PAL, (g, r) => lampPlate(g, r, true));
+const lampTop = tex(106, LAMP_PAL, (g, r) => lampPlate(g, r, false));
+const lampBottom = tex(107, LAMP_PAL, (g, r) => {
+  g.noise(r, 'abbd', [3, 4, 3, 1]);
+  bevel(g, 'b', 'd');
+});
+
 const MATH_BLOCK_ART: Record<MathBlockId, BlockArt> = {
   'number-stone': { top: numberStoneTop, side: numberStonePattern(8), bottom: numberStoneBottom },
   terracotta: { top: terracottaTop, side: terracottaSide, bottom: terracottaBottom },
@@ -849,6 +1019,12 @@ const MATH_BLOCK_ART: Record<MathBlockId, BlockArt> = {
   slate: { top: slateTop, side: slateSide, bottom: slateBottom },
   'well-stone': { top: wellStoneTop, side: wellStoneSide, bottom: wellStoneBottom },
   'water-glass': { top: waterGlassTop, side: waterGlassSide, bottom: waterGlassBottom, transparent: true },
+  'cascade-stone': { top: cascadeTop, side: cascadeSide, bottom: cascadeBottom },
+  hay: { top: hayTop, side: haySide, bottom: hayBottom },
+  crystal: { top: crystalTop, side: crystalSide, bottom: crystalBottom, emissive: true },
+  'temple-stone': { top: templeTop, side: templeSide, bottom: templeBottom },
+  'market-stall': { top: stallTop, side: stallSide, bottom: stallBottom },
+  'number-lamp': { top: lampTop, side: lampSide, bottom: lampBottom, emissive: true },
 };
 
 export const BLOCK_ART: Record<BlockId, BlockArt> = {

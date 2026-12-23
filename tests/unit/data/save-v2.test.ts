@@ -98,12 +98,12 @@ describe('validateStateV1', () => {
 });
 
 describe('upgradeV1', () => {
-  it('sets the v2 fields and keeps every v1 field', () => {
+  it('sets the v2 fields (now straight to v3, plan 2026-12-23 §A.5) and keeps every v1 field', () => {
     const v1: SaveStateV1 = loadFixture();
     const before = clone(v1);
     const v2 = upgradeV1(v1);
     expect(v1).toEqual(before); // pure: the input is not mutated
-    expect(v2.version).toBe(2);
+    expect(v2.version).toBe(3);
     expect(v2.currentIsland).toBe('word');
     expect(v2.parked).toEqual({});
     expect(v2.orderDay).toBeNull();
@@ -140,7 +140,7 @@ describe('loadState: a real v1 save', () => {
     const s = (await loadState(db))!;
 
     expect(validateState(s)).toBe(true);
-    expect(s.version).toBe(2);
+    expect(s.version).toBe(3);
     expect(s.currentIsland).toBe('word');
     expect(s.parked).toEqual({});
     for (const k of V1_VERBATIM) expect(s[k], k).toEqual(v1[k]);
@@ -151,9 +151,9 @@ describe('loadState: a real v1 save', () => {
     expect(s.night.fast).toEqual([]);
     expect(s.orderDay).toBeNull();
     expect(s.timers).toEqual({});
-    // nothing outside the v1 field list appears except the v2 additions
+    // nothing outside the v1 field list appears except the v2 and v3 additions
     expect(Object.keys(s).sort()).toEqual(
-      [...Object.keys(v1), 'currentIsland', 'parked', 'orderDay', 'heartPoints', 'timers'].sort(),
+      [...Object.keys(v1), 'currentIsland', 'parked', 'orderDay', 'heartPoints', 'timers', 'table', 'citadel', 'mathGates'].sort(),
     );
   });
 
@@ -290,9 +290,9 @@ describe('loadState: a real v1 save', () => {
     expect(await rawGet(db, 'state', 'main')).toEqual({ version: 1 });
   });
 
-  it('a newer save (version 3) is refused and never overwritten', async () => {
+  it('a newer save (version 4) is refused and never overwritten', async () => {
     const db = await freshDb();
-    const v3 = { ...twoIslandState('word'), version: 3, brandNewField: [1, 2, 3] };
+    const v3 = { ...twoIslandState('word'), version: 4, brandNewField: [1, 2, 3] };
     await putMain(db, v3);
     await expect(loadState(db)).rejects.toBeInstanceOf(SaveCorruptError);
     expect(await rawGet(db, 'state', 'main')).toEqual(v3);
@@ -471,7 +471,7 @@ describe('validateState v2', () => {
       expect(TIMER_KEYS).toContain('dictation');
       expect(TIMER_KEYS).toContain('vertical-mul');
       expect(TIMER_KEYS).toContain('frac-add');
-      expect(TIMER_KEYS).toHaveLength(16);
+      expect(TIMER_KEYS).toHaveLength(24); // + the 8 phase-2 keys
     });
   });
 });
@@ -663,16 +663,16 @@ describe('migrate v2', () => {
     });
   });
 
-  it('throws SaveCorruptError for version 3 and for any other unknown version', () => {
-    for (const version of [3, 4, 99, 0, -1, 1.5, '2', '1', null, true]) {
+  it('throws SaveCorruptError for version 4 and for any other unknown version', () => {
+    for (const version of [4, 5, 99, 0, -1, 1.5, '2', '3', '1', null, true]) {
       const s: any = clone(twoIslandState('word'));
       s.version = version;
       expect(() => migrate(s), String(version)).toThrow(SaveCorruptError);
     }
   });
 
-  it('accepts versions undefined, 1 and 2', () => {
-    for (const version of [undefined, 1, 2]) {
+  it('accepts versions undefined, 1, 2 and 3', () => {
+    for (const version of [undefined, 1, 2, 3]) {
       const s: any = clone(upgradeV1(loadFixture()));
       if (version === undefined) delete s.version; else s.version = version;
       expect(validateState(migrate(s))).toBe(true);
@@ -841,7 +841,7 @@ describe('backup: v1 and v2 states', () => {
     const s = twoIslandState('word');
     const json = JSON.parse(await (await exportBackup(db, s)).text());
     expect(json.app).toBe('h-gram');
-    expect(json.state.version).toBe(2);
+    expect(json.state.version).toBe(3);
     expect(json.state).toEqual(s);
     expect(Object.keys(json.state.parked)).toEqual(['math']);
   });
@@ -919,11 +919,11 @@ describe('backup: v1 and v2 states', () => {
     expect(restored.progress['m-add.1']).toEqual(s.progress['m-add.1']);
   });
 
-  it('a state from a newer app (version 3) or garbage is rejected as bad-state, and the database is untouched', async () => {
+  it('a state from a newer app (version 4) or garbage is rejected as bad-state, and the database is untouched', async () => {
     const db = await freshDb();
     const s = twoIslandState('word');
     await saveState(db, s);
-    for (const state of [{ ...s, version: 3 }, { nope: true }, null, 'x', []]) {
+    for (const state of [{ ...s, version: 4 }, { nope: true }, null, 'x', []]) {
       await expect(importBackup(db, backupFile(state))).rejects.toMatchObject({ name: 'BackupError', code: 'bad-state' });
     }
     expect(await keysOf(db)).toEqual(['main']);
@@ -1145,11 +1145,11 @@ describe('backup-v1 could not be written: the first v2 write is delayed, never d
 // ───────────────────────── defaults ─────────────────────────
 
 describe('defaults', () => {
-  it('the default state is a valid, empty v2 word-island save with fresh nested objects each call', () => {
+  it('the default state is a valid, empty v3 word-island save with fresh nested objects each call', () => {
     const a = defaultSaveState(NOW);
     const b = defaultSaveState(NOW);
     expect(validateState(a)).toBe(true);
-    expect(a).toMatchObject({ version: 2, currentIsland: 'word', parked: {}, orderDay: null, heartPoints: 0, timers: {} });
+    expect(a).toMatchObject({ version: 3, currentIsland: 'word', parked: {}, orderDay: null, heartPoints: 0, timers: {} });
     expect(a.night.fast).toEqual([]);
     expect(a.settings.timers).toBe(true);
     a.parked.math = undefined;

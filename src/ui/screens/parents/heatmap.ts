@@ -1,6 +1,8 @@
 /**
- * The multiplication heat map for the parents' math screen (screens-dev #2, P1): an 8×8 grid for 2…9 plus a ×10 strip.
- * Cells are plain images (not buttons): at 360 px a cell is about 34 px, below the 48 px tap rule, so nothing in
+ * The multiplication heat map for the parents' math screen (screens-dev #2, P1 + P2): an 8×8 grid for 2…9 plus a
+ * ×10 strip (10×2 … 10×10, the corner of the game's 10×10 table). Both use ten columns, so a strip cell sits right
+ * under its grid column and 10×10 sits in the grid's empty tenth column.
+ * Cells are plain images (not buttons): at 360 px a cell is about 30 px, below the 48 px tap rule, so nothing in
  * here is tappable. Colour is never the only signal: every state has its own glyph and a Hebrew aria-label.
  * Numbers are laid out left to right, like a notebook, inside the RTL page.
  *
@@ -15,7 +17,7 @@ import { h } from './parent-dom';
 const STYLE_ID = 'pm-styles';
 
 const CSS = `
-.pm-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; inline-size: 100%; max-inline-size: 360px; margin-inline: auto; }
+.pm-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; inline-size: 100%; max-inline-size: 400px; margin-inline: auto; }
 .pm-head { display: grid; place-items: center; font-size: 14px; font-weight: 700; color: #f4efe0; font-variant-numeric: tabular-nums; min-inline-size: 0; }
 .pm-cell { aspect-ratio: 1; display: grid; place-items: center; min-inline-size: 0; font-size: 15px; font-weight: 700; line-height: 1; color: #fff; border-radius: 3px; border: 2px solid rgba(0, 0, 0, 0.5); background: #2b2e36; }
 .pm-cell[data-state="learned"] { background: var(--pa-green); border-color: var(--pa-green-lo); }
@@ -55,6 +57,23 @@ const CSS = `
 .pm-level[data-status="learned"] .pm-status { color: var(--pa-green-hi); }
 .pm-level[data-status="learning"] .pm-status { color: var(--pa-amber); }
 .pm-ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.pm-level-area { color: #9fb2c8; }
+.pm-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pm-stat { padding: 4px 10px; border-radius: 12px; background: var(--pa-stone-lo); color: #e8e6e0; font-size: 14px; }
+.pm-stat.is-stone { border-inline-start: 6px solid #9a9ca3; }
+.pm-stat.is-iron { border-inline-start: 6px solid #d8d0c4; }
+.pm-stat.is-gold { border-inline-start: 6px solid var(--pa-amber); }
+.pm-stat.is-good { background: var(--pa-green-lo); color: #e6f4de; }
+.pm-stat.is-warn { background: var(--pa-red-lo); color: #f4e4de; }
+.pm-meter-line { display: flex; flex-direction: column; gap: 4px; }
+.pm-stations { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.pm-station { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 3px; background: #1b1e25; border-inline-start: 5px solid #3b3f4a; }
+.pm-station[data-opened="true"] { border-inline-start-color: var(--pa-green); }
+.pm-station-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pm-station-name { font-size: 16px; font-weight: 700; color: #f4efe0; }
+.pm-tiers { display: flex; flex-wrap: wrap; gap: 6px; }
+.pm-tier { padding: 2px 8px; border-radius: 10px; background: #14161b; border: 1px solid var(--pa-panel-hi); font-size: 14px; color: #e8e6e0; white-space: nowrap; }
+.pm-stars { color: var(--pa-amber); letter-spacing: 1px; }
 `;
 
 /** Adds the math screens' stylesheet to the page once. */
@@ -84,18 +103,19 @@ function cellEl(c: HeatCell, testid: string): HTMLElement {
 
 const head = (text: string): HTMLElement => h('span', { class: 'pm-head', 'aria-hidden': 'true' }, text);
 
-/** The 9×9 grid: a corner and the column numbers 2…9, then one row per first factor. */
+/** The grid: a corner and the column numbers 2…9, then one row per first factor (a spacer keeps the tenth column free). */
 export function buildHeatGrid(map: HeatMap): HTMLElement {
   const nums = Array.from({ length: FACT_MAX - FACT_MIN + 1 }, (_, i) => FACT_MIN + i);
   const grid = h('div', { class: 'pm-grid', dir: 'ltr', 'data-testid': 'heat-grid', role: 'group', 'aria-label': MATH_PARENT.heat.gridAria });
   grid.append(head('×'), ...nums.map((n) => head(String(n))));
+  grid.append(h('span', { class: 'pm-head', 'aria-hidden': 'true' }));
   map.rows.forEach((row, i) => {
-    grid.append(head(String(nums[i])), ...row.map((c) => cellEl(c, `heat-${c.a}-${c.b}`)));
+    grid.append(head(String(nums[i])), ...row.map((c) => cellEl(c, `heat-${c.a}-${c.b}`)), h('span', { class: 'pm-head', 'aria-hidden': 'true' }));
   });
   return grid;
 }
 
-/** The ×10 strip, aligned under the grid's columns. */
+/** The ×10 strip (10×2 … 10×10), aligned under the grid's columns. */
 export function buildHeatStrip(map: HeatMap): HTMLElement {
   const strip = h('div', { class: 'pm-grid', dir: 'ltr', 'data-testid': 'heat-strip', role: 'group', 'aria-label': MATH_PARENT.heat.stripAria });
   strip.append(head('10×'), ...map.strip.map((c) => cellEl(c, `heat-x10-${c.b}`)));

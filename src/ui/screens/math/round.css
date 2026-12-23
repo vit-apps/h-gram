@@ -1,0 +1,268 @@
+/*
+ * גבעות העיגול (round math game, screens-dev U-ROUND). Everything is scoped under .mx-round.
+ * Logical properties only (the stage is dir="ltr", the UI around it RTL; the lower station is on the left).
+ * Digits use the clear font at 40px or more; every tap target is 48px or more.
+ * Motion is CSS-only (the cart's roll and its ghost never take a tap), so the reduced-motion block at the end can
+ * silence it. The final state of every animation is the element's natural state, so nothing depends on motion.
+ * Layout budget at 360 x 640 (the 700px block): ask 36 + sign 48 + stations 56 + track 44 + 2 table rows 56 + note 20.
+ */
+
+.mx-round {
+  --rd-gap: 8px;
+  --rd-ask-h: 40px;
+  --rd-note-h: 22px;
+  --rd-plate-h: 60px;
+  --rd-station-h: 64px;
+  --rd-track-h: 52px;
+  --rd-cell-h: 64px;
+  --rd-opt-h: 56px;
+  --rd-sky: #3b5d82;
+  --rd-hill: #4d8a2f;
+  --rd-hill-hi: #7cc04a;
+  --rd-gold: #ffd24a;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--rd-gap);
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+}
+.mx-round, .mx-round *, .mx-round *::before, .mx-round *::after { box-sizing: border-box; }
+
+.rd-digits {
+  font-family: var(--font-clear);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.rd-ask {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--rd-ask-h);
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-dim);
+}
+
+/* ───────── the sign with the number to round ───────── */
+
+.rd-plate {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--rd-plate-h);
+  padding-inline: 12px;
+  background: linear-gradient(#6b4a27, #4a3219);
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.18), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 4px 0 var(--edge);
+}
+
+/* ───────── the rail: two stations, the hill, the cart ───────── */
+
+.rd-rail { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.rd-stations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; direction: ltr; }
+
+.rd-station {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--rd-station-h);
+  min-inline-size: 48px;
+  padding: 4px 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12));
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s, background-color 0.2s;
+}
+button.rd-station { cursor: pointer; }
+button.rd-station:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+button.rd-station:disabled { cursor: default; }
+/* a closed station: dim, the number is a secret until the part is answered */
+.rd-station.is-closed { background-color: #3d3f45; opacity: 0.8; }
+.rd-station.is-answer { background-color: #3f8f2a; border-color: var(--rd-gold); animation: rd-station-yes 0.5s both ease-out; }
+.rd-station.is-wrong { background-color: #a8412e; animation: rd-station-no 0.4s both; }
+@keyframes rd-station-yes { 0% { transform: scale(1); } 40% { transform: scale(1.08, 0.94); } 100% { transform: scale(1); } }
+@keyframes rd-station-no { 0%, 100% { transform: none; } 25% { transform: translateY(0) rotate(-2deg); } 75% { transform: rotate(2deg); } }
+
+.rd-track {
+  position: relative;
+  min-block-size: var(--rd-track-h);
+  overflow: hidden;
+  margin-block-start: -2px;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  background:
+    radial-gradient(120% 90% at 50% 130%, var(--rd-hill-hi) 0 38%, var(--rd-hill) 38% 100%) 0 0 / 100% 100% no-repeat,
+    linear-gradient(var(--rd-sky), #6d96bc);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.12), inset -3px -3px 0 rgba(0, 0, 0, 0.3);
+}
+/* the poles under the two stations */
+.rd-pole {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--x);
+  inline-size: 6px;
+  margin-inline-start: -3px;
+  background: linear-gradient(90deg, #d6d8de, #8a8d94);
+  border-inline: 1px solid var(--edge);
+}
+.rd-rails {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 6px;
+  block-size: 5px;
+  background: repeating-linear-gradient(90deg, #6b4a27 0 8px, #b9bcc4 8px 12px);
+  border-block: 1px solid var(--edge);
+}
+
+.rd-cart {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-start: var(--x, 50%);
+  inline-size: 56px;
+  block-size: 36px;
+  margin-inline-start: -28px;
+  transition: inset-inline-start 0.7s cubic-bezier(0.55, 0, 0.9, 0.7);
+}
+.rd-cart.is-reset { transition: none; }
+.rd-sprite { display: block; inline-size: 100%; block-size: 100%; transform-origin: 50% 100%; }
+.rd-sprite svg { display: block; inline-size: 100%; block-size: 100%; }
+.rd-cart[data-at="start"] .rd-sprite { animation: rd-bob 0.9s ease-in-out infinite; }
+.rd-cart[data-at="lo"] .rd-sprite, .rd-cart[data-at="up"] .rd-sprite { animation: rd-settle 0.5s 0.55s both ease-out; }
+@keyframes rd-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-2px) rotate(-1.5deg); } }
+@keyframes rd-settle { 0% { transform: scale(1); } 40% { transform: scale(1.12, 0.9); } 100% { transform: scale(1); } }
+
+/* the cart that rolls on while the next part is already live: a picture only, never a tap */
+.rd-ghost {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-start: var(--from);
+  inline-size: 56px;
+  block-size: 36px;
+  margin-inline-start: -28px;
+  pointer-events: none;
+  animation: rd-roll var(--roll-ms, 700ms) cubic-bezier(0.55, 0, 0.9, 0.7) both;
+}
+@keyframes rd-roll {
+  0% { inset-inline-start: var(--from); opacity: 1; }
+  85% { inset-inline-start: var(--to); opacity: 1; }
+  100% { inset-inline-start: var(--to); opacity: 0; }
+}
+
+/* ───────── the estimate tiles (round.4) ───────── */
+
+.rd-opts { display: flex; flex-direction: column; gap: 6px; direction: ltr; }
+.rd-opts[hidden], .rd-field[hidden] { display: none; }
+.rd-opt {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--rd-opt-h);
+  min-inline-size: 48px;
+  padding: 2px 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12));
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s;
+}
+.rd-opt:active { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+
+/* ───────── the boxes of the parts: one, the 2 x 2 school table, or the estimate ───────── */
+
+.rd-fields { display: grid; gap: 6px; direction: ltr; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
+.rd-fields[data-count="1"] { inline-size: min(100%, 240px); margin-inline: auto; }
+.rd-fields[data-layout="grid"][data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rd-fields[data-layout="stack"] { inline-size: min(100%, 300px); margin-inline: auto; }
+
+.rd-field {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-block-size: var(--rd-cell-h);
+  min-inline-size: 48px;
+  padding: 8px 4px 2px; /* room for the title in the corner */
+  font-family: var(--font-clear);
+  color: var(--ink);
+  background: #1d2430;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.45), inset -2px -2px 0 rgba(255, 255, 255, 0.08);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s, background-color 0.2s;
+}
+.rd-field:not(:disabled) { cursor: pointer; }
+.rd-field:disabled { cursor: default; color: var(--ink); opacity: 1; }
+.rd-label {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 6px; /* the label is dir=rtl, so its start is the right-hand corner (Hebrew reads from there) */
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink-dim);
+  pointer-events: none;
+}
+.rd-value { min-block-size: 40px; pointer-events: none; }
+.rd-field[data-state="active"] { border-color: var(--rd-gold); box-shadow: inset 3px 3px 0 rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(255, 210, 74, 0.35); }
+.rd-field.is-caret .rd-value::after { content: ""; display: inline-block; inline-size: 3px; block-size: 34px; margin-inline-start: 3px; vertical-align: middle; background: var(--rd-gold); animation: rd-caret 1s steps(1) infinite; }
+@keyframes rd-caret { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+.rd-field[data-state="right"] { background: #1f4d22; border-color: #7fe05a; animation: rd-field-yes 0.45s both ease-out; }
+.rd-field[data-state="wrong"] { background: #5a2a22; border-color: #ff7a64; animation: rd-field-no 0.4s both; }
+@keyframes rd-field-yes { 0% { transform: scale(1); } 40% { transform: scale(1.06, 0.95); } 100% { transform: scale(1); } }
+@keyframes rd-field-no { 0%, 100% { transform: none; } 25% { transform: rotate(-1.5deg); } 75% { transform: rotate(1.5deg); } }
+
+.rd-note {
+  min-block-size: var(--rd-note-h);
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff4c4;
+  overflow-wrap: anywhere;
+}
+
+/* ───────── small phones: 360 x 640 with the host's prompt, scene, top bar and keypad must fit ───────── */
+
+@media (max-height: 700px) {
+  .mx-round { --rd-gap: 6px; --rd-ask-h: 36px; --rd-note-h: 20px; --rd-plate-h: 48px; --rd-station-h: 56px; --rd-track-h: 44px; --rd-cell-h: 56px; --rd-opt-h: 52px; }
+  .rd-ask { font-size: 14px; }
+  .rd-note { font-size: 14px; }
+  .rd-fields { gap: 6px; }
+  .rd-cart, .rd-ghost { inline-size: 48px; block-size: 31px; margin-inline-start: -24px; inset-block-end: 6px; }
+}
+@media (max-height: 600px) {
+  .mx-round { --rd-gap: 4px; --rd-ask-h: 20px; --rd-note-h: 18px; --rd-plate-h: 44px; --rd-station-h: 52px; --rd-track-h: 32px; --rd-cell-h: 52px; --rd-opt-h: 50px; }
+  .rd-ask { font-size: 13px; }
+  .rd-cart, .rd-ghost { inline-size: 40px; block-size: 26px; margin-inline-start: -20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rd-cart, .rd-ghost { transition: none; animation: none; }
+  .rd-cart .rd-sprite, .rd-cart[data-at="lo"] .rd-sprite, .rd-cart[data-at="up"] .rd-sprite { animation: none; }
+  .rd-ghost { display: none; }
+  .rd-station, .rd-station.is-answer, .rd-station.is-wrong, .rd-field[data-state="right"], .rd-field[data-state="wrong"] { animation: none; transition: none; }
+  .rd-field.is-caret .rd-value::after { animation: none; }
+}

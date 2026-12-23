@@ -35,6 +35,23 @@ export const MATH_SFX_NAMES = [
   'fuse-hiss', 'fuse-pop', 'portal', 'high-five',
 ] as const;
 
+/** The 15 phase-2 sound names: table, fences, beams, merge machine, rounding cart, draining well, citadel. */
+export const PHASE2_SFX_NAMES = [
+  'block-land', 'row-fuse', 'fence-tock', 'tile-slap', 'beam-zap', 'beam-fizzle', 'merge-chunk', 'cart-whoosh', 'drain',
+  'hammer', 'bridge-block', 'lava-plop', 'case-closed', 'combo', 'lantern-out',
+] as const;
+
+/** block-land: a block's mirror twin lands one octave up, a beat later (the pair sounds like one thing). */
+export const BLOCK_LAND_OCTAVE_SEMITONES = 12;
+/** A block-land within this long after a base landing is that block's twin; anything later is a new block. */
+export const BLOCK_LAND_PAIR_SECONDS = 0.7;
+
+/** combo: a pentatonic ladder (MIDI), one step per combo torch lit in a row; the top is held after that. */
+export const COMBO_LADDER = [67, 69, 72, 74, 76, 79, 81] as const;
+export const COMBO_MAX_STEPS = COMBO_LADDER.length - 1;
+/** A word takes a few seconds and a torch needs three of them: the streak survives long gaps. A miss or a lost lantern resets it. */
+export const COMBO_CHAIN_SECONDS = 30;
+
 /** crack-step: MIDI note of the first column. Each further column (within the window) is one semitone up. */
 export const CRACK_BASE_MIDI = 64;
 /** A slow thinker still climbs; a longer pause means a new exercise and the scale restarts. */
@@ -58,13 +75,13 @@ const HISS_CUTOFF_END = 4600;
 const HISS_FADE_IN = 0.12;
 
 interface Chain { at: number; step: number }
-interface Chains { crack: Chain | null; whistle: Chain | null }
+interface Chains { crack: Chain | null; whistle: Chain | null; land: Chain | null; combo: Chain | null }
 /** Per-synth (= per audio engine) chain state, so two engines never share a climb. */
 const chainsBySynth = new WeakMap<Synth, Chains>();
 const chains = {
   get(s: Synth): Chains {
     let c = chainsBySynth.get(s);
-    if (!c) chainsBySynth.set(s, (c = { crack: null, whistle: null }));
+    if (!c) chainsBySynth.set(s, (c = { crack: null, whistle: null, land: null, combo: null }));
     return c;
   },
 };
@@ -76,6 +93,15 @@ function chainStep(s: Synth, kind: keyof Chains, t: number, window: number, max:
   const step = last && t >= last.at && t - last.at <= window ? Math.min(max, last.step + 1) : 0;
   c[kind] = { at: t, step };
   return step;
+}
+
+/** 0 for a base landing, 1 when this call is the twin of the landing just before it (then the pair is over). */
+function landStep(s: Synth, t: number): 0 | 1 {
+  const c = chains.get(s);
+  const last = c.land;
+  const twin = !!last && last.step === 0 && t >= last.at && t - last.at <= BLOCK_LAND_PAIR_SECONDS;
+  c.land = { at: t, step: twin ? 1 : 0 };
+  return twin ? 1 : 0;
 }
 
 export interface FuseHiss {
@@ -184,6 +210,7 @@ export const SFX_RECIPES: Record<SfxKey, SfxRecipe> = {
 
   // Gentle descending "oh well": soft sines, no buzz
   wrong(s, o, t) {
+    chains.get(s).combo = null; // a miss ends the combo streak (the arena's next torch starts low again)
     tone(s, o, { type: 'triangle', freq: m(64), freqEnd: m(62.5), t, dur: 0.15, peak: 0.18, lowpass: 1400 });
     tone(s, o, { type: 'triangle', freq: m(60), freqEnd: m(58), t: t + 0.15, dur: 0.28, peak: 0.18, lowpass: 1200 });
   },
@@ -430,6 +457,152 @@ export const SFX_RECIPES: Record<SfxKey, SfxRecipe> = {
     tone(s, o, { type: 'triangle', freq: m(84), t: t + 0.05, dur: 0.4, peak: 0.09 });
     tone(s, o, { type: 'triangle', freq: m(88), t: t + 0.05, dur: 0.4, peak: 0.09 });
     tone(s, o, { type: 'sine', freq: m(96), t: t + 0.12, dur: 0.35, peak: 0.05 });
+  },
+
+  // ───────────────────────── Math phase 2 ─────────────────────────
+
+  // A table block lands in its socket: a soft stone "tonk". Its mirror twin (the next call within
+  // BLOCK_LAND_PAIR_SECONDS) is the same sound exactly one octave up and a little lighter.
+  'block-land'(s, o, t) {
+    const up = landStep(s, t) * BLOCK_LAND_OCTAVE_SEMITONES;
+    const k = up ? 0.8 : 1;
+    tone(s, o, { type: 'triangle', freq: m(48 + up), freqEnd: m(43 + up), t, dur: 0.16, peak: 0.24 * k, attack: 0.004, lowpass: 2600 });
+    tone(s, o, { type: 'sine', freq: m(60 + up), freqEnd: m(58 + up), t, dur: 0.1, peak: 0.08 * k, attack: 0.004 });
+    noise(s, o, { t, dur: 0.04, peak: 0.07 * k, attack: 0.002, filter: 'lowpass', freq: 900 });
+  },
+
+  // A finished row: a quick spin of air, then the ten blocks stack into one rising chord, a soft low
+  // thump where they fuse, and a sparkle on top (~1.2 s).
+  'row-fuse'(s, o, t) {
+    noise(s, o, { t, dur: 0.5, peak: 0.06, attack: 0.12, filter: 'bandpass', freq: 400, freqEnd: 3000, q: 1.1 });
+    const end = t + 1.15;
+    [60, 64, 67, 72, 76, 79].forEach((n, i) => {
+      const at = t + 0.12 + i * 0.075;
+      tone(s, o, { type: 'triangle', freq: m(n), t: at, dur: end - at, peak: 0.05, attack: 0.03 });
+    });
+    tone(s, o, { type: 'triangle', freq: m(43), freqEnd: m(36), t: t + 0.57, dur: 0.18, peak: 0.14, attack: 0.004, lowpass: 600 });
+    tone(s, o, { type: 'sine', freq: m(96), t: t + 0.62, dur: 0.4, peak: 0.05, attack: 0.01 });
+  },
+
+  // One fence post goes in: a hollow wooden "tock", drier and lower than the carry tok
+  'fence-tock'(s, o, t) {
+    tone(s, o, { type: 'triangle', freq: m(58), freqEnd: m(51), t, dur: 0.08, peak: 0.22, attack: 0.003, lowpass: 1800 });
+    tone(s, o, { type: 'sine', freq: m(70), freqEnd: m(66), t, dur: 0.04, peak: 0.06, attack: 0.003 });
+    noise(s, o, { t, dur: 0.03, peak: 0.09, attack: 0.002, filter: 'bandpass', freq: 900, q: 1.4 });
+  },
+
+  // A whole row of floor tiles is laid: a flat, friendly "slap" (broad smack, a soft body, no ring)
+  'tile-slap'(s, o, t) {
+    noise(s, o, { t, dur: 0.06, peak: 0.13, attack: 0.002, filter: 'bandpass', freq: 1500, q: 0.6 });
+    noise(s, o, { t: t + 0.008, dur: 0.09, peak: 0.1, attack: 0.004, filter: 'lowpass', freq: 500 });
+    tone(s, o, { type: 'triangle', freq: m(52), freqEnd: m(44), t, dur: 0.08, peak: 0.18, attack: 0.003, lowpass: 900 });
+  },
+
+  // A beam of light between two crystals: a quick rising glissando with a shimmer, and a crystal "ting" when it lands
+  'beam-zap'(s, o, t) {
+    tone(s, o, { type: 'sine', freq: m(70), freqEnd: m(94), sweep: 0.14, t, dur: 0.22, peak: 0.09, attack: 0.01 });
+    tone(s, o, { type: 'triangle', freq: m(82), freqEnd: m(98), sweep: 0.14, t, dur: 0.2, peak: 0.045, attack: 0.01, lowpass: 3000, detune: 12 });
+    noise(s, o, { t, dur: 0.2, peak: 0.035, attack: 0.03, filter: 'bandpass', freq: 1000, freqEnd: 3800, q: 1.2 });
+    tone(s, o, { type: 'sine', freq: m(91), t: t + 0.16, dur: 0.18, peak: 0.05, attack: 0.004 });
+    tone(s, o, { type: 'sine', freq: m(98), t: t + 0.17, dur: 0.12, peak: 0.025, attack: 0.004 });
+  },
+
+  // A beam along a side (not a diagonal): it sputters out like a little sparkler. Soft, falling, never a buzz.
+  'beam-fizzle'(s, o, t) {
+    tone(s, o, { type: 'sine', freq: m(79), freqEnd: m(72), t, dur: 0.13, peak: 0.08, attack: 0.01 });
+    tone(s, o, { type: 'sine', freq: m(74), freqEnd: m(67), t: t + 0.11, dur: 0.15, peak: 0.055, attack: 0.01 });
+    noise(s, o, { t, dur: 0.3, peak: 0.03, attack: 0.05, filter: 'highpass', freq: 5000, freqEnd: 2500 });
+    tone(s, o, { type: 'triangle', freq: m(60), freqEnd: m(53), t: t + 0.1, dur: 0.25, peak: 0.05, attack: 0.03, lowpass: 1200 });
+  },
+
+  // Three blocks fuse into one in the merge machine: a heavy wooden "chunk" with a small ching of joined metal
+  'merge-chunk'(s, o, t) {
+    tone(s, o, { type: 'triangle', freq: m(45), freqEnd: m(38), t, dur: 0.14, peak: 0.24, attack: 0.003, lowpass: 1100 });
+    tone(s, o, { type: 'triangle', freq: m(57), freqEnd: m(52), t, dur: 0.08, peak: 0.1, attack: 0.003, lowpass: 1500 });
+    noise(s, o, { t, dur: 0.03, peak: 0.1, attack: 0.002, filter: 'bandpass', freq: 800, q: 1 });
+    tone(s, o, { type: 'sine', freq: m(76), t: t + 0.07, dur: 0.16, peak: 0.05, attack: 0.004 });
+    tone(s, o, { type: 'sine', freq: m(83), t: t + 0.07, dur: 0.14, peak: 0.03, attack: 0.004 });
+  },
+
+  // The rounding cart rolls to the next station: air rushing up and away, a low rumble, three rail ticks
+  'cart-whoosh'(s, o, t) {
+    noise(s, o, { t, dur: 0.32, peak: 0.07, attack: 0.1, filter: 'bandpass', freq: 350, freqEnd: 2600, q: 1.1 });
+    noise(s, o, { t: t + 0.3, dur: 0.34, peak: 0.06, attack: 0.02, filter: 'bandpass', freq: 2600, freqEnd: 500, q: 1.1 });
+    tone(s, o, { type: 'sine', freq: m(40), freqEnd: m(43), t, dur: 0.6, peak: 0.05, attack: 0.15 });
+    [0.08, 0.22, 0.4].forEach((d) => noise(s, o, { t: t + d, dur: 0.015, peak: 0.04, attack: 0.002, filter: 'bandpass', freq: 2000, q: 1.2 }));
+  },
+
+  // The well drains: four bubbles that sink and slow down, a swirl, and a last low gulp. The opposite of well-glug.
+  drain(s, o, t) {
+    [70, 66, 62, 57].forEach((n, i) => {
+      const at = t + [0, 0.1, 0.22, 0.38][i]!;
+      tone(s, o, { type: 'sine', freq: m(n), freqEnd: m(n - 6), t: at, dur: [0.09, 0.1, 0.12, 0.16][i]!, peak: [0.12, 0.1, 0.09, 0.07][i]!, attack: 0.005 });
+    });
+    tone(s, o, { type: 'sine', freq: m(66), freqEnd: m(45), t, dur: 0.55, peak: 0.06, attack: 0.08 });
+    noise(s, o, { t, dur: 0.6, peak: 0.04, attack: 0.1, filter: 'bandpass', freq: 1600, freqEnd: 300, q: 1 });
+    tone(s, o, { type: 'triangle', freq: m(48), freqEnd: m(40), t: t + 0.5, dur: 0.15, peak: 0.1, attack: 0.006, lowpass: 700 });
+  },
+
+  // ───────────────────────── Citadel ─────────────────────────
+
+  // The forge: a hammer on the anvil. A dull strike, a ringing "ting" and a few sparks.
+  hammer(s, o, t) {
+    tone(s, o, { type: 'triangle', freq: m(48), freqEnd: m(40), t, dur: 0.09, peak: 0.24, attack: 0.002, lowpass: 900 });
+    noise(s, o, { t, dur: 0.035, peak: 0.1, attack: 0.001, filter: 'bandpass', freq: 3200, q: 1.4 });
+    tone(s, o, { type: 'sine', freq: m(83), t: t + 0.005, dur: 0.38, peak: 0.06, attack: 0.002 });
+    tone(s, o, { type: 'sine', freq: m(90.6), t: t + 0.005, dur: 0.22, peak: 0.035, attack: 0.002 });
+    tone(s, o, { type: 'triangle', freq: m(71), t, dur: 0.15, peak: 0.05, attack: 0.003 });
+    noise(s, o, { t: t + 0.01, dur: 0.1, peak: 0.03, attack: 0.004, filter: 'highpass', freq: 5200 });
+  },
+
+  // A word block slides along the bridge and clicks into place: a short slide, a solid thunk, a small bright click-in
+  'bridge-block'(s, o, t) {
+    noise(s, o, { t, dur: 0.09, peak: 0.06, attack: 0.02, filter: 'bandpass', freq: 500, freqEnd: 1100, q: 1.5 });
+    tone(s, o, { type: 'triangle', freq: m(53), freqEnd: m(46), t: t + 0.08, dur: 0.1, peak: 0.22, attack: 0.003, lowpass: 1500 });
+    noise(s, o, { t: t + 0.08, dur: 0.05, peak: 0.08, attack: 0.002, filter: 'lowpass', freq: 600 });
+    tone(s, o, { type: 'sine', freq: m(79), t: t + 0.1, dur: 0.16, peak: 0.06, attack: 0.004 });
+    tone(s, o, { type: 'sine', freq: m(86), t: t + 0.1, dur: 0.1, peak: 0.03, attack: 0.004 });
+  },
+
+  // A wrong block falls into the lava: a funny round "bloop-plop", then a warm glop and a tiny bubble. No scolding.
+  'lava-plop'(s, o, t) {
+    tone(s, o, { type: 'sine', freq: m(50), freqEnd: m(66), sweep: 0.09, t, dur: 0.14, peak: 0.12, attack: 0.006 });
+    tone(s, o, { type: 'sine', freq: m(57), freqEnd: m(69), sweep: 0.07, t: t + 0.15, dur: 0.1, peak: 0.07, attack: 0.006 });
+    tone(s, o, { type: 'triangle', freq: m(38), freqEnd: m(34), t, dur: 0.22, peak: 0.06, attack: 0.01, lowpass: 400 });
+    noise(s, o, { t, dur: 0.16, peak: 0.04, attack: 0.01, filter: 'lowpass', freq: 500, freqEnd: 200 });
+    tone(s, o, { type: 'sine', freq: m(74), t: t + 0.27, dur: 0.07, peak: 0.03, attack: 0.004 });
+  },
+
+  // The detective's "case closed" stamp: a soft rubbery thump, then a two-step resolving chime
+  'case-closed'(s, o, t) {
+    noise(s, o, { t, dur: 0.07, peak: 0.15, attack: 0.002, filter: 'lowpass', freq: 450 });
+    tone(s, o, { type: 'triangle', freq: m(43), freqEnd: m(37), t, dur: 0.1, peak: 0.22, attack: 0.003, lowpass: 700 });
+    tone(s, o, { type: 'triangle', freq: m(74), t: t + 0.12, dur: 0.14, peak: 0.12, attack: 0.005 });
+    [79, 84, 88].forEach((n) => tone(s, o, { type: 'triangle', freq: m(n), t: t + 0.28, dur: 0.5, peak: 0.08, attack: 0.005 }));
+    tone(s, o, { type: 'sine', freq: m(96), t: t + 0.34, dur: 0.3, peak: 0.04, attack: 0.005 });
+  },
+
+  // The arena lights a combo torch: a soft "fwoomf" and a bright two-note pluck. Each torch in a row is the
+  // next rung of a pentatonic ladder (capped); a miss or a lost lantern starts the ladder again.
+  combo(s, o, t) {
+    const c = chains.get(s);
+    const last = c.combo;
+    const step = last && t >= last.at && t - last.at <= COMBO_CHAIN_SECONDS ? Math.min(COMBO_MAX_STEPS, last.step + 1) : 0;
+    c.combo = { at: t, step };
+    const n = COMBO_LADDER[step]!;
+    noise(s, o, { t, dur: 0.12, peak: 0.05, attack: 0.02, filter: 'lowpass', freq: 900, freqEnd: 2200 });
+    tone(s, o, { type: 'triangle', freq: m(n), t, dur: 0.22, peak: 0.15, attack: 0.004 });
+    tone(s, o, { type: 'triangle', freq: m(n + 7), t: t + 0.07, dur: 0.22, peak: 0.11, attack: 0.004 });
+    tone(s, o, { type: 'sine', freq: m(n + 12), t: t + 0.07, dur: 0.16, peak: 0.05, attack: 0.004 });
+  },
+
+  // A lantern goes out: a breath of air, a wick "tss" and a soft sigh downward. Gentle, never shaming.
+  'lantern-out'(s, o, t) {
+    chains.get(s).combo = null; // losing a lantern ends the combo streak
+    tone(s, o, { type: 'sine', freq: m(70), freqEnd: m(62), t, dur: 0.32, peak: 0.08, attack: 0.02, lowpass: 1500 });
+    tone(s, o, { type: 'triangle', freq: m(55), freqEnd: m(50), t: t + 0.04, dur: 0.3, peak: 0.05, attack: 0.03, lowpass: 900 });
+    noise(s, o, { t, dur: 0.2, peak: 0.025, attack: 0.01, filter: 'highpass', freq: 4200 });
+    noise(s, o, { t, dur: 0.15, peak: 0.03, attack: 0.03, filter: 'lowpass', freq: 500 });
   },
 };
 

@@ -30,6 +30,7 @@ export const MATH_ORDER = {
 /** Each math biome's signature block (the order's reward, the builder's material). */
 export const SIGNATURE_BLOCK: Record<MathBiomeId, BlockId> = {
   quarry: 'number-stone', canyon: 'rock-band', valley: 'rail', towers: 'beam', wells: 'well-stone',
+  falls: 'cascade-stone', farm: 'hay', temple: 'crystal', village: 'market-stall',
 };
 
 const isFact = (i: MathItem): i is MathFactItem => i.kind === 'math-fact';

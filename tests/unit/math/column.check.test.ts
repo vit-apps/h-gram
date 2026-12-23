@@ -179,8 +179,10 @@ describe('columnEntries', () => {
   });
 });
 
-describe('properties over generated exercises (every add/sub level, 1,000 seeds)', () => {
-  const levels = [...MATH_LEVELS.add, ...MATH_LEVELS.sub];
+describe('properties over generated exercises (every phase-1 add/sub level, 1,000 seeds)', () => {
+  // Phase 1 only (order 0–5): add.7–8 / sub.7–8 (missing digits, above 100,000) are covered by column-p2.check.test.ts.
+  const ADD1 = MATH_LEVELS.add.filter((l) => l.order <= 5), SUB1 = MATH_LEVELS.sub.filter((l) => l.order <= 5);
+  const levels = [...ADD1, ...SUB1];
   const gen = (id: string, seed: number): ColumnSpec => {
     const d = levels.find((l) => l.id === id)!;
     return genColumn({ itemId: `m-${id}` as MathLevelItemId, step: 'plain', seed }, d);
@@ -207,7 +209,7 @@ describe('properties over generated exercises (every add/sub level, 1,000 seeds)
   });
 
   it('the no-carry row of every carrying addition is detected as forgot-carry (or misaligned when shorter)', () => {
-    for (const l of MATH_LEVELS.add) {
+    for (const l of ADD1) {
       for (let seed = 0; seed < 500; seed++) {
         const s = gen(l.id, seed);
         if (s.regroupings === 0) continue;
@@ -223,7 +225,7 @@ describe('properties over generated exercises (every add/sub level, 1,000 seeds)
 
   it('the |top − bottom| row of a same-length subtraction is smaller-from-larger when a borrowing digit differs', () => {
     let hits = 0;
-    for (const l of MATH_LEVELS.sub) {
+    for (const l of SUB1) {
       for (let seed = 0; seed < 500; seed++) {
         const s = gen(l.id, seed);
         const [a, b] = s.operands.map(String) as [string, string];
@@ -240,7 +242,7 @@ describe('properties over generated exercises (every add/sub level, 1,000 seeds)
 
   it('the |top − bottom| row of any borrowing subtraction (shorter bottom too) is smaller-from-larger or misaligned', () => {
     let hits = 0;
-    for (const l of MATH_LEVELS.sub) {
+    for (const l of SUB1) {
       for (let seed = 0; seed < 500; seed++) {
         const s = gen(l.id, seed);
         const [a, b] = s.operands.map(String) as [string, string];

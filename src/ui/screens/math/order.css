@@ -1,0 +1,239 @@
+/*
+ * מדף השברים (order math game, screens-dev U-ORDER). Everything is scoped under .mx-order.
+ * Logical properties only (the stage is dir="ltr", the UI around it RTL; left = smallest).
+ * Digits use the clear font at 40px or more; every tap target is 48px or more.
+ * Motion is CSS-only so the global reduced-motion rule (and the block at the end) can silence it.
+ * The final state of every animation is the element's natural state, so nothing depends on motion.
+ */
+
+.mx-order {
+  --ord-tank-h: clamp(64px, 15dvh, 120px);
+  --ord-w0: #4fa3ff; --ord-w0-hi: #b4dcff;
+  --ord-w1: #3fd0c4; --ord-w1-hi: #b0f2ec;
+  --ord-w2: #a58cff; --ord-w2-hi: #d8ccff;
+  --ord-w3: #5be08a; --ord-w3-hi: #bff5d0;
+  --ord-empty: #1d2430;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+}
+
+.ord-hint { text-align: center; font-size: 16px; font-weight: 700; color: var(--ink-dim); }
+
+/* ───────── the four tanks ───────── */
+
+.ord-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; direction: ltr; }
+
+.ord-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-block-size: 96px;
+  min-inline-size: 48px;
+  padding: 8px 2px 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  image-rendering: pixelated;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s, opacity 0.2s;
+}
+.ord-tile:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+.ord-tile:disabled { cursor: default; }
+/* a tank on the shelf leaves a dimmed twin behind; tapping it takes it back */
+.ord-tile[data-state="placed"] { opacity: 0.4; transform: translateY(2px); box-shadow: inset 3px 3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+
+.ord-badge {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  display: none;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  font-family: var(--font-pixel);
+  font-size: 14px;
+  color: #2b1d00;
+  background: var(--gold-hi);
+  border: 2px solid var(--edge);
+  border-radius: 3px;
+}
+.ord-tile[data-state="placed"] .ord-badge { display: grid; }
+
+/* the glass tank: d parts, n of them water, filled from the bottom */
+.ord-tank {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  inline-size: 40px;
+  block-size: var(--ord-tank-h);
+  padding: 2px;
+  background: var(--ord-empty);
+  border: 3px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.12), 0 0 0 2px rgba(220, 240, 255, 0.35);
+  --ord-water: var(--ord-w0); --ord-water-hi: var(--ord-w0-hi);
+}
+.ord-tank[data-i="1"] { --ord-water: var(--ord-w1); --ord-water-hi: var(--ord-w1-hi); }
+.ord-tank[data-i="2"] { --ord-water: var(--ord-w2); --ord-water-hi: var(--ord-w2-hi); }
+.ord-tank[data-i="3"] { --ord-water: var(--ord-w3); --ord-water-hi: var(--ord-w3-hi); }
+.ord-part { display: block; flex: 1 1 0; min-block-size: 0; background: rgba(255, 255, 255, 0.05); }
+.ord-part.on {
+  background: var(--ord-water);
+  box-shadow: inset 2px 2px 0 var(--ord-water-hi), inset -2px -2px 0 rgba(0, 0, 0, 0.3);
+}
+
+.ord-frac { display: flex; flex-direction: column; align-items: center; direction: ltr; font-weight: 800; line-height: 1; }
+.ord-n, .ord-d {
+  min-inline-size: 28px;
+  font-size: 40px;
+  line-height: 1.02;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6);
+}
+.ord-line { inline-size: 44px; block-size: 4px; margin-block: 1px; background: #fff; border-radius: 2px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
+
+/* ───────── the shelf: a staircase that rises to the right ───────── */
+
+.ord-shelf { position: relative; padding-block-start: 6px; }
+.ord-shelf-row { display: flex; align-items: flex-end; gap: 0; direction: ltr; }
+.ord-slot {
+  --slot-h: calc(46px + var(--s, 0) * 16px);
+  flex: 1 1 0;
+  min-inline-size: 0;
+  block-size: var(--slot-h);
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 6px;
+  border: 3px dashed rgba(255, 255, 255, 0.3);
+  border-block-end: 0;
+  border-radius: 4px 4px 0 0;
+  background: rgba(0, 0, 0, 0.28);
+  transform-origin: 50% 100%;
+}
+.ord-slot[data-state="empty"] { color: rgba(255, 255, 255, 0.4); }
+.ord-slot:not([data-state="empty"]) { border-style: solid; border-color: var(--edge); background: rgba(40, 60, 90, 0.55); }
+.ord-slot-no {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 5px;
+  font-family: var(--font-pixel);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.ord-tank.is-mini { inline-size: 26px; block-size: calc(var(--slot-h, 60px) - 24px); min-block-size: 22px; border-width: 2px; padding: 1px; gap: 0; }
+.ord-slot.is-landing { animation: ord-land 0.36s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+@keyframes ord-land { from { transform: translateY(-32px) scale(0.9); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+.ord-sign {
+  flex: none;
+  inline-size: 16px;
+  align-self: center;
+  text-align: center;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.25);
+  unicode-bidi: isolate;
+}
+.ord-sign[data-on="true"] { color: var(--gold-hi); text-shadow: 0 2px 0 var(--edge); }
+
+/* the plank under the staircase */
+.ord-plank {
+  block-size: 12px;
+  background: linear-gradient(#a9774a 0 40%, #7a5230 40%);
+  border: 3px solid var(--edge);
+  border-radius: 2px;
+  box-shadow: 0 4px 0 var(--edge);
+}
+
+/* a rainbow arc over the shelf when the order is right */
+.ord-rainbow {
+  position: absolute;
+  inset-inline: 8%;
+  inset-block-start: -6px;
+  block-size: 56px;
+  border-radius: 100% 100% 0 0 / 100% 100% 0 0;
+  border: 6px solid transparent;
+  border-block-end: 0;
+  background:
+    linear-gradient(transparent, transparent) padding-box,
+    linear-gradient(180deg, #ff5a5a, #ffb02e, #ffe85a, #5be08a, #4fa3ff) border-box;
+  opacity: 0;
+  pointer-events: none;
+}
+.ord-shelf[data-result="correct"] .ord-rainbow { animation: ord-rainbow 0.7s 0.15s both ease-out; }
+@keyframes ord-rainbow { from { opacity: 0; transform: scale(0.7); } to { opacity: 0.85; transform: none; } }
+
+/* the answer: right = the places hop one by one; wrong = the truth slides in and the old wrong places are red */
+.ord-shelf[data-result="correct"] .ord-slot { border-color: #ffd24a; animation: ord-hop 0.5s calc(var(--s, 0) * 0.1s) both ease-out; }
+@keyframes ord-hop { 0%, 100% { transform: none; } 40% { transform: translateY(-14px) scale(1.06, 0.96); } 70% { transform: translateY(0) scale(1.04, 0.94); } }
+.ord-slot.is-fixed { animation: ord-fix 0.5s both ease-out; }
+@keyframes ord-fix { from { transform: translateX(-18px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+.ord-slot[data-state="wrong"] { border-color: #ff7a64; box-shadow: 0 0 0 2px rgba(255, 122, 100, 0.4); }
+
+/* ───────── the bottom bar: the note and the take-back button ───────── */
+
+.ord-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-block-size: 48px; }
+.ord-note { flex: 1 1 auto; min-inline-size: 0; font-size: 16px; font-weight: 700; line-height: 1.25; color: #fff4c4; overflow-wrap: anywhere; }
+.ord-undo {
+  flex: none;
+  min-inline-size: 72px;
+  min-block-size: 48px;
+  padding: 4px 12px;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: 18px;
+  color: var(--ink);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12));
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 4px 0 var(--edge);
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ord-undo:active:not(:disabled) { transform: translateY(2px); }
+.ord-undo:disabled { opacity: 0.4; cursor: default; }
+
+/* ───────── small phones: 360 × 640 with the host's prompt, scene and top bar must fit ───────── */
+
+@media (max-height: 700px) {
+  .mx-order { gap: 6px; --ord-tank-h: 76px; }
+  .ord-n, .ord-d { font-size: 40px; line-height: 0.98; }
+  .ord-tile { min-block-size: 0; }
+  .ord-slot { --slot-h: calc(46px + var(--s, 0) * 15px); }
+  .ord-hint { font-size: 14px; }
+}
+@media (max-height: 600px) {
+  .mx-order { gap: 4px; --ord-tank-h: 44px; }
+  .ord-hint { display: none; }
+  .ord-slot { --slot-h: calc(34px + var(--s, 0) * 10px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ord-slot, .ord-slot.is-landing, .ord-slot.is-fixed, .ord-shelf[data-result] .ord-slot, .ord-shelf[data-result] .ord-rainbow { animation: none; }
+  .ord-shelf[data-result="correct"] .ord-rainbow { opacity: 0.85; }
+  .ord-tile { transition: none; }
+}

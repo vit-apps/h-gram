@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SENTENCES } from '../../src/content/bank-sentences';
 import { WORDS } from '../../src/content/bank-words';
+import { SENTENCES_FIRE_STEP_A, WORDS_FIRE_STEP_A } from '../../src/content/bank/fire-step-a';
 import { BIOME_VOLUME, BIOMES } from '../../src/content/biomes';
 import { detectTags } from '../../src/content/tags';
 import { hasNikud, isHebrewOnly, stripNikud, words } from '../../src/core/hebrew';
@@ -11,6 +12,13 @@ const TRAP_TAGS: SpellTag[] = [
   'tet-tav', 'kaf-kuf', 'samech-sin', 'alef-ayin', 'het-chaf', 'vav-bet', 'final-letters',
   'male-haser', 'he-alef-end', 'double-vav-yod', 'prefix', 'plural-suffix',
 ];
+/** Advanced tags (pedagogy §2.2) are about grammar and meaning, not letters, so detectTags can't see them. */
+const SEMANTIC_TAGS: SpellTag[] = [
+  'root', 'binyan', 'prefix-merge', 'smichut', 'possessive', 'homophone', 'final-inflect', 'mater-edge',
+];
+/** Step-A content (pedagogy §13, task HE-A) sits in the fire biome on top of its planned volume. */
+const STEP_A_IDS = new Set([...WORDS_FIRE_STEP_A, ...SENTENCES_FIRE_STEP_A].map((i) => i.id));
+const STEP_A_VOLUME = { words: 100, sentences: 32 };
 
 describe('built-in bank', () => {
   it('ids are unique and follow w-/s- prefixes', () => {
@@ -85,11 +93,11 @@ describe('built-in bank', () => {
     }
   });
 
-  it("word tags are a subset of detectTags(text) ('basic' always allowed)", () => {
+  it("trap tags are a subset of detectTags(text) ('basic' and the semantic tags always allowed)", () => {
     const bad: string[] = [];
     for (const i of ALL) {
       const possible = new Set(detectTags(i.text));
-      const extra = i.tags.filter((t) => t !== 'basic' && !possible.has(t));
+      const extra = i.tags.filter((t) => t !== 'basic' && !SEMANTIC_TAGS.includes(t) && !possible.has(t));
       if (extra.length) bad.push(`${i.id}: ${extra.join(',')}`);
     }
     expect(bad).toEqual([]);
@@ -118,15 +126,32 @@ describe('built-in bank', () => {
     expect(bad).toEqual([]);
   });
 
-  it('per-biome volumes match the plan (±10%)', () => {
+  it('per-biome volumes match the plan (±10%; step-A items counted on their own)', () => {
     for (const b of Object.keys(BIOME_VOLUME) as BiomeId[]) {
       const v = BIOME_VOLUME[b];
-      const nw = WORDS.filter((w) => w.biome === b).length;
-      const ns = SENTENCES.filter((s) => s.biome === b).length;
+      const nw = WORDS.filter((w) => w.biome === b && !STEP_A_IDS.has(w.id)).length;
+      const ns = SENTENCES.filter((s) => s.biome === b && !STEP_A_IDS.has(s.id)).length;
       expect(nw, `${b} words`).toBeGreaterThanOrEqual(Math.ceil(v.words * 0.9));
       expect(nw, `${b} words`).toBeLessThanOrEqual(Math.floor(v.words * 1.1));
       expect(ns, `${b} sentences`).toBeGreaterThanOrEqual(Math.ceil(v.sentences * 0.9));
       expect(ns, `${b} sentences`).toBeLessThanOrEqual(Math.floor(v.sentences * 1.1));
+    }
+  });
+
+  it('step-A volume matches the plan (±10%), all of it in the fire biome', () => {
+    const nw = WORDS.filter((w) => STEP_A_IDS.has(w.id));
+    const ns = SENTENCES.filter((s) => STEP_A_IDS.has(s.id));
+    expect(nw.length + ns.length).toBe(STEP_A_IDS.size);
+    expect([...nw, ...ns].every((i) => i.biome === 'fire')).toBe(true);
+    expect(nw.length).toBeGreaterThanOrEqual(Math.ceil(STEP_A_VOLUME.words * 0.9));
+    expect(nw.length).toBeLessThanOrEqual(Math.floor(STEP_A_VOLUME.words * 1.1));
+    expect(ns.length).toBeGreaterThanOrEqual(Math.ceil(STEP_A_VOLUME.sentences * 0.9));
+    expect(ns.length).toBeLessThanOrEqual(Math.floor(STEP_A_VOLUME.sentences * 1.1));
+  });
+
+  it('every semantic tag of step A is represented by at least 8 items', () => {
+    for (const t of ['prefix-merge', 'smichut', 'homophone', 'final-inflect', 'mater-edge'] as SpellTag[]) {
+      expect(ALL.filter((i) => i.tags.includes(t)).length, t).toBeGreaterThanOrEqual(8);
     }
   });
 

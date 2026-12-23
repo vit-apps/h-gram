@@ -6,6 +6,7 @@
 import { applyDrops, perfectRoundBonus, XP } from '../../core/economy';
 import type { Drop } from '../../core/economy';
 import { countMiningRound } from '../../core/explore';
+import { onMathRoundDone } from '../../core/fact-table';
 import { mustRest } from '../../core/hearts';
 import { mathDrop, mathXp } from '../../core/math-economy';
 import { mathBossProgress } from '../../core/math-progression';
@@ -27,7 +28,7 @@ import { burstFrom, burstParticles, floatWord, PARTICLE_PALETTES } from '../comp
 import { h, prefersReducedMotion, pulse, sleep } from '../dom';
 import { awardAchievements, currentBossKind, gainXp, spawnOreNow } from '../flow';
 import { blockForDrop, mergeDrops, xpInfo } from '../format';
-import { beginMathRound, playMathItem, roundPips } from '../math-flow';
+import { beginMathRound, playMathItem, roundPips, tableRoundNote, tableSummaryLine } from '../math-flow';
 import * as towerGame from './math/tower';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
@@ -71,6 +72,8 @@ async function runRound(env: ScreenEnv): Promise<void> {
     const to = xpInfo(ctx.store.get().xp).level;
     const told = new Set<string>();
     for (let l = from + 1; l <= to; l += 1) told.add(G.levelUp(l));
+    // the summary's table line says the new stones and the upgrades itself: their toasts would only repeat it
+    for (const text of tableRoundNote().toasts) told.add(text);
     releaseToasts({ drop: (text) => told.has(text) });
   }
 }
@@ -227,6 +230,7 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[],
       ? h('div', null, h('div', { class: 'feedback-label' }, G.mining.drops), dropRow(merged))
       : h('p', null, G.mining.noDrops),
     bonus.length > 0 ? bonusTile(mergeDrops(bonus)) : null,
+    tableSummaryLine(tableRoundNote()),
     skyline ? h('div', { class: 'summary-skyline', testid: 'round-skyline' }, h('div', { class: 'feedback-label' }, MATH_FLOWS.mining.skyline), skyline(towers)) : null,
     h('div', { class: 'chip' }, G.mining.xp(xpGained + (perfect ? XP.perfectRound : 0))),
     xp.el,
@@ -247,7 +251,8 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[],
   if (!env.alive()) return;
   // a completed round may make a glowing rock appear on the island (a minecart ride); it is told after the summary.
   // The math island has no daily events in phase 1, so nothing is offered here.
-  ctx.store.update((s) => { countMiningRound(s); });
+  // a finished round also ends the wait of a table row that failed twice (fact-table onMathRoundDone)
+  ctx.store.update((s) => { countMiningRound(s); onMathRoundDone(s); });
   spawnOreNow(ctx, 'round');
   void ctx.router.go(choice === 'again' ? 'math-mining' : 'world');
 }

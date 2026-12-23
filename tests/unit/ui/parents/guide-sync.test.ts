@@ -1,8 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CITADEL, CITADEL_REWARD } from '../../../../src/core/citadel';
+import { TABLE } from '../../../../src/core/fact-table';
+import { JUMP, REMATCH } from '../../../../src/core/math-gates';
 import { MATH_BOSS } from '../../../../src/core/math-progression';
+import { CITADEL_COMMON } from '../../../../src/i18n/citadel/common';
 import { MATH_COMMON } from '../../../../src/i18n/math/common';
+import { MATH_GATES } from '../../../../src/i18n/math/gates';
+import { MATH_OPS } from '../../../../src/i18n/math/ops';
+import { MATH_ORDER } from '../../../../src/i18n/math/order';
+import { MATH_ROUND } from '../../../../src/i18n/math/round';
+import { MATH_TABLE_SCREEN } from '../../../../src/i18n/math/table-screen';
 import { MATH_WELL } from '../../../../src/i18n/math/well';
 import { GUIDE_SECTIONS } from '../../../../src/ui/screens/parents/guide-content';
 
@@ -20,10 +29,20 @@ const MATH_TITLES = [
   'אי המספרים: חשבון בתוך המשחק',
   'עולמות ובוסים באי המספרים',
   'חמשת משחקי החשבון',
+  'שבעת משחקי החשבון החדשים',
   'לוח הכפל: מעט בכל סבב',
+  'חומת הכפל: בונים לוח כפל שלם',
+  'קפיצת יהלום והבוסים שחוזרים',
   'הפתיל: משחק עם שעון',
   'איך קוראים את התקדמות החשבון',
   'למה אין רשימות חשבון',
+];
+
+/** The citadel sections (word island), in order; they sit between the events and the math island. */
+const CITADEL_TITLES = [
+  'מצודת האתגרים: משחקי איות למתקדמים',
+  'ששת התחנות של המצודה',
+  'איות מתקדם: להבין למה כותבים כך',
 ];
 
 function esc(s: string): string {
@@ -60,6 +79,13 @@ function htmlToc(): { href: string; title: string }[] {
   const toc = /<nav class="card toc"[\s\S]*?<\/nav>/.exec(HTML)?.[0] ?? '';
   return [...toc.matchAll(/<li><a href="#([^"]+)">([^<]*)<\/a><\/li>/g)].map((m) => ({ href: m[1]!, title: m[2]! }));
 }
+
+/** Every skill, biome and boss the game has: the guide names each one by its final Hebrew name. */
+const SKILLS = Object.keys(MATH_COMMON.skillsFull) as (keyof typeof MATH_COMMON.skillsFull)[];
+const BIOMES = Object.keys(MATH_COMMON.biomeNames) as (keyof typeof MATH_COMMON.biomeNames)[];
+const BOSSES = Object.keys(MATH_COMMON.bossNames) as (keyof typeof MATH_COMMON.bossNames)[];
+const section = (title: string): string => GUIDE_SECTIONS.find((x) => x.title === title)?.body ?? '';
+const htmlInner = (title: string): string => htmlSections().find((x) => x.title === title)?.inner ?? '';
 
 describe('parents guide: the two copies stay in sync', () => {
   it('the static page has one card per section, in the same order, with the same titles', () => {
@@ -131,15 +157,43 @@ describe('parents guide: the math section', () => {
     }
   });
 
-  it('covers every phase-1 skill with its standard Hebrew name', () => {
-    for (const skill of Object.values(MATH_COMMON.skillsFull)) expect(mathText, skill).toContain(skill);
+  it('covers every skill (all 12) with its standard Hebrew name', () => {
+    expect(SKILLS).toHaveLength(12);
+    for (const k of SKILLS) expect(mathText, k).toContain(MATH_COMMON.skillsFull[k]);
     expect(mathText).toContain('100,000');
+    expect(mathText).toContain('200,000'); // add.7 and sub.7 lift the cap
   });
 
-  it('uses the final biome and boss names of the Hebrew expert, not the working names', () => {
-    for (const n of Object.values(MATH_COMMON.biomeNames)) expect(mathText, n).toContain(n);
-    for (const n of Object.values(MATH_COMMON.bossNames)) expect(mathText, n).toContain(n);
-    for (const old of ['קניון החיסור', 'עורב ההשאלה', 'שומר הצריח']) expect(allText).not.toContain(old);
+  it('uses the final biome and boss names of the Hebrew expert (all 9 biomes, all 9 bosses), not the working names', () => {
+    expect(BIOMES).toHaveLength(9);
+    expect(BOSSES).toHaveLength(9);
+    for (const b of BIOMES) expect(mathText, b).toContain(MATH_COMMON.biomeNames[b]);
+    for (const b of BOSSES) expect(mathText, b).toContain(MATH_COMMON.bossNames[b]);
+    // every biome and boss also sits in the worlds section, where a parent looks for it
+    const worlds = section('עולמות ובוסים באי המספרים');
+    for (const b of BIOMES) expect(worlds, b).toContain(MATH_COMMON.biomeNames[b]);
+    for (const b of BOSSES) expect(worlds, b).toContain(MATH_COMMON.bossNames[b]);
+    for (const old of ['קניון החיסור', 'עורב ההשאלה', 'שומר הצריח', 'מקדש הקרניים', 'אדון הלוח']) {
+      expect(allText, old).not.toContain(old);
+    }
+  });
+
+  it('names the seven new games by the names the game shows, and describes the four that have no own title', () => {
+    const seven = section('שבעת משחקי החשבון החדשים');
+    for (const name of [MATH_ORDER.title, MATH_OPS.title, MATH_ROUND.title]) expect(seven, name).toContain(name);
+    for (const biome of [MATH_COMMON.biomeNames.farm, MATH_COMMON.biomeNames.temple, MATH_COMMON.biomeNames.village]) {
+      expect(seven, biome).toContain(biome);
+    }
+    expect(seven).toContain('לוח הכפל');
+    expect(seven).toMatch(/השטח בפנים וההיקף בחוץ/);
+    expect(seven).toMatch(/אלכסון/);
+    expect(seven).toMatch(/כפתור שמקריא/);
+  });
+
+  it('the sign rule is explained: greater-than and less-than always read left to right', () => {
+    const seven = section('שבעת משחקי החשבון החדשים');
+    expect(seven).toMatch(/משמאל לימין/);
+    expect(seven).toMatch(/לא יתהפכו/);
   });
 
   it('uses the standard school terms (המרה, מונה, מכנה, מספר מעורב) and never the dropped ones', () => {
@@ -236,8 +290,163 @@ describe('parents guide: the math section', () => {
     expect(get('גיבוי ושחזור')).toMatch(/אי המספרים/);
     // settings: the timer switch
     expect(get('הגדרות וקלט קולי')).toMatch(/פתיל/);
-    // voice: the math games need no voice
+    // voice: the math games need no voice (except the read-aloud button of a story), the citadel needs one
     expect(get('התקנת קול בעברית בסמסונג ובאנדרואיד')).toMatch(/חשבון/);
+    expect(get('התקנת קול בעברית בסמסונג ובאנדרואיד')).toMatch(/מגילת הסיפור/);
+    // phase 2: the citadel and the table in hearts, night, backup and settings
+    expect(get('לבבות ותפוח הזהב')).toMatch(/פנסים/);
+    expect(get('לילה ויצורים: חזרה על תרגול בזמן הנכון')).toMatch(/מצודת האתגרים/);
+    expect(get('גיבוי ושחזור')).toMatch(/לוח הכפל/);
+    expect(get('גיבוי ושחזור')).toMatch(/המצודה/);
+    expect(get('גיבוי ושחזור')).toMatch(/גרסה ישנה/);
+    expect(get('הגדרות וקלט קולי')).toMatch(/הזירה/);
+    expect(get('איך קוראים את מסך ההתקדמות')).toMatch(/מצודת האתגרים/);
+    expect(get('איך קוראים את התקדמות החשבון')).toMatch(/לוח הכפל של הילד/);
   });
 });
 
+describe('parents guide: the multiplication wall (חומת הכפל)', () => {
+  const wall = section('חומת הכפל: בונים לוח כפל שלם');
+  const wallHtml = htmlInner('חומת הכפל: בונים לוח כפל שלם');
+
+  it('says the name of the wall and the names of the buttons exactly as the screen shows them', () => {
+    expect(wall).toContain(MATH_COMMON.table.wall);
+    expect(wall).toContain(`״${MATH_TABLE_SCREEN.craft}״`);
+    expect(wall).toContain(`״${MATH_TABLE_SCREEN.rowState.waits}״`);
+    expect(wall).toContain(`״${MATH_TABLE_SCREEN.window}״`);
+    expect(wall).toContain(MATH_COMMON.skinNames['table-master']);
+    // the block is "פנס מספרים" (singular); the guide says the plural of the same name
+    expect(MATH_COMMON.blockNames['number-lamp']).toBe('פנס מספרים');
+    expect(wall).toContain('פנסי מספרים');
+    expect(wallHtml).toContain(`״${esc(MATH_TABLE_SCREEN.craft)}״`);
+  });
+
+  it('every number in the text is the number the rules use (TABLE, in words)', () => {
+    // the row challenge: 3 blanks, pass at 2; the window: 4 blanks, pass at 3; a ride: 6 facts, 3 drops a day
+    expect([TABLE.rowBlanks, TABLE.rowPassAt, TABLE.windowBlanks, TABLE.windowPassAt, TABLE.rideSize, TABLE.rideDropsPerDay]).toEqual([3, 2, 4, 3, 6, 3]);
+    expect(wall).toContain('ושלושה מספרים חסרים');
+    expect(wall).toContain('שני מספרים נכונים מתוך שלושה מספיקים');
+    expect(wall).toContain('ארבעה מספרים חסרים, ושלושה נכונים מספיקים');
+    expect(wall).toContain('שישה תרגילים מהשורה');
+    expect(wall).toContain('רק בשלוש הנסיעות הראשונות בכל יום');
+    // the retry gate: a second failure makes the row wait (maxRowFails)
+    expect(TABLE.maxRowFails).toBe(2);
+    expect(wall).toContain('אחרי כישלון שני');
+    // the warm-up grows at 3 crafted rows (said in the worlds section)
+    expect(TABLE.bossWarmupRows).toBe(3);
+    expect(section('עולמות ובוסים באי המספרים')).toContain('שלוש שורות בלוח הכפל');
+  });
+
+  it('explains the anti-farming rules: no buying, time-based iron and gold, a crack is never a loss', () => {
+    expect(wall).toMatch(/אי אפשר לקנות בלוק/);
+    expect(wall).toMatch(/לא מקדם אותם/);
+    expect(wall).toMatch(/סדק/);
+    expect(wall).toMatch(/שתי תשובות נכונות מתקנות/);
+    expect(wall).toMatch(/לא נעלם לעולם/);
+  });
+
+  it('names the tiers (stone, iron, gold) and says that no row has a fuse or hearts at stake', () => {
+    for (const tier of ['אבן', 'ברזל', 'זהב', 'רסיס אור']) expect(wall, tier).toContain(tier);
+    expect(wall).toMatch(/אין פתיל ואין לבבות על הכף/);
+  });
+});
+
+describe('parents guide: the jump challenge and the awakened boss', () => {
+  const jump = section('קפיצת יהלום והבוסים שחוזרים');
+
+  it('quotes the button and the banner exactly, and says who can try and how often', () => {
+    expect(jump).toContain(`״${MATH_GATES.jumpTitle}״`);
+    expect(jump).toContain(`״${MATH_GATES.jumped}״`);
+    expect(jump).toContain(`״${MATH_GATES.newDot}״`);
+    expect(jump).toMatch(/פעם אחת ביום לכל עולם/);
+    expect(jump).toMatch(/אף פעם לא בלוח הכפל/);
+    expect(jump).toMatch(/לא קורה שום דבר רע/);
+    expect(jump).toMatch(/אחרי סבב כרייה אחד/);
+  });
+
+  it('every number is the one the rules use: 5 exercises, 4 right pass, a rematch of 6 with 3 new, 2 emeralds and an apple', () => {
+    expect([JUMP.size, JUMP.passAt]).toEqual([5, 4]);
+    expect(jump).toContain('חמישה תרגילים');
+    expect(jump).toContain('ארבעה נכונים או חמישה');
+    expect(jump).toContain('שלושה נכונים או פחות');
+    expect([REMATCH.fightSize, REMATCH.fromNew, REMATCH.reward]).toEqual([6, 3, { emerald: 2, apple: 1 }]);
+    expect(jump).toContain('הקרב הוא שישה תרגילים, ולפחות שלושה מהם מהשלבים החדשים');
+    expect(jump).toContain('שני אזמרגדים ותפוח, פעם אחת בלבד ובלי דמות נוספת');
+    expect(jump).not.toContain('תפוח זהב');
+  });
+
+  it('gives the rematch name the way the game does ("גולם הספרות הגדול")', () => {
+    expect(jump).toContain(MATH_COMMON.awakenedBossName('digit-golem'));
+    expect(MATH_COMMON.awakenedBossName('digit-golem')).toBe('גולם הספרות הגדול');
+  });
+});
+
+describe('parents guide: the citadel (מצודת האתגרים)', () => {
+  const titles = GUIDE_SECTIONS.map((s) => s.title);
+  const text = CITADEL_TITLES.map((t) => `${t}\n${section(t)}`).join('\n');
+
+  it('both copies have the three citadel sections, together, between the events and the math island', () => {
+    const htmlTitles = htmlSections().map((s) => s.title);
+    for (const t of CITADEL_TITLES) {
+      expect(titles, t).toContain(t);
+      expect(htmlTitles, t).toContain(t);
+    }
+    const idx = CITADEL_TITLES.map((t) => titles.indexOf(t));
+    idx.slice(1).forEach((v, i) => expect(v - idx[i]!).toBe(1));
+    expect(idx[0]! - titles.indexOf('אירועים מיוחדים: חידות מילים')).toBe(1);
+    expect(titles.indexOf(MATH_TITLES[0]!) - idx[2]!).toBe(1);
+  });
+
+  it('uses the names of the citadel as the game shows them: the six stations, the tiers, lanterns, key, seal, dragon, skin', () => {
+    expect(text).toContain(CITADEL_COMMON.name);
+    for (const name of Object.values(CITADEL_COMMON.stations)) expect(text, name).toContain(name);
+    for (const name of Object.values(CITADEL_COMMON.tiers)) expect(text, name).toContain(name);
+    expect(text).toContain(CITADEL_COMMON.lantern);
+    expect(text).toContain(CITADEL_COMMON.lanterns.slice(0, -1)); // the plural stem "פנס"
+    expect(text).toContain(CITADEL_COMMON.seal);
+    expect(text).toContain(CITADEL_COMMON.dragon);
+    expect(text).toContain('אביר המצודה');
+    expect(text).toContain(`״${CITADEL_COMMON.newStation}״`);
+    expect(text).toContain('מפתח המצודה');
+  });
+
+  it('every number is the one the rules use: 3 keys, 3 lanterns, 2 stars to open a tier, 3 hearts for the scroll', () => {
+    expect([CITADEL.maxKeys, CITADEL.lanterns, CITADEL.tierOpenStars, CITADEL.scrollMinHearts, CITADEL.scrollStars]).toEqual([3, 3, 2, 3, 2]);
+    expect(section('מצודת האתגרים: משחקי איות למתקדמים')).toContain('אפשר להחזיק עד שלושה');
+    expect(section('מצודת האתגרים: משחקי איות למתקדמים')).toContain('בכל ריצה יש שלושה פנסים');
+    expect(section('מצודת האתגרים: משחקי איות למתקדמים')).toContain('אחרי שני כוכבים באבן, ויהלום אחרי שני כוכבים בברזל');
+    expect(section('ששת התחנות של המצודה')).toContain('צריך לפחות שלושה לבבות');
+    expect(CITADEL_REWARD.scrollEmeralds).toBe(2);
+    expect(section('ששת התחנות של המצודה')).toContain('שני אזמרגדים');
+  });
+
+  it('opens each station with the boss the rules name, in the Hebrew names of the word island', () => {
+    const boss: Record<string, string> = { meadow: 'האחו', forest: 'היער', desert: 'המדבר', mountains: 'ההרים', caves: 'המערות', fire: 'עולם האש' };
+    const body = section('ששת התחנות של המצודה');
+    for (const [station, name] of Object.entries(CITADEL_COMMON.stations)) {
+      const line = body.split('\n').find((l) => l.startsWith(`• ${name}`));
+      expect(line, `a bullet for ${name}`).toBeDefined();
+      const open = CITADEL.openAtBoss[station as keyof typeof CITADEL.openAtBoss];
+      expect(line, `${name} opens after ${open}`).toContain(`הבוס של ${boss[open]}`);
+    }
+  });
+
+  it('says the safe things: hearts are not at stake (except the scroll), nothing is lost, the ladders did not change, the citadel is optional', () => {
+    const c = section('מצודת האתגרים: משחקי איות למתקדמים');
+    expect(c).toMatch(/לא לבבות, לא בלוקים ולא התקדמות/);
+    expect(c).toMatch(/לא חובה/);
+    expect(c).toMatch(/לא משפיעה על פתיחת העולמות ועל הבוסים/);
+    expect(c).toMatch(/פסק זמן בזירה לא נחשב טעות איות/);
+    expect(section('דרגות, עולמות ובוסים')).toMatch(/סולם התרגילים עצמו לא השתנה/);
+    expect(section('לבבות ותפוח הזהב')).toMatch(/מגילת הסיפור/);
+    expect(section('ששת התחנות של המצודה')).toMatch(/רק כאן במצודה, הלבבות על הכף/);
+  });
+
+  it('the advanced-spelling section explains the named mistakes and keeps contested spellings out', () => {
+    const a = section('איות מתקדם: להבין למה כותבים כך');
+    expect(a).toMatch(/הטעויות האמיתיות/);
+    expect(a).toMatch(/אחרי טעות שנייה באותו כלל/);
+    expect(a).toMatch(/ויכוח על הכתיב/);
+    expect(a).toMatch(/אמא ואימא/);
+  });
+});

@@ -16,6 +16,8 @@ export const LEVELS: Record<MathBiomeId, MathLevelId[]> = {
   valley: ['add.6', 'sub.5', 'sub.6'],
   towers: ['mul.1', 'mul.2', 'mul.3', 'mul.4'],
   wells: ['cmp.1', 'cmp.2', 'cmp.3', 'cmp.4', 'fadd.1', 'fadd.2', 'fadd.3'],
+  // phase 2 biomes: not in the phase-1 fixture catalog
+  falls: [], farm: [], temple: [], village: [],
 };
 
 export const BIOMES: MathBiomeDef[] = [

@@ -12,6 +12,8 @@ export const BLOCK_IDS: readonly BlockId[] = [
   'chest', 'lantern', 'fence', 'bookshelf', 'crafting-table',
   // math island (bytes 37..44)
   'number-stone', 'terracotta', 'rail', 'rock-band', 'beam', 'slate', 'well-stone', 'water-glass',
+  // math phase 2 (bytes 45..50; append only)
+  'cascade-stone', 'hay', 'crystal', 'temple-stone', 'market-stall', 'number-lamp',
 ];
 
 const BYTE_OF = new Map<BlockId, number>(BLOCK_IDS.map((id, i) => [id, i + 1]));

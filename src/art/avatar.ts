@@ -38,6 +38,8 @@ function pal(d: SkinDef): Record<string, string> {
     s: d.skin, t: d.skinDark, h: d.hair ?? d.skin, e: d.eye, w: '#ffffff', m: '#9a4a3a',
     a: d.shirt, b: d.shirtDark, c: d.shirtLight, p: d.pants, q: d.pantsDark, o: d.shoes, k: '#23232d',
     r: '#d9453b', y: '#ffd23f', g: '#f2c94c', u: '#3f6fb5', x: '#ff9a8a',
+    // phase-2 chest and face details: cyan crystal, pale cyan, wood, stone grey, iron grey, parchment, ink blue
+    n: '#46d8e6', z: '#2a8fa0', i: '#bff7fb', j: '#8a5c30', l: '#8e8c88', f: '#d6d8dd', v: '#f2e2b0', d: '#2f3b7a',
   };
 }
 
@@ -126,7 +128,7 @@ function solid(name: string, size: [number, number, number], pos: [number, numbe
   return box(name, size, pos, { pal: { z: c, ...extraPal }, base: 'z', seed: 310 + Math.round(pos[1]), front, back: front, side, top });
 }
 
-const WORD_SKINS: Record<Exclude<SkinId, MathSkinId>, SkinDef> = {
+const WORD_SKINS: Record<Exclude<SkinId, MathSkinId | 'citadel-knight'>, SkinDef> = {
   classic: {
     skin: '#d9a67a', skinDark: '#b88658', hair: '#3a2a22', eye: '#3a5a2a',
     shirt: '#f2b632', shirtDark: '#d0951c', shirtLight: '#ffd35e', pants: '#2f6f7a', pantsDark: '#245a63', shoes: '#4a3622',
@@ -287,7 +289,7 @@ const WORD_SKINS: Record<Exclude<SkinId, MathSkinId>, SkinDef> = {
 // digit-miner (quarry), canyon-ranger (canyon), rail-rider (valley), tower-builder (towers),
 // well-keeper (wells).
 
-const MATH_SKIN_DEFS: Record<MathSkinId, SkinDef> = {
+const MATH_SKIN_DEFS: Record<Exclude<MathSkinId, Phase2MathSkin>, SkinDef> = {
   'digit-miner': {
     skin: '#d9a67a', skinDark: '#b88658', hair: '#3a2a22', eye: '#3a5a2a',
     shirt: '#c9b58a', shirtDark: '#a8946a', shirtLight: '#ddcba4', pants: '#7a5a3a', pantsDark: '#5e4429', shoes: '#4a3622',
@@ -388,7 +390,159 @@ const MATH_SKIN_DEFS: Record<MathSkinId, SkinDef> = {
   },
 };
 
-const SKINS: Record<SkinId, SkinDef> = { ...WORD_SKINS, ...MATH_SKIN_DEFS };
+/**
+ * Phase 2 skins (math-phase2-gameplay §1.5, §3.1; spelling-advanced-gameplay §3.6): one per new biome boss,
+ * the reward for the full multiplication table, and the citadel's first scroll.
+ */
+type Phase2MathSkin = 'falls-diver' | 'fence-builder' | 'beam-keeper' | 'village-hero' | 'table-master';
+const PHASE2_SKIN_DEFS: Record<Phase2MathSkin | 'citadel-knight', SkinDef> = {
+  // falls: a bright aqua wetsuit, goggles pushed up on the forehead, a snorkel and an orange air tank
+  'falls-diver': {
+    skin: '#e8b890', skinDark: '#c99770', hair: '#2f2a3a', eye: '#2a4a8a',
+    shirt: '#43c2d6', shirtDark: '#2a9ab4', shirtLight: '#8fdcea', pants: '#1f5f9a', pantsDark: '#174a78', shoes: '#f2c94c',
+    sleeve: 12,
+    chest: (g) => {
+      // a white stripe across the suit and a drop of water
+      g.rect(0, 6, 8, 1, 'w');
+      g.rect(3, 1, 2, 1, 'u').rect(2, 2, 4, 3, 'u').px(3, 2, 'w');
+    },
+    extras: () => [
+      box('goggles', [9, 3, 1.5], [0, 31, 4.6], {
+        pal: { k: '#2b2b35', l: '#8fdcea', n: '#2f9ad8', w: '#ffffff' }, base: 'k', seed: 561,
+        front: (g) => g.rect(1, 0, 3, 3, 'n').rect(5, 0, 3, 3, 'n').px(1, 0, 'w').px(5, 0, 'w').rect(4, 1, 1, 1, 'l'),
+      }),
+      box('goggle-strap', [8.6, 1, 8.6], [0, 31, 0], { pal: { k: '#2b2b35' }, base: 'k', seed: 562 }),
+      box('snorkel', [1.5, 10, 1.5], [5.2, 31, 0], { pal: { o: '#f08a24', y: '#ffd23f' }, base: 'o', seed: 563, front: (g) => g.rect(0, 0, 2, 2, 'y') }),
+      box('tank', [6, 10, 3], [0, 19.5, -3.5], {
+        pal: { o: '#f08a24', O: '#c9701a', g: '#8e8c88', l: '#ffa84a' }, base: 'oO', weights: [3, 1], seed: 564,
+        back: (g) => g.rect(0, 0, 6, 1, 'g').rect(1, 2, 1, 6, 'l').rect(0, 8, 6, 1, 'g'),
+      }),
+    ],
+  },
+  // farm: a farmer's straw hat, green work shirt with blue overalls and two fence planks on the back
+  'fence-builder': {
+    skin: '#f2c9a0', skinDark: '#d1a67e', hair: '#8a5a30', eye: '#3a5a2a',
+    shirt: '#7a9a3a', shirtDark: '#5f7a2a', shirtLight: '#9ab84e', pants: '#4a68a8', pantsDark: '#385285', shoes: '#5a3a22',
+    sleeve: 12,
+    chest: (g) => {
+      // overall bib with two gold buttons and a pocket
+      g.rect(1, 3, 6, 9, 'u').rect(1, 3, 6, 1, 'c');
+      g.px(1, 2, 'y').px(6, 2, 'y').rect(3, 6, 2, 3, 'b');
+      g.rect(0, 0, 1, 12, 'u').rect(7, 0, 1, 12, 'u');
+    },
+    extras: () => [
+      box('farm-brim', [13, 1, 13], [0, 32.5, 0], { pal: { h: '#d9b04a', i: '#b98f2e' }, base: 'hhi', weights: [4, 3, 1], seed: 571 }),
+      box('farm-crown', [8, 3, 8], [0, 34.5, 0], {
+        pal: { h: '#d9b04a', i: '#b98f2e', r: '#d9453b' }, base: 'hhi', weights: [4, 3, 1], seed: 572,
+        front: (g) => g.rect(0, 2, 8, 1, 'r'), side: (g) => g.rect(0, 2, 8, 1, 'r'), back: (g) => g.rect(0, 2, 8, 1, 'r'),
+      }),
+      box('hay-stalk', [1, 5, 1], [2.5, 37.5, 0], { pal: { h: '#e8c860' }, base: 'h', seed: 573 }, 10),
+      box('plank-1', [9, 2, 1.5], [0, 22, -3.2], {
+        pal: { j: '#b98349', i: '#8a5c30', k: '#5e3e22' }, base: 'jji', weights: [3, 2, 1], seed: 574,
+        back: (g) => g.rect(1, 0, 1, 2, 'k').rect(7, 0, 1, 2, 'k'),
+      }),
+      box('plank-2', [9, 2, 1.5], [0, 18, -3.2], {
+        pal: { j: '#b98349', i: '#8a5c30', k: '#5e3e22' }, base: 'jji', weights: [3, 2, 1], seed: 575,
+        back: (g) => g.rect(1, 0, 1, 2, 'k').rect(7, 0, 1, 2, 'k'),
+      }),
+    ],
+  },
+  // temple: a violet robe, a silver circlet with a cyan gem, crystals grown on the shoulders
+  'beam-keeper': {
+    skin: '#d9a67a', skinDark: '#b88658', hair: '#2a2a3a', eye: '#2a4a8a',
+    shirt: '#6a4a9a', shirtDark: '#523a7c', shirtLight: '#8a6ac0', pants: '#3a2f5a', pantsDark: '#2c2345', shoes: '#2f2a3a',
+    sleeve: 12,
+    hairStyle: 'long',
+    chest: (g) => {
+      // a cyan diamond pendant on a silver chain
+      g.rect(3, 0, 2, 2, 'f').rect(3, 2, 2, 1, 'f').rect(3, 3, 2, 4, 'n').rect(2, 4, 4, 2, 'n').px(3, 4, 'i').px(4, 6, 'z');
+    },
+    extras: () => [
+      box('circlet', [8.6, 1, 8.6], [0, 31.2, 0], { pal: { f: '#c0c4d0', g: '#9aa0ac' }, base: 'ffg', weights: [4, 3, 1], seed: 581 }),
+      box('circlet-gem', [2, 3, 1], [0, 31.8, 4.5], { pal: { n: '#46d8e6', i: '#bff7fb', z: '#2a8fa0' }, base: 'n', seed: 582, front: (g) => g.px(0, 0, 'i').px(1, 2, 'z') }),
+      box('crystal-l', [2, 5, 2], [-7.5, 26.5, 0], { pal: { n: '#46d8e6', i: '#bff7fb', z: '#2a8fa0' }, base: 'nnz', weights: [3, 2, 1], seed: 583, front: (g) => g.rect(0, 0, 1, 5, 'i') }),
+      box('crystal-r', [2, 4, 2], [7.5, 26, 0], { pal: { n: '#46d8e6', i: '#bff7fb', z: '#2a8fa0' }, base: 'nnz', weights: [3, 2, 1], seed: 584, front: (g) => g.rect(0, 0, 1, 4, 'i') }),
+      box('cloak', [8, 11, 1], [0, 18.5, -2.8], { pal: { a: '#523a7c', b: '#3a2a5a', n: '#46d8e6' }, base: 'aab', weights: [3, 1, 1], seed: 585, back: (g) => g.px(3, 4, 'n').px(4, 5, 'n').px(3, 6, 'n').px(2, 5, 'n') }, 6),
+    ],
+  },
+  // village: a cream tabard with a red-and-gold stripe, a feathered cap with a bell, a red cape
+  'village-hero': {
+    skin: '#f2c9a0', skinDark: '#d1a67e', hair: '#7a4a2a', eye: '#3a5a2a',
+    shirt: '#e8d8b0', shirtDark: '#c8b88a', shirtLight: '#f6ecd0', pants: '#5a4a2a', pantsDark: '#463a20', shoes: '#4a3622',
+    sleeve: 12,
+    chest: (g) => {
+      g.rect(3, 0, 2, 11, 'r').rect(3, 0, 1, 11, 'x').rect(2, 4, 4, 2, 'g').px(3, 4, 'y').px(4, 5, 'y');
+    },
+    extras: () => [
+      box('cap', [9, 3, 9], [0, 33, 0], {
+        pal: { n: '#4e9a35', m: '#3a7a28', g: '#f2c94c' }, base: 'nnm', weights: [4, 3, 1], seed: 591,
+        front: (g) => g.rect(0, 2, 9, 1, 'g'), side: (g) => g.rect(0, 2, 9, 1, 'g'), back: (g) => g.rect(0, 2, 9, 1, 'g'),
+      }),
+      box('cap-feather', [1, 6, 3], [3.8, 37, -0.5], { pal: { r: '#d9453b', s: '#ff9a8a' }, base: 'rrs', weights: [3, 1, 1], seed: 592 }, 8),
+      box('bell', [2, 2, 2], [0, 35.4, 0], { pal: { g: '#f2c94c', y: '#c9a23a' }, base: 'gy', weights: [3, 1], seed: 593 }),
+      box('cape', [8, 12, 1], [0, 18, -2.8], { pal: { r: '#c8412f', s: '#a6322a', g: '#f2c94c' }, base: 'rrs', weights: [4, 2, 1], seed: 594, back: (g) => g.rect(0, 11, 8, 1, 'g') }, 6),
+    ],
+  },
+  // the whole table: a wine-red robe with the table grid on the chest, a gold crown and a table board on the back
+  'table-master': {
+    skin: '#d9a67a', skinDark: '#b88658', hair: '#3a2a22', eye: '#3a2a8a',
+    shirt: '#8a2a4a', shirtDark: '#6a1f38', shirtLight: '#a8486a', pants: '#2f3a7a', pantsDark: '#232c5e', shoes: '#2b2b35',
+    sleeve: 12,
+    chest: (g) => {
+      // a 3x3 grid of lit squares: stone, iron and gold, as in the table
+      g.rect(0, 1, 8, 8, 'b');
+      const cols = ['l', 'f', 'g'];
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) g.rect(i * 3, 1 + j * 3, 2, 2, cols[(i + j) % 3]!);
+    },
+    extras: () => [
+      box('crown', [8.6, 2.4, 8.6], [0, 32.6, 0], {
+        pal: { g: '#f2c94c', y: '#c9a23a', n: '#46d8e6', r: '#d9453b' }, base: 'ggy', weights: [4, 3, 1], seed: 601,
+        front: (g) => g.px(1, 1, 'r').px(4, 1, 'n').px(7, 1, 'r'),
+      }),
+      box('crown-peak-1', [2, 2, 2], [-3, 34.8, 0], { pal: { g: '#f2c94c', y: '#c9a23a' }, base: 'gy', weights: [3, 1], seed: 602 }),
+      box('crown-peak-2', [2, 3, 2], [0, 35.1, 0], { pal: { g: '#f2c94c', y: '#c9a23a' }, base: 'gy', weights: [3, 1], seed: 603 }),
+      box('crown-peak-3', [2, 2, 2], [3, 34.8, 0], { pal: { g: '#f2c94c', y: '#c9a23a' }, base: 'gy', weights: [3, 1], seed: 604 }),
+      box('board', [8, 9, 1.5], [0, 19.5, -3.2], {
+        pal: { b: '#3a2a22', l: '#8e8c88', f: '#d6d8dd', y: '#f2c94c' }, base: 'b', seed: 605,
+        back: (g) => {
+          const cols = ['l', 'f', 'y'];
+          for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) g.rect(i * 3, 1 + j * 3, 2, 2, cols[(i + j) % 3]!);
+        },
+      }),
+    ],
+  },
+  // the citadel: dark steel armour with a parchment tabard and an ink-and-gold quill, a lantern at the belt
+  'citadel-knight': {
+    skin: '#e8b890', skinDark: '#c99770', hair: null, eye: '#2a4a8a',
+    shirt: '#46557a', shirtDark: '#36425f', shirtLight: '#6070a0', pants: '#2f3a58', pantsDark: '#232c44', shoes: '#2b2b35',
+    sleeve: 12,
+    chest: (g) => {
+      // parchment tabard with a gold hem and an ink quill
+      g.rect(1, 0, 6, 10, 'v').rect(1, 9, 6, 1, 'y').rect(1, 0, 1, 10, 'q').rect(6, 0, 1, 10, 'q');
+      for (let i = 0; i < 5; i++) g.px(5 - i, 2 + i, 'd');
+      g.px(5, 2, 'u').px(6, 2, 'u').px(5, 3, 'u');
+    },
+    extras: () => [
+      box('helm', [9.4, 6, 9.4], [0, 29.6, 0], {
+        pal: { a: '#46557a', b: '#36425f', c: '#6070a0', k: '#23232d', g: '#f2c94c' }, base: 'abc', weights: [4, 3, 1], seed: 611,
+        front: (g) => {
+          g.rect(0, 0, 9, 1, 'c').rect(0, 5, 9, 1, 'b').rect(0, 0, 9, 1, 'g');
+          g.rect(1, 2, 7, 2, 'k').rect(4, 0, 1, 6, 'b');
+        },
+        top: (g) => g.rect(4, 0, 1, 9, 'g'),
+      }),
+      box('plume', [2, 6, 6], [0, 35.5, -0.5], { pal: { d: '#2f3b7a', u: '#6a8ad8', h: '#e8f0ff' }, base: 'ddu', weights: [3, 2, 1], seed: 612, side: (g) => g.rect(0, 0, 6, 1, 'h') }),
+      box('pauldron-l', [5, 2, 5], [-6.5, 24.6, 0], { pal: { a: '#46557a', g: '#f2c94c' }, base: 'a', seed: 613, front: (g) => g.rect(0, 1, 5, 1, 'g') }),
+      box('pauldron-r', [5, 2, 5], [6.5, 24.6, 0], { pal: { a: '#46557a', g: '#f2c94c' }, base: 'a', seed: 614, front: (g) => g.rect(0, 1, 5, 1, 'g') }),
+      box('lantern', [3, 4, 3], [7.4, 11, 1], {
+        pal: { k: '#3a3a44', y: '#ffd860', o: '#ffa030' }, base: 'yyo', weights: [4, 2, 1], seed: 615,
+        front: (g) => g.rect(0, 0, 3, 1, 'k').rect(0, 3, 3, 1, 'k'), side: (g) => g.rect(0, 0, 3, 1, 'k').rect(0, 3, 3, 1, 'k'),
+      }),
+    ],
+  },
+};
+
+const SKINS: Record<SkinId, SkinDef> = { ...WORD_SKINS, ...MATH_SKIN_DEFS, ...PHASE2_SKIN_DEFS };
 
 const cache = new Map<SkinId, VoxelModel>();
 

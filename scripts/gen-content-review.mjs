@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Generates design/content-review/content-review.md: the whole built-in bank as
-// tables per biome (text | variants | grade | tags | hint) and the words kept out of the event games, for the parent to review.
-// Usage: node scripts/gen-content-review.mjs
+// tables per biome (text | variants | grade | tags | hint), the words kept out of the event games, and the citadel's
+// content (root families, homophone sets, scrolls, prefix splits, with the nikud fed to TTS), for the parent to review.
+// Usage: node scripts/gen-content-review.mjs [output file]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,11 +17,13 @@ const { BIOMES } = await load('src/content/biomes.ts');
 const { RECIPES } = await load('src/content/recipes.ts');
 
 const BIOME_HE = { meadow: 'אחו', forest: 'יער', desert: 'מדבר', mountains: 'הרים', caves: 'מערות', fire: 'ממלכת האש' };
-const GRADE_HE = { 2: 'ב׳', 3: 'ג׳', 4: 'ד׳', 5: 'ד׳ ומעלה' };
+const GRADE_HE = { 2: 'ב׳', 3: 'ג׳', 4: 'ד׳', 5: 'ד׳ ומעלה', 6: 'ה׳–ו׳' };
 const TAG_HE = {
   'tet-tav': 'ט/ת', 'kaf-kuf': 'כ/ק', 'samech-sin': 'ס/שׂ', 'alef-ayin': 'א/ע', 'het-chaf': 'ח/כ', 'vav-bet': 'ו/ב',
   'final-letters': 'אותיות סופיות', 'male-haser': 'כתיב מלא', 'he-alef-end': 'ה/א בסוף', 'double-vav-yod': 'וו/יי',
   prefix: 'אותיות שימוש', 'plural-suffix': 'ים/ות', basic: 'כללי',
+  root: 'שורש', binyan: 'תבנית פועל', 'prefix-merge': 'ה׳ נבלעת', smichut: 'סמיכות', possessive: 'כינויי שייכות',
+  homophone: 'מילים נשמעות אותו דבר', 'final-inflect': 'סופית שנפתחת', 'mater-edge': 'ו׳/י׳ במקרי קצה',
 };
 
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|');
@@ -87,7 +90,73 @@ for (const [id, why] of excluded) {
 }
 out.push('');
 
-const file = resolve(root, 'design/content-review/content-review.md');
+// ───────── The citadel (מצודת האתגרים): grade 6 content, track 'citadel', never in the word-island pools ─────────
+const { citadelContent } = await load('src/content/citadel/index.ts');
+const { MARKED } = await load('src/content/citadel/prefix-split.ts');
+const citadel = citadelContent();
+const anyById = new Map([...WORDS, ...SENTENCES, ...citadel.items].map((i) => [i.id, i]));
+const TIER_HE = { stone: 'אבן', iron: 'ברזל', diamond: 'יהלום' };
+const where = (id) => (String(id ?? '').startsWith('w-adv-') || String(id ?? '').startsWith('s-adv-') ? 'מצודה (תרגול)' : `מאגר (${id})`);
+const rootDash = (r) => [...r].join('־');
+
+out.push(
+  '# המצודה: תוכן מתקדם (כיתות ה׳–ו׳)', '',
+  `המילים והמשפטים כאן לא נכנסים לסבבי הכרייה, לבוסים או לאירועים. הם מופיעים רק בתחנות המצודה. ${citadel.items.length} פריטים חדשים,`,
+  `${citadel.families.length} משפחות שורש, ${citadel.homophones.length} קבוצות של מילים שנשמעות אותו דבר, ${citadel.scrolls.length} מגילות, ${citadel.prefixSplits.length} משפטים עם חלוקה לאותיות שימוש.`,
+  'הניקוד הוא מה שמוקרא בקול (הוא לא מוצג לילדים). חשוב לבדוק אותו.', '',
+  `## משפחות שורש (${citadel.families.length})`, '',
+  'כל מילה במשפחה מכילה את אותיות השורש לפי הסדר. "מתחזה" היא מילה שנראית דומה אבל לא שייכת לשורש (בדרגת היהלום דוחים אותה).', '',
+  '| שורש | מילה | ניקוד | רמז | מקור |', '|---|---|---|---|---|',
+);
+const famById = new Map(citadel.families.map((f) => [f.id, f]));
+for (const f of citadel.families) {
+  const pair = f.soundPair ? ` (זוג צליל: ${rootDash(famById.get(f.soundPair)?.root ?? '')})` : '';
+  f.members.forEach((m, n) => {
+    out.push(`| ${n === 0 ? rootDash(f.root) + pair : ''} | ${cell(m.text)} | ${cell(m.speak)} | ${cell(m.clue)} | ${cell(where(m.itemId))} |`);
+  });
+  out.push(`| | ✗ ${cell(f.intruder.text)} | ${cell(f.intruder.speak)} | ${cell(f.intruder.clue)} | מתחזה |`);
+}
+out.push('');
+
+out.push(
+  `## מילים שנשמעות אותו דבר (${citadel.homophones.length} קבוצות)`, '',
+  'בכל משפט יש מקום אחד לבחירה (מסומן ב־[ ]). רק התשובה מתאימה למשפט. כל האפשרויות הן מילים אמיתיות.', '',
+  '| קבוצה | שלב | משפט | ניקוד | אפשרויות | מקור |', '|---|---|---|---|---|---|',
+);
+for (const h of citadel.homophones) {
+  h.sentenceIds.forEach((id, n) => {
+    const s = anyById.get(id);
+    if (!s) { out.push(`| ${n === 0 ? cell(h.words.join(' / ')) : ''} | ${h.step} | ⚠ חסר: ${id} | | | |`); return; }
+    const shown = s.text.split(' ').map((w, i) => (i === s.choice?.index ? `[${w}]` : w)).join(' ');
+    out.push(`| ${n === 0 ? cell(h.words.join(' / ')) : ''} | ${n === 0 ? h.step : ''} | ${cell(shown)} | ${cell(s.speak)} | ${cell((s.choice?.options ?? []).join(' / '))} | ${cell(where(id))} |`);
+  });
+}
+out.push('');
+
+out.push(`## מגילות הסיפור (${citadel.scrolls.length})`, '');
+for (const sc of citadel.scrolls) {
+  const ss = sc.sentenceIds.map((id) => anyById.get(id));
+  const n = ss.reduce((a, s) => a + (s ? s.text.split(' ').length : 0), 0);
+  out.push(`### ${sc.id}: דרגת ${TIER_HE[sc.tier] ?? sc.tier} (${n} מילים, תמונה: ${sc.picture})`, '', '| משפט | ניקוד | מילים במוקד | מלכודות |', '|---|---|---|---|');
+  for (const s of ss) {
+    if (!s) { out.push('| ⚠ משפט חסר | | | |'); continue; }
+    out.push(`| ${cell(s.text)} | ${cell(s.speak)} | ${cell(s.focus.join(', '))} | ${cell(tags(s.tags))} |`);
+  }
+  out.push('');
+}
+
+const cut = (m) => m.split(' ').map((w) => w.replace('|', '·')).join(' ');
+out.push(
+  `## חלוקה לאותיות שימוש (${citadel.prefixSplits.length} משפטים)`, '',
+  'לגשר המשפטים: הנקודה (·) מפרידה בין אותיות השימוש לבין המילה. ה׳ שנבלעה אחרי ב/כ/ל לא נכתבת (ל·ים). ה׳ שהיא חלק מהמילה לא מופרדת (הגיעו, הרים).', '',
+  '| משפט | חלוקה |', '|---|---|',
+);
+for (const p of citadel.prefixSplits) {
+  out.push(`| ${cell(anyById.get(p.sentenceId)?.text ?? p.sentenceId)} | ${cell(cut(MARKED[p.sentenceId] ?? ''))} |`);
+}
+out.push('');
+
+const file = process.argv[2] ? resolve(process.argv[2]) : resolve(root, 'design/content-review/content-review.md');
 mkdirSync(dirname(file), { recursive: true });
 writeFileSync(file, out.join('\n'), 'utf8');
 console.log(`wrote ${file} (${WORDS.length} words, ${SENTENCES.length} sentences)`);

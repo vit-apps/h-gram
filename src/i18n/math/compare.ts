@@ -5,6 +5,8 @@
  * so every string that holds two numbers has a Hebrew word between them.
  * The visible fractions and the sign are built from separate LTR parts in the game, not from these strings.
  */
+import { MATH_FEEDBACK_EXTRA } from './feedback';
+
 export const MATH_COMPARE = {
   title: 'מי גדול יותר?',
 
@@ -14,6 +16,16 @@ export const MATH_COMPARE = {
     'picture+symbols': 'אפשר גם ללחוץ על ״שווה״',
     symbols: 'התמונה תופיע אחרי התשובה',
   },
+
+  /** The sign form (cmp.7): one line above the row, said as a picture the child can remember. */
+  signHint: 'הסימן הוא פה: הוא נפתח אל הצד הגדול',
+  /** The ½ line (cmp.6, guided and plain): one line above the bars. */
+  halfHint: 'הקו הזוהר הוא החצי. מי עובר אותו?',
+
+  /** The three sign tiles as a group (cmp.7), the ½ line and its label (cmp.6). */
+  signsAria: 'בחירת הסימן',
+  halfAria: 'קו החצי',
+  halfLabel: '½',
 
   /** The middle button (equal) and its screen-reader label. */
   equalButton: 'שווה',
@@ -39,5 +51,8 @@ export const MATH_COMPARE = {
     truthEqual: 'הם שווים',
     /** The bigger-denominator misconception (chose the fraction with the bigger מכנה). */
     biggerDenominator: 'כשהמכנה גדול יותר, החלקים קטנים יותר',
+    /** The sign form: a right answer (unequal), and the one generic line after a miss (it can't tell which mistake). */
+    signRight: 'בול! הפה של הסימן פונה אל הגדול',
+    signHelp: MATH_FEEDBACK_EXTRA.signHelp,
   },
 } as const;

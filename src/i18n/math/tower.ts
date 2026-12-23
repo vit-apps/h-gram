@@ -54,7 +54,24 @@ export const MATH_TOWER = {
     /** A floor or the roof: the carry from the previous column was not added. */
     forgotCarry: 'לא לשכוח להוסיף את ההמרה מהעמודה הקודמת',
     /** The roof: the two floors were added without the shift of the second floor. */
+    /** A floor: a 0 digit of the top number was multiplied as if it were 1 (the checker's zero-times). */
+    zeroTimes: 'אפס כפול מספר הוא אפס. בעמודה הזאת כותבים רק את ההמרה',
     forgotPlaceholder: 'הקומה השנייה מתחילה אחרי הבלוק האפור. מחברים עמודה עם עמודה',
+  },
+
+  /**
+   * mul.6: the estimate step (אומדן). Numbers arrive formatted ("56,000"); the sentences never say "wrong": a pick
+   * that is not the estimate only shows the estimate.
+   */
+  estimate: {
+    groupAria: 'שלוש אפשרויות לאומדן',
+    tileAria: (n: number | string): string => `אומדן: בערך ${n}`,
+    /** Guided foot, above the tiles. */
+    hint: 'עגלו כל מספר למקום הגבוה ביותר, כפלו, ובחרו את האומדן',
+    right: 'אומדן מצוין! עכשיו בונים את המגדל',
+    near: (n: number | string): string => `האומדן הקרוב הוא ${n}. עכשיו בונים את המגדל`,
+    /** After a correct tower: the product, then the estimate it came close to. */
+    close: (product: number | string, est: number | string): string => `${product} קרוב ל־${est} ✔`,
   },
 
   /** The round summary's skyline of finished towers. */

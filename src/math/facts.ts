@@ -1,9 +1,13 @@
 /**
- * Multiplication facts (מסילת הקרונות): choose / type / missing (math-expert, M2).
+ * Multiplication facts (מסילת הקרונות): choose / type / missing / divide (math-expert, M2 + M-FACT).
  *
  * A fact item is one unordered pair (a×b and b×a are one item, gameplay §0). Each exercise shows the two
  * factors (גורמים) in a random order, so both orders get practised; the product (מכפלה) is the answer,
- * except in `missing` (6 × ? = 42), where the hidden factor is.
+ * except in `missing` (6 × ? = 42) and `divide` (42 : 6 = ?), where the hidden factor is.
+ *
+ * `divide` (phase 2) is drawn at the `fact-missing` step, about half the time from the seed. It reuses the
+ * fact item: a × b, b × a, ab : a and ab : b are one fact family, so progress stays per fact. The draw comes
+ * after every phase-1 draw, so a seed that stays `missing` gives exactly the phase-1 spec.
  *
  * `choose` distractors (design/specs/math-ladders.md §3) model the two common fact errors: a counting slip
  * (product ± one factor: 7 × 8 → 48 or 64) and a memory confusion with a nearby table fact
@@ -49,6 +53,10 @@ export function genFact(ref: MathExerciseRef, item: MathFactItem): FactSpec {
     const hidden = rng.next() < 0.5 ? 'a' : 'b';
     spec.hidden = hidden;
     spec.answer = hidden === 'a' ? a : b;
+    if (rng.next() < 0.5) {
+      spec.form = 'divide';
+      spec.options = rng.shuffle(divideOptions(spec.answer, hidden === 'a' ? b : a, rng));
+    }
   } else if (form === 'choose') {
     spec.options = rng.shuffle([product, ...distractors(a, b, rng)]);
   }
@@ -80,6 +88,20 @@ function distractors(a: number, b: number, rng: Rng): [number, number] {
     if (dist < best) { best = dist; near = [t]; } else if (dist === best) near.push(t);
   }
   return [d1, rng.pick(near)];
+}
+
+/**
+ * The 3 tiles of a division fact `product : divisor = answer` (math-phase2-pedagogy.md §2.2):
+ * 1. the answer
+ * 2. answer ± 1, a near-miss recall slip; the direction is random among the values that are not the divisor
+ *    (answer ≥ 2, so answer − 1 ≥ 1, and at most one of the two can equal the divisor)
+ * 3. the divisor itself ("I wrote the number I saw"); for a square (4 : 2 = 2) it equals the answer, so answer + 2.
+ * All three are distinct positive integers.
+ */
+function divideOptions(answer: number, divisor: number, rng: Rng): [number, number, number] {
+  const near = [answer - 1, answer + 1].filter((x) => x >= 1 && x !== divisor);
+  const d1 = near.length === 1 ? near[0]! : rng.pick(near);
+  return [answer, d1, divisor !== answer ? divisor : answer + 2];
 }
 
 export function checkFact(spec: FactSpec, a: MathAnswer): MathCheck {

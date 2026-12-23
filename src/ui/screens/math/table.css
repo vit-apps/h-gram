@@ -1,0 +1,243 @@
+/*
+ * לוח הכפל (table math game, phase 2, screens-dev U-TABLE). Everything is scoped under .mxt-game.
+ * The board reads left to right (dir="ltr" in the markup, like the printed table) inside the RTL UI:
+ * logical properties only. Digits use the clear font at 40 px; every tap target is 48 px or more.
+ * The sizes below are mirrored by TABLE_METRICS / tableLayoutHeight() in table.ts (the unit test compares them),
+ * so a change here needs the same change there. Motion is CSS-only, silenced by the block at the end.
+ */
+
+.mxt-game, .mxt-game *, .mxt-game *::before, .mxt-game *::after { box-sizing: border-box; }
+.mxt-game {
+  --mxt-row-h: 56px;
+  --mxt-win-h: 46px;
+  --mxt-gap: 4px;
+  --mxt-tile-h: 52px;
+  --mxt-focus-h: 36px;
+  --mxt-digit: 40px;
+  --mxt-glow: #ffd24a;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 4px;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ───────── the "7×3=?" line ───────── */
+
+.mxt-ask {
+  block-size: var(--mxt-focus-h);
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--mxt-glow);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+}
+.mxt-game[data-done="1"] .mxt-ask { visibility: hidden; }
+
+/* ───────── the board ───────── */
+
+.mxt-grid {
+  position: relative;
+  display: grid;
+  gap: var(--mxt-gap);
+  justify-items: stretch;
+}
+/* the row: two lines of five, the 5th column a bit wider because it holds the 100 */
+.mxt-game[data-form="row"] .mxt-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr);
+  grid-auto-rows: var(--mxt-row-h);
+}
+/* the window: the headers plus 3 × 3 cells */
+.mxt-game[data-form="window"] .mxt-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: var(--mxt-win-h);
+}
+
+.mxt-cell, .mxt-head {
+  position: relative;
+  min-inline-size: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--edge, #0e0b08);
+  border-radius: 4px;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: var(--mxt-digit);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+}
+.mxt-cell[data-wide="1"] { letter-spacing: 0; }
+
+/* a given cell: stone grey and beveled */
+.mxt-given {
+  background-color: var(--stone, #8b8d93);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.14));
+  box-shadow: inset 2px 2px 0 var(--stone-hi, #bcbec4), inset -2px -2px 0 var(--stone-lo, #55575d), 0 2px 0 var(--edge, #0e0b08);
+}
+/* the window headers: darker plaques; the ones of the glowing blank light up */
+.mxt-head {
+  background-color: #4b4d53;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(0, 0, 0, 0.18));
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.14), inset -2px -2px 0 rgba(0, 0, 0, 0.35);
+  color: #d9dbe0;
+}
+.mxt-head.is-hot { background-color: #7a5d12; color: #fff3b0; box-shadow: inset 2px 2px 0 #c9a02c, inset -2px -2px 0 #4a3606, 0 0 10px rgba(255, 210, 74, 0.7); }
+.mxt-corner { font-size: 32px; color: #9a9ca3; }
+
+/* the step number of a row cell (7 × 3), tiny, in the corner: it is not an exercise digit */
+.mxt-game[data-form="row"] .mxt-cell::before {
+  content: attr(data-col);
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.55);
+  text-shadow: none;
+  pointer-events: none;
+}
+.mxt-game[data-form="row"] .mxt-given::before { color: rgba(0, 0, 0, 0.45); }
+
+/* ───────── the blanks ───────── */
+
+.mxt-blank {
+  cursor: pointer;
+  background-color: #1d1a16;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.05));
+  border-color: #6a5a2a;
+  box-shadow: inset 0 0 0 2px rgba(255, 210, 74, 0.18);
+  color: #fff;
+}
+.mxt-blank:focus { outline: none; }
+.mxt-blank[data-state="pending"]::after {
+  content: "";
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  background: rgba(255, 210, 74, 0.32);
+}
+/* the glowing blank: the one to fill next */
+.mxt-blank[data-state="active"] {
+  border-color: var(--mxt-glow);
+  background-color: #2a2312;
+  box-shadow: inset 0 0 0 2px rgba(255, 210, 74, 0.55), 0 0 14px rgba(255, 210, 74, 0.75);
+  animation: mxt-glow 1.1s ease-in-out infinite alternate;
+}
+.mxt-blank[data-state="active"]:empty::after {
+  content: "";
+  inline-size: 3px;
+  block-size: 60%;
+  background: var(--mxt-glow);
+  animation: mxt-caret 0.9s steps(1) infinite;
+}
+.mxt-game[data-mode="tiles"] .mxt-blank[data-state="active"]:empty::after { inline-size: 18px; block-size: 18px; border-radius: 50%; animation: mxt-glow 0.8s ease-in-out infinite alternate; }
+@keyframes mxt-glow { from { box-shadow: inset 0 0 0 2px rgba(255, 210, 74, 0.4), 0 0 6px rgba(255, 210, 74, 0.45); } to { box-shadow: inset 0 0 0 2px rgba(255, 210, 74, 0.7), 0 0 18px rgba(255, 210, 74, 0.9); } }
+@keyframes mxt-caret { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* a right blank lights up like a lit block */
+.mxt-blank[data-state="right"] {
+  background-color: #3d8a2c;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.08));
+  border-color: var(--edge, #0e0b08);
+  box-shadow: inset 2px 2px 0 #93dd64, inset -2px -2px 0 #265a1a, 0 0 12px rgba(147, 221, 100, 0.55);
+}
+/* a missed blank shows the right number, in orange, kindly (no red cross) */
+.mxt-blank[data-state="miss"] {
+  background-color: #8a4b12;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.1));
+  border-color: var(--edge, #0e0b08);
+  box-shadow: inset 2px 2px 0 #e08a3c, inset -2px -2px 0 #5a2e08;
+  color: #ffe2b8;
+}
+.mxt-blank.is-pop { animation: mxt-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.mxt-blank.is-shake { animation: mxt-shake 0.6s both; }
+@keyframes mxt-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes mxt-shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+
+/* the finished board: every cell glows in turn, like skip counting along the row */
+.mxt-grid.is-fused .mxt-cell { animation: mxt-wave 0.6s ease-out both; animation-delay: calc(var(--i, 0) * 55ms); }
+@keyframes mxt-wave {
+  0% { transform: scale(1); filter: brightness(1); }
+  40% { transform: scale(1.12); filter: brightness(1.5); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+/* ───────── the guided tiles ───────── */
+
+.mxt-tiles {
+  display: flex;
+  gap: 8px;
+  margin-block-start: 2px;
+}
+.mxt-tile {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: var(--mxt-tile-h);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background-color: var(--stone, #8b8d93);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.14));
+  border: 3px solid var(--edge, #0e0b08);
+  border-radius: 6px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi, #bcbec4), inset -3px -3px 0 var(--stone-lo, #55575d), 0 4px 0 var(--edge, #0e0b08);
+  color: #fff;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: var(--mxt-digit);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+}
+.mxt-tile:focus { outline: none; }
+.mxt-tile:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 3px 3px 0 var(--stone-lo, #55575d), inset -3px -3px 0 var(--stone-hi, #bcbec4), 0 1px 0 var(--edge, #0e0b08);
+}
+.mxt-tile:disabled { cursor: default; }
+.mxt-tile.is-correct { background-color: #3d8a2c; box-shadow: inset 3px 3px 0 #93dd64, inset -3px -3px 0 #265a1a, 0 4px 0 var(--edge, #0e0b08); }
+.mxt-tile.is-wrong { background-color: #8a4b12; box-shadow: inset 3px 3px 0 #e08a3c, inset -3px -3px 0 #5a2e08, 0 4px 0 var(--edge, #0e0b08); }
+.mxt-tile.is-answer:not(.is-correct) { outline: 3px solid var(--mxt-glow); outline-offset: -3px; }
+
+/* ───────── a word that floats up ───────── */
+
+.mxt-say {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 38px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--mxt-glow);
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  animation: mxt-say 1.4s ease-out both;
+}
+@keyframes mxt-say { 0% { opacity: 0; transform: translateY(8px) scale(0.8); } 20% { opacity: 1; transform: translateY(0) scale(1.1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mxt-game *, .mxt-game *::before, .mxt-game *::after { animation: none !important; transition: none !important; }
+}

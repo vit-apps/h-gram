@@ -2,7 +2,7 @@
 
 For the user. Run this on the **Samsung Galaxy S21** and on **one budget Android phone** (for example a Galaxy A-series with 3 to 4 GB RAM), in Chrome, on the preview build (`https://vit-apps.github.io/h-gram/preview/`). It covers what the automated tests can't: real voice quality, the microphone, WhatsApp, real book photos, real performance and, above all, whether it is fun.
 
-Mark each item pass or fail on each phone. Write down anything odd, even if you are not sure it is a bug. Total time: about 45 minutes for items 1 to 22, plus 20 minutes of play for the battery check, plus about 40 minutes for the math island (items 23 to 36).
+Mark each item pass or fail on each phone. Write down anything odd, even if you are not sure it is a bug. Total time: about 45 minutes for items 1 to 22, plus 20 minutes of play for the battery check, plus about 40 minutes for the math island (items 23 to 36), plus about 70 minutes for math phase 2 and the citadel (items 37 to 56; some of them need several days of play, see the notes).
 
 ## Setup
 
@@ -167,6 +167,92 @@ Run these on the **preview build, on a phone that already has a word-island save
 36. **Is the math island fun?**
     Watch a child (ideally one who finds math hard) play for 10 minutes without helping, then ask what the child would do next.
     Expected: they want one more round and the fuse does not frighten them. This is the most important math item: write down where they got bored, confused, stuck or scared, and whether the first level was too easy or too hard.
+
+## Math phase 2, the multiplication wall and the citadel (new)
+
+Run these on the **preview build**, on the same two phones. They cover what the automated tests can't: a real child's save, real voices, real thumbs and real days. The user asked for harder math from the school worksheets, a multiplication table the child crafts, and harder spelling, so the main question is whether it is **still too easy, now too hard, or fun**. A few items need days of play (the table's iron and gold take days and weeks by design). Do not rush them; say what you see after one session and again after a week. As in items 23 to 36, any answer that looks wrong is the most serious thing to report: write down the exact exercise and what the game said was correct.
+
+37. **A real phase-1 save moves up with nothing lost (the most important item of this section).**
+    Use the phone that already has a save from the previous version, with both islands played (the math island parked with a night, some drops, a builder's order, word lists with recordings). Take a backup file first (parents' area, settings and backup), and keep it. Then open the new preview.
+    Expected: you land where you were. The word and math worlds look the same, the bag, hearts, skins, parent lists and recordings are all there, an active night is still there, and the next heart comes after about the same number of right answers. No error screen. Then open the parents' area, restore the **old backup file** and check that it also loads, as a word island plus a math island.
+    Note anything missing, even a small thing.
+
+38. **The new worlds open from an old save.**
+    If the old save had beaten the valley boss (עמק הקרונות) and the wells boss, open the map of the math island.
+    Expected: the new worlds that those wins open (היכל הגבישים, מפלי השברים, and חוות הגדרות if the towers boss was beaten) are open without a new fight, and every beaten world with new levels shows a "חדש" dot. Nothing beaten is lost. The village (כפר הסיפורים) stays locked until both the farm and the temple bosses are beaten, and the card says so in words.
+
+39. **The jump challenge (קפיצת יהלום).**
+    On a world that is open and not beaten, tap the jump button, and play the five exercises. Try once to get four or five right, and (on another day) once to get three or fewer.
+    Expected: four or five right: a "קפצתם!" banner, the right levels are learned and the boss is ready. Three or fewer: nothing is lost, the right answers still count, and the button says it opens again after one mining round. Hearts are never taken. You can try only once a day per world, and there is no jump in the multiplication table.
+
+40. **The awakened boss.**
+    On a world whose boss was beaten before but that has new levels (the valley or the mountain towers), learn the new levels and open the boss.
+    Expected: a bigger boss with gold trim and the old name plus "הגדול" or "הגדולה"; six exercises, at least three from the new levels; a win gives two emeralds and an apple, once, with no second skin.
+
+41. **The seven new games, one by one.**
+    Play each for a few minutes (a preview link that opens a level directly can be prepared if you do not want to climb): מדף השברים (order four fractions), the multiplication row (skip counting with blanks), the farm (area and perimeter), the temple (diagonals), מכונת הסדר (order of operations), גבעות העיגול (rounding and estimates) and the story village (word problems).
+    Expected, for every game: every right input breaks, fills or moves something within a moment; a wrong input is soft; the explanation after a miss is kind, short and says the real mistake. A right answer in another form is never a miss: an area written without its unit gets a friendly nudge, 1 3/9 and 1 1/3 are both accepted, a square called מלבן gets a nudge, a perimeter typed as twice the sum of the sides is right, any valid first step in the merge machine is right, and any valid hexagon split is right. Tell me which game the child likes most and which is confusing, boring or too long.
+
+42. **The comparison signs read in the right direction.**
+    In the fraction comparison with signs (a late level of the wells and the falls), find a pair like 5/8 and 5/6.
+    Expected: the row reads left to right as in a notebook, with the sign between the two fractions and pointing to the right one. The sign must never look mirrored. If you are unsure, take a screenshot and send it.
+
+43. **The largest layouts on the budget phone, 360×640.**
+    Open: an order-of-operations exercise with parentheses and four steps, a six-digit subtraction, a word problem (the read-aloud button visible) and a decagon in the temple.
+    Expected: the whole exercise and the keypad are visible with no scrolling, the digits are big, and the phone's own keyboard never appears.
+
+44. **A word problem with the real Hebrew voice.**
+    In a story, press the read-aloud button.
+    Expected: the Hebrew voice reads the story clearly, numbers over a thousand are read as numbers ("אלף שבע מאות" and not digit by digit), and the story can also be read without sound. On a phone with no Hebrew voice, the story and the exercise still work.
+
+45. **The multiplication wall, the first visit.**
+    Open the math island, then open the table (tap the frame, or the grid button).
+    Expected: an 11 by 11 grid that fits the screen with no scrolling, with row 1 and column 1 already lit as a gift. The numbers read left to right like the printed table. On a save that already knew facts, those blocks fly in one after the other (at most about two seconds) with a friendly message, and nothing the child knew is missing.
+
+46. **Crafting a row.**
+    Get row 5 (or 2, or 10) to stone (answer its facts in rounds, or ask Claude for a preview link that sets them up), then tap "יוצרים שורה".
+    Expected: a skip-counting row with three blanks, no fuse and no hearts at stake. Two right out of three craft the row: the ten blocks fuse, the row slides into the frame on the island, you get an emerald and ten number lamps, and the achievement. Try failing it twice on purpose: the row says "השורה מחכה לסיבוב הבא", the button stays off even after you close and reopen the game, and a finished mining round opens it again.
+
+47. **Cracks and repair, and no farming (several days).**
+    Make a mistake on a fact that is already a stone: a crack appears on the block (on the screen and on the island), and the block keeps its colour. Answer it right twice: the crack seals.
+    Then try to cheat the table: drill the same fact many times in one day, and ride the same row four times in one day.
+    Expected: iron and gold do not come from drilling in one day (they take days and weeks), the fourth ride in a day gives table progress but no materials, and nothing can be bought or crafted to fill a block. Report if you can fill a block any other way.
+
+48. **The wall and the beacon (long term, ask Claude for a preview link).**
+    With every row crafted, tap the last window and answer it.
+    Expected: the frame becomes the wall, it glows at night and lights the island, you get the new look "אלוף לוח הכפל" and three emeralds. With every block at gold, a beam of light rises into the sky and shows on the map.
+
+49. **The citadel opens (word island).**
+    After the first word boss (or with a strong child, by the fast lane), look at the island.
+    Expected: a fanfare, the message "תחנה חדשה במצודה!", and the citadel on the island, with a key count in the corner. A key comes after each full mining round (at most three). The first run in each station each day is free. The citadel is closed at night and when the character rests.
+
+50. **The six stations, one by one (use the real Hebrew voice).**
+    Play each station once on stone and, if the child can, once on iron: גשר המשפטים, דו־קרב המילים, בלש השגיאות, נפחיית השורשים, זירת האיות and מגילת הסיפור.
+    Expected: every station is clear within a few seconds without help; a mistake blows out a lantern, never a heart (except in the scroll); a run ends gently when the lanterns are out and still gives a chest; the sentences are read in a clear Hebrew voice, and in the duel the two words that sound the same are read the same way; the in-game Hebrew keyboard is used and the phone's own keyboard never appears. In the arena, the fuse is fair (it starts from the child's own speed). In the scroll, the child can hear each sentence twice, gets one fix pass, and wins with two or fewer wrong words. Say which station is the most fun and which is confusing or too hard.
+
+51. **Citadel layouts at 360×640 and on a larger phone.**
+    Open the bridge on diamond (typed prefixes), the detective on diamond (hidden count) and the scroll.
+    Expected: the sentence, the blocks or the note and the keyboard are visible with no scrolling, and the keyboard keys are easy to hit with a thumb.
+
+52. **A citadel mistake comes back at night.**
+    Make a spelling mistake on purpose in a station on a word from the game, then let a night fall.
+    Expected: that word returns as a creature in the night, and it is still there after you leave the world and come back.
+
+53. **The citadel tower and the table frame: performance, battery, offline.**
+    Repeat items 4, 17 and 19 and item 14 on both islands, with the tower on the word island and the frame on the math island.
+    Expected: about 30 fps on the budget phone; no more battery use than before; after one online visit, both new areas load and play in airplane mode.
+
+54. **Sound by ear.**
+    Listen on both phones to the new sounds: the block landing with its twin an octave higher, the row chord, the fence tock and the tile slap, the beam zap and fizzle, the merge chunk, the cart whoosh, the drain, the anvil hammer, the bridge block and the lava plop, the case-closed stamp, the combo, the lantern going out, and the arena music getting faster with the combo.
+    Expected: nothing harsh at normal volume, no clicks, and each sound is easy to tell from the others. Note what you would change.
+
+55. **The parents' guide and the parents' screens.**
+    Read the new sections of the guide (the citadel, the six stations, advanced spelling, the seven new games, the multiplication wall, the jump), and open the parents' progress screens.
+    Expected: the guide matches what you saw in the game, with no sentence that is wrong or confusing and no Latin letters. The parents' view shows each new skill, the child's multiplication table (read-only, with a button to see it as the child does) and the citadel stars. Say what is missing.
+
+56. **Is it still too easy? Is it fun?**
+    Watch the child play for 10 minutes on the math island and 10 minutes in the citadel, without helping, then ask what the child would do next. Try the jump with a strong child.
+    Expected: the math feels like the school worksheets and not like a game for younger children, the child wants one more round, and the fuse does not frighten. This is the most important item of this section: write down where the child got bored, confused, stuck or scared, which level felt too easy and which too hard, and whether the table or the citadel is the reason to come back tomorrow.
 
 ## How to report
 

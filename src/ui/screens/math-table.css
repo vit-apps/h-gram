@@ -1,0 +1,261 @@
+/*
+ * לוח הכפל (the table screen, phase 2, screens-dev U-TABLESCR; gameplay §1.7). Everything is scoped under .mtb.
+ * The board reads left to right (dir="ltr" in the markup, like the printed table) inside the RTL UI: logical
+ * properties only. 11 x 11 cells of 28 px with 2 px gaps are 328 px: they fit the 336 px of content a 360 px
+ * phone leaves (TABLE_GRID / gridWidthPx() in math-table.ts mirror these sizes; the unit test compares them).
+ * The cells are the one place where a tap target is under 48 px (the spec's grid); every action sits in the card
+ * below the board as a 48 px button. Motion is CSS-only, silenced by the block at the end.
+ */
+
+.mtb, .mtb *, .mtb *::before, .mtb *::after { box-sizing: border-box; }
+.mtb {
+  --mtb-cell: 28px;
+  --mtb-gap: 2px;
+  --mtb-stone: #cfae6e;
+  --mtb-stone-hi: #ecd29a;
+  --mtb-stone-lo: #8f7440;
+  --mtb-iron: #a8c0d6;
+  --mtb-iron-hi: #e2f0fb;
+  --mtb-iron-lo: #5f7e9c;
+  --mtb-gold: #ffd24a;
+  --mtb-gold-hi: #fff3b0;
+  --mtb-gold-lo: #b57d0c;
+  --mtb-socket: #1b1510;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ───────── top: progress, tier counts, row ticks ───────── */
+
+.mtb-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  inline-size: 100%;
+  max-inline-size: 440px;
+  padding: 8px 10px;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border: 3px solid var(--edge, #0e0b08);
+  border-radius: 6px;
+  box-shadow: inset 2px 2px 0 var(--panel-hi, rgba(255, 255, 255, 0.1)), 0 3px 0 rgba(0, 0, 0, 0.5);
+}
+.mtb-progress { display: flex; align-items: center; gap: 8px; }
+.mtb-bar {
+  position: relative;
+  flex: 1;
+  block-size: 14px;
+  background: var(--mtb-socket);
+  border: 2px solid var(--edge, #0e0b08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.mtb-bar-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  background: linear-gradient(var(--mtb-stone-hi), var(--mtb-stone-lo));
+  transition: inline-size 0.5s ease-out;
+}
+.mtb-progress-text { display: inline-flex; align-items: baseline; gap: 4px; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.mtb-progress-text bdi { font-family: var(--font-pixel); font-size: 15px; }
+.mtb-tiers { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.mtb-count { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 700; }
+.mtb-count-n { font-family: var(--font-pixel); min-inline-size: 2ch; }
+.mtb-ico {
+  display: inline-block;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 2px solid var(--edge, #0e0b08);
+  border-radius: 2px;
+  background: linear-gradient(135deg, var(--mtb-hi, #fff), var(--mtb-lo, #888));
+}
+.mtb-ico[data-tier="2"] { --mtb-hi: var(--mtb-stone-hi); --mtb-lo: var(--mtb-stone-lo); }
+.mtb-ico[data-tier="3"] { --mtb-hi: var(--mtb-iron-hi); --mtb-lo: var(--mtb-iron-lo); box-shadow: 0 0 5px 0 rgba(140, 200, 255, 0.8); }
+.mtb-ico[data-tier="4"] { --mtb-hi: var(--mtb-gold-hi); --mtb-lo: var(--mtb-gold-lo); box-shadow: 0 0 6px 0 rgba(255, 210, 74, 0.85); }
+.mtb-ticks { display: flex; align-items: center; gap: 3px; }
+.mtb-tick {
+  flex: 1;
+  block-size: 8px;
+  background: var(--mtb-socket);
+  border: 1px solid var(--edge, #0e0b08);
+  border-radius: 2px;
+}
+.mtb-tick[data-done="1"] { background: linear-gradient(var(--mtb-gold-hi), var(--mtb-gold)); box-shadow: 0 0 4px 0 rgba(255, 210, 74, 0.7); }
+.mtb-crack-chip { align-self: flex-start; }
+
+.mtb-banner { font-size: 14px; color: var(--ink-dim, #c1b8a2); text-align: center; }
+.mtb-done-chip { align-self: center; }
+.mtb-window-btn { inline-size: 100%; max-inline-size: 440px; }
+
+/* ───────── the board ───────── */
+
+.mtb-board { max-inline-size: 100%; }
+.mtb-grid {
+  display: grid;
+  grid-template-columns: repeat(11, var(--mtb-cell));
+  grid-auto-rows: var(--mtb-cell);
+  gap: var(--mtb-gap);
+  inline-size: calc(11 * var(--mtb-cell) + 10 * var(--mtb-gap));
+  max-inline-size: 100%;
+  direction: ltr;
+}
+.mtb-corner, .mtb-colhead, .mtb-rowhead {
+  display: grid;
+  place-items: center;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ink-dim, #c1b8a2);
+  background: rgba(20, 15, 10, 0.55);
+  border: 0;
+  border-radius: 2px;
+  padding: 0;
+}
+.mtb-corner { font-size: 14px; color: var(--mtb-gold); }
+.mtb-rowhead { cursor: pointer; border-bottom: 3px solid rgba(0, 0, 0, 0.4); }
+.mtb-rowhead[data-state="ready"] {
+  color: #3a2a06;
+  background: linear-gradient(var(--mtb-gold-hi), var(--mtb-gold));
+  animation: mtb-ready 1.4s ease-in-out infinite;
+}
+.mtb-rowhead[data-state="crafted"] { color: var(--mtb-gold-hi); background: rgba(150, 110, 20, 0.55); }
+.mtb-rowhead[data-state="waits"] { color: var(--bad, #ff7a64); background: rgba(100, 30, 20, 0.6); }
+.mtb-rowhead[aria-pressed="true"] { outline: 2px solid var(--mtb-gold); outline-offset: 0; }
+
+.mtb-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 2px;
+  font-family: var(--font-clear);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  background: var(--mtb-socket);
+  color: transparent;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.55), inset -1px -1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+.mtb-cell[data-tier="1"] {
+  background:
+    radial-gradient(circle at 35% 35%, var(--mtb-gold-hi) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 68% 66%, var(--mtb-gold) 0 1px, transparent 2px),
+    var(--mtb-socket);
+}
+.mtb-cell[data-tier="2"] {
+  color: #3a2a0c;
+  background: linear-gradient(135deg, var(--mtb-stone-hi), var(--mtb-stone) 55%, var(--mtb-stone-lo));
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45), inset -2px -2px 0 rgba(0, 0, 0, 0.3);
+}
+.mtb-cell[data-tier="3"] {
+  color: #10283f;
+  background: linear-gradient(135deg, var(--mtb-iron-hi), var(--mtb-iron) 55%, var(--mtb-iron-lo));
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.6), inset -2px -2px 0 rgba(0, 0, 0, 0.3), 0 0 5px 0 rgba(140, 200, 255, 0.7);
+}
+.mtb-cell[data-tier="4"] {
+  color: #4a2f00;
+  background: linear-gradient(135deg, var(--mtb-gold-hi), var(--mtb-gold) 55%, var(--mtb-gold-lo));
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.7), inset -2px -2px 0 rgba(0, 0, 0, 0.3), 0 0 6px 0 rgba(255, 210, 74, 0.8);
+}
+.mtb-cell[data-tier="4"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inline-size: 40%;
+  inset-inline-start: -60%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: mtb-shimmer 3.6s ease-in-out infinite;
+}
+/* a block that is below its earned tier: dimmed, with a crack through it */
+.mtb-cell[data-cracked="1"] { filter: saturate(0.7) brightness(0.8); }
+.mtb-cell[data-cracked="1"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(115deg, transparent 44%, rgba(20, 10, 0, 0.85) 46% 50%, transparent 52%),
+    linear-gradient(60deg, transparent 56%, rgba(20, 10, 0, 0.7) 58% 61%, transparent 63%);
+}
+.mtb-cell.mtb-twin { outline: 2px dashed var(--mtb-gold-hi); outline-offset: -2px; }
+.mtb-cell[aria-pressed="true"] { outline: 2px solid var(--mtb-gold); outline-offset: -1px; z-index: 1; }
+.mtb-cell[data-diag="1"][data-tier="0"] { box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 226, 122, 0.25); }
+.mtb-cell[data-fresh="1"] {
+  animation: mtb-land 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) var(--mtb-delay, 0ms) both;
+}
+.mtb-cell[data-lift="1"] { animation: mtb-lift 0.9s ease-out var(--mtb-delay, 0ms) both; }
+
+/* ───────── the card under the board ───────── */
+
+.mtb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  inline-size: 100%;
+  max-inline-size: 440px;
+  padding: 10px 12px;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border: 3px solid var(--edge, #0e0b08);
+  border-radius: 6px;
+  box-shadow: inset 2px 2px 0 var(--panel-hi, rgba(255, 255, 255, 0.1)), 0 3px 0 rgba(0, 0, 0, 0.5);
+  min-block-size: 64px;
+}
+.mtb-hint { margin: 0; text-align: center; color: var(--ink-dim, #c1b8a2); font-size: 15px; }
+.mtb-zoom { display: flex; align-items: center; gap: 10px; }
+.mtb-zoom-fact {
+  font-family: var(--font-pixel);
+  font-size: 26px;
+  color: var(--mtb-gold);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+.mtb-zoom-tier { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; }
+.mtb-line { margin: 0; font-size: 15px; line-height: 1.35; }
+.mtb-line-dim { color: var(--ink-dim, #c1b8a2); }
+.mtb-line-bad { color: var(--bad, #ff7a64); }
+.mtb-row-title { margin: 0; font-size: 18px; font-weight: 800; }
+.mtb-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mtb-actions .btn { flex: 1 1 140px; min-block-size: 48px; }
+
+/* ───────── payoff dialogs ───────── */
+
+.mtb-pay { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.mtb-pay-score { font-family: var(--font-pixel); font-size: 22px; }
+
+/* ───────── motion ───────── */
+
+@keyframes mtb-land {
+  0% { opacity: 0; transform: translateY(-26px) scale(1.6); }
+  60% { opacity: 1; transform: translateY(2px) scale(0.92); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes mtb-lift {
+  0% { transform: none; filter: brightness(1); }
+  40% { transform: translateY(-5px) scale(1.15); filter: brightness(1.5); }
+  100% { transform: none; filter: brightness(1); }
+}
+@keyframes mtb-ready {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 210, 74, 0); }
+  50% { box-shadow: 0 0 8px 2px rgba(255, 210, 74, 0.9); }
+}
+@keyframes mtb-shimmer {
+  0%, 60% { inset-inline-start: -60%; }
+  100% { inset-inline-start: 130%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mtb-cell[data-fresh="1"], .mtb-cell[data-lift="1"], .mtb-rowhead[data-state="ready"], .mtb-cell[data-tier="4"]::before { animation: none; }
+  .mtb-bar-fill { transition: none; }
+}

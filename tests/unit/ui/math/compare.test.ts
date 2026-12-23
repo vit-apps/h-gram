@@ -6,7 +6,7 @@ import type { CompareSpec, Fraction, MathLevelItemId, MathStep } from '../../../
 import { checkCompare, genCompare } from '../../../../src/math/compare';
 import { cmpFrac } from '../../../../src/math/fractions';
 import { levelDef } from '../../../../src/math/ladders';
-import { createCompareGame } from '../../../../src/ui/screens/math/compare';
+import { choiceToSign, createCompareGame, SIGN_CHOICE, SIGN_TILES, signToChoice } from '../../../../src/ui/screens/math/compare';
 import type { KeypadKey, MathGameEnv, MathGameUi, MathTap } from '../../../../src/ui/screens/math/game-api';
 import { MATH_COMPARE } from '../../../../src/i18n/math/compare';
 
@@ -19,7 +19,7 @@ const VIEW_OF: Record<(typeof LEVELS)[number], CompareSpec['view']> = {
 
 function gen(level: (typeof LEVELS)[number], seed: number, step: MathStep = 'plain', variant?: 'recovery'): CompareSpec {
   const def = levelDef(level)!;
-  return genCompare({ itemId: `m-${level}` as MathLevelItemId, step, seed, ...(variant ? { variant } : {}) }, def);
+  return genCompare({ itemId: `m-${level}` as MathLevelItemId, step, seed, ...(variant ? { variant } : {}) }, def) as CompareSpec;
 }
 
 /** A hand-made spec (so a test controls the exact fractions and the view). */
@@ -353,7 +353,7 @@ describe('wrong answers', () => {
     expect(r.entry).toHaveBeenCalledTimes(1);
     expect(r.entry).toHaveBeenCalledWith(false);
     expect(r.finish).toHaveBeenCalledTimes(1);
-    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '3/4 > 5/8' });
+    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '3/4 > 5/8', misconception: 'bigger-denominator-bigger' });
   });
 
   it('marks the tapped tile wrong, shows the truth (crown on the real bigger one), never a harsh sound', () => {
@@ -373,14 +373,14 @@ describe('wrong answers', () => {
     start(r, make({ n: 3, d: 4 }, { n: 5, d: 8 }));
     tap(r, { testid: 'cmp-equal' });
     expect(q(r, 'cmp-equal')!.classList.contains('is-wrong')).toBe(true);
-    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '3/4 > 5/8' });
+    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '3/4 > 5/8', misconception: 'other' });
   });
 
   it('tapping a side on an equal pair is wrong and shows that they are equal', () => {
     const r = rig();
     start(r, make({ n: 1, d: 2 }, { n: 2, d: 4 }));
     tap(r, { testid: 'cmp-left' });
-    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '1/2 = 2/4' });
+    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '1/2 = 2/4', misconception: 'other' });
     expect(q(r, 'cmp-sign')!.textContent).toBe('=');
     expect(q(r, 'cmp-note')!.textContent).toBe(MATH_COMPARE.caption.truthEqual);
     expect(q(r, 'cmp-left')!.classList.contains('is-wrong')).toBe(true);
@@ -766,5 +766,412 @@ describe('css and strings', () => {
 
   it('the title is the game name', () => {
     expect(MATH_COMPARE.title).toBe('מי גדול יותר?');
+  });
+});
+
+// ───────────────────────── phase 2: the sign form (cmp.7) ─────────────────────────
+
+function genP2(level: 'cmp.5' | 'cmp.6' | 'cmp.7', seed: number, step: MathStep = 'plain', variant?: 'recovery'): CompareSpec {
+  const def = levelDef(level)!;
+  return genCompare({ itemId: `m-${level}` as MathLevelItemId, step, seed, ...(variant ? { variant } : {}) }, def) as CompareSpec;
+}
+
+/** A hand-made sign-form spec. */
+function makeSign(left: Fraction, right: Fraction): CompareSpec {
+  return { ...make(left, right, 'symbols'), itemId: 'm-cmp.7' as MathLevelItemId, form: 'sign' };
+}
+
+const TILE_ID = { '<': 'cmp-sign-lt', '=': 'cmp-sign-eq', '>': 'cmp-sign-gt' } as const;
+
+describe('sign mapping (> is left, < is right, = is equal)', () => {
+  it('maps each glyph to its choice and back', () => {
+    expect(SIGN_CHOICE).toEqual({ '>': 'left', '<': 'right', '=': 'equal' });
+    expect(signToChoice('>')).toBe('left');
+    expect(signToChoice('<')).toBe('right');
+    expect(signToChoice('=')).toBe('equal');
+    for (const c of ['left', 'right', 'equal'] as const) expect(signToChoice(choiceToSign(c))).toBe(c);
+  });
+
+  it('lays the tiles out as printed: < then = then >', () => {
+    expect(SIGN_TILES.map((t) => t.sign)).toEqual(['<', '=', '>']);
+  });
+
+  it('every tile sends its own choice to the checker (real tap on each tile)', () => {
+    for (const [glyph, choice] of [['>', 'left'], ['<', 'right'], ['=', 'equal']] as const) {
+      const r = rig();
+      start(r, makeSign({ n: 3, d: 4 }, { n: 5, d: 8 }));
+      tap(r, { testid: TILE_ID[glyph] });
+      expect(r.check).toHaveBeenCalledTimes(1);
+      expect(r.check.mock.calls[0]![1], glyph).toEqual({ game: 'compare', choice });
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('3/4 > 5/8 is solved by the > tile; 5/8 < 3/4 by the < tile; 1/2 = 2/4 by the = tile', () => {
+    const cases: [Fraction, Fraction, keyof typeof TILE_ID][] = [
+      [{ n: 3, d: 4 }, { n: 5, d: 8 }, '>'], [{ n: 5, d: 8 }, { n: 3, d: 4 }, '<'], [{ n: 1, d: 2 }, { n: 2, d: 4 }, '='],
+    ];
+    for (const [l, rt, glyph] of cases) {
+      const r = rig();
+      const ui = start(r, makeSign(l, rt));
+      expect(ui.solution()).toEqual([{ testid: TILE_ID[glyph] }]);
+      tap(r, ui.solution()[0]!);
+      expect(r.finish).toHaveBeenCalledWith({ correct: true, revealed: false });
+      document.body.innerHTML = '';
+    }
+  });
+});
+
+describe('sign form: bidi isolation and layout', () => {
+  const css = readFileSync('src/ui/screens/math/compare.css', 'utf8');
+  const block = (sel: string): string => {
+    const m = css.match(new RegExp(`${sel.replace(/[.[\]="\s]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
+    return m?.[1] ?? '';
+  };
+
+  it('the row, the tile group, every tile and every glyph are dir=ltr', () => {
+    const r = rig();
+    start(r, genP2('cmp.7', 3));
+    expect(r.stage.querySelector('.cmp-row')!.getAttribute('dir')).toBe('ltr');
+    expect(q(r, 'cmp-signs')!.getAttribute('dir')).toBe('ltr');
+    expect(r.stage.querySelectorAll('.cmp-sign-tile').length).toBe(3);
+    for (const el of r.stage.querySelectorAll('.cmp-sign-tile, .cmp-sign-glyph')) expect(el.getAttribute('dir')).toBe('ltr');
+    expect(q(r, 'cmp-equation')!.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('the stylesheet isolates the row, the group, the tiles, the glyphs and the equation (unicode-bidi: isolate)', () => {
+    for (const sel of ['.cmp-game[data-form="sign"] .cmp-row', '.cmp-signs', '.cmp-sign-tile', '.cmp-sign-glyph', '.cmp-eq-line']) {
+      const body = block(sel);
+      expect(body, sel).not.toBe('');
+      expect(body, sel).toMatch(/unicode-bidi\s*:\s*isolate/);
+      expect(body, sel).toMatch(/direction\s*:\s*ltr/);
+    }
+  });
+
+  it('visual order left to right: left fraction, then < = >, then the right fraction (DOM order of an LTR row)', () => {
+    const r = rig();
+    start(r, genP2('cmp.7', 4));
+    const row = r.stage.querySelector('.cmp-row')!;
+    expect([...row.children].map((c) => c.getAttribute('data-testid'))).toEqual(['cmp-left', 'cmp-signs', 'cmp-right']);
+    const tiles = [...q(r, 'cmp-signs')!.children];
+    expect(tiles.map((t) => t.textContent)).toEqual(['<', '=', '>']);
+    expect(tiles.map((t) => t.getAttribute('data-testid'))).toEqual(['cmp-sign-lt', 'cmp-sign-eq', 'cmp-sign-gt']);
+  });
+
+  it('the tile glyphs are exactly < = > (ASCII, never the mirrored or RTL-marked forms)', () => {
+    const r = rig();
+    start(r, genP2('cmp.7', 5));
+    for (const g of r.stage.querySelectorAll('.cmp-sign-glyph')) expect(g.textContent).toMatch(/^[<=>]$/);
+    expect(r.stage.textContent).not.toMatch(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  });
+
+  it('the equation line reads left to right with the sign between the fractions, after the answer', () => {
+    const cases: [Fraction, Fraction, string][] = [
+      [{ n: 3, d: 4 }, { n: 5, d: 8 }, '3/4 > 5/8'], [{ n: 5, d: 8 }, { n: 3, d: 4 }, '5/8 < 3/4'], [{ n: 1, d: 2 }, { n: 2, d: 4 }, '1/2 = 2/4'],
+    ];
+    for (const [l, rt, text] of cases) {
+      const r = rig();
+      const ui = start(r, makeSign(l, rt));
+      expect(q(r, 'cmp-equation')!.textContent).toBe('');
+      ui.autoAnswer(true);
+      expect(q(r, 'cmp-equation')!.textContent).toBe(text);
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('the fractions are only shown: no button around them, no "equal" button, a tap on them does nothing', () => {
+    const r = rig();
+    start(r, genP2('cmp.7', 6));
+    expect(q(r, 'cmp-equal')).toBeNull();
+    for (const side of ['cmp-left', 'cmp-right']) {
+      const el = q(r, side)!;
+      expect(el.tagName).not.toBe('BUTTON');
+      el.click();
+    }
+    expect(r.check).not.toHaveBeenCalled();
+    expect(r.finish).not.toHaveBeenCalled();
+    expect(r.stage.querySelectorAll('button').length).toBe(3);
+  });
+
+  it('shows the numerals, covers the bars until the answer, and flips them in after it', () => {
+    const r = rig();
+    const ui = start(r, genP2('cmp.7', 7));
+    expect(r.stage.querySelectorAll('.cmp-frac').length).toBe(2);
+    expect(q(r, 'cmp-bar-left')!.getAttribute('data-covered')).toBe('true');
+    ui.autoAnswer(false);
+    expect(q(r, 'cmp-bar-left')!.getAttribute('data-covered')).toBe('false');
+    expect(q(r, 'cmp-bar-right')!.getAttribute('data-covered')).toBe('false');
+  });
+
+  it('keeps the sign tiles 48px or more, and the glyphs 40px or more', () => {
+    const body = block('.cmp-sign-tile');
+    expect(Number(body.match(/min-block-size\s*:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(48);
+    expect(Number(body.match(/min-inline-size\s*:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(48);
+    expect(css).toMatch(/grid-template-columns\s*:\s*repeat\(3,\s*minmax\(48px/);
+    expect(Number(block('.cmp-sign-glyph').match(/font-size\s*:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(40);
+  });
+
+  it('the row fits 360px: three 52px tiles and two fractions with at least 80px each', () => {
+    // 360 - 2*8 (game padding) = 344; tiles 3*52 + 2*4 = 164; gaps 2*4 = 8; the rest is for the two fractions
+    expect((344 - 164 - 8) / 2).toBeGreaterThanOrEqual(80);
+    expect(block('.cmp-game[data-form="sign"] .cmp-bar-wrap')).toMatch(/inline-size\s*:\s*(\d+)px/);
+    expect(Number(block('.cmp-game[data-form="sign"] .cmp-bar-wrap').match(/inline-size\s*:\s*(\d+)px/)![1])).toBeLessThanOrEqual(56);
+  });
+
+  it('has the sign hint, never the pick-form hint, and a non-sign game never gets the sign UI', () => {
+    const r = rig();
+    start(r, genP2('cmp.7', 8));
+    expect(r.stage.querySelector('.cmp-hint')!.textContent).toBe(MATH_COMPARE.signHint);
+    expect(r.stage.querySelector('.cmp-game')!.getAttribute('data-form')).toBe('sign');
+    const p = rig();
+    start(p, gen('cmp.4', 1));
+    expect(q(p, 'cmp-signs')).toBeNull();
+    expect(p.stage.querySelector('.cmp-game')!.getAttribute('data-form')).toBe('pick');
+  });
+});
+
+describe('sign form: answering', () => {
+  it('a right answer: the tapped tile is green, the equation proves it, a kind caption, no help line', () => {
+    const r = rig();
+    start(r, makeSign({ n: 3, d: 4 }, { n: 5, d: 8 }));
+    tap(r, { testid: 'cmp-sign-gt' });
+    expect(q(r, 'cmp-sign-gt')!.classList.contains('is-correct')).toBe(true);
+    expect(q(r, 'cmp-sign-gt')!.classList.contains('is-truth')).toBe(true);
+    expect(q(r, 'cmp-note')!.textContent).toBe(MATH_COMPARE.caption.signRight);
+    expect(r.entry).toHaveBeenCalledWith(true);
+    expect(r.finish).toHaveBeenCalledWith({ correct: true, revealed: false });
+  });
+
+  it('the bigger fraction gets the crown, the smaller one squishes (same as the pick form)', () => {
+    const r = rig();
+    start(r, makeSign({ n: 3, d: 4 }, { n: 5, d: 8 }));
+    tap(r, { testid: 'cmp-sign-gt' });
+    expect(q(r, 'cmp-left')!.classList.contains('is-bigger')).toBe(true);
+    expect(q(r, 'cmp-right')!.classList.contains('is-smaller')).toBe(true);
+    expect(q(r, 'cmp-crown-left')!.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('equal: the = tile, the chime, and the "exactly equal" caption', () => {
+    const r = rig();
+    start(r, makeSign({ n: 1, d: 2 }, { n: 2, d: 4 }));
+    tap(r, { testid: 'cmp-sign-eq' });
+    expect(r.sfx).toHaveBeenCalledWith('high-five');
+    expect(q(r, 'cmp-note')!.textContent).toBe(MATH_COMPARE.caption.equal);
+    expect(q(r, 'cmp-left')!.classList.contains('is-equal')).toBe(true);
+  });
+
+  it('a miss: the tapped tile is red, the true tile glows, the one generic help line, the expected sign, the misconception', () => {
+    const r = rig();
+    start(r, makeSign({ n: 3, d: 4 }, { n: 5, d: 8 }));
+    tap(r, { testid: 'cmp-sign-lt' });
+    expect(q(r, 'cmp-sign-lt')!.classList.contains('is-wrong')).toBe(true);
+    expect(q(r, 'cmp-sign-gt')!.classList.contains('is-truth')).toBe(true);
+    expect(q(r, 'cmp-equation')!.textContent).toBe('3/4 > 5/8');
+    expect(q(r, 'cmp-note')!.textContent).toBe(MATH_COMPARE.caption.signHelp);
+    expect(r.entry).toHaveBeenCalledWith(false);
+    expect(r.finish).toHaveBeenCalledWith({ correct: false, revealed: false, expected: '3/4 > 5/8', misconception: 'bigger-denominator-bigger' });
+  });
+
+  it('one try: every tile is disabled after the first tap, and later taps do nothing', () => {
+    const r = rig();
+    start(r, makeSign({ n: 3, d: 4 }, { n: 5, d: 8 }));
+    tap(r, { testid: 'cmp-sign-lt' });
+    for (const id of Object.values(TILE_ID)) expect((q(r, id) as HTMLButtonElement).disabled).toBe(true);
+    tap(r, { testid: 'cmp-sign-gt' });
+    expect(r.check).toHaveBeenCalledTimes(1);
+    expect(r.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('the verdict is the checker\'s: a "correct" verdict for a tile that looks wrong is followed', () => {
+    const r = rig(() => ({ verdict: 'correct' }));
+    start(r, makeSign({ n: 3, d: 4 }, { n: 5, d: 8 }));
+    tap(r, { testid: 'cmp-sign-lt' });
+    expect(r.finish).toHaveBeenCalledWith({ correct: true, revealed: false });
+  });
+
+  it('solution() solves cmp.7 for many seeds with real taps, in every step and as a recovery exercise', () => {
+    const seen = new Set<string>();
+    for (const step of ['guided', 'plain', 'solo'] as MathStep[]) {
+      for (let seed = 1; seed <= 150; seed += 1) {
+        const r = rig();
+        const s = genP2('cmp.7', seed, step);
+        const ui = start(r, s);
+        const taps = ui.solution();
+        expect(taps.length, `${step}/${seed}`).toBe(1);
+        expect(taps[0]!.testid).toBe(`cmp-sign-${s.answer === 'left' ? 'gt' : s.answer === 'right' ? 'lt' : 'eq'}`);
+        seen.add(taps[0]!.testid);
+        for (const t of taps) tap(r, t);
+        expect(r.finish, `${step}/${seed}`).toHaveBeenCalledWith({ correct: true, revealed: false });
+        document.body.innerHTML = '';
+      }
+    }
+    expect([...seen].sort()).toEqual(['cmp-sign-eq', 'cmp-sign-gt', 'cmp-sign-lt']);
+  });
+
+  it('wrongTap() is a wrong tile for many seeds; autoAnswer goes through the same handlers', () => {
+    for (let seed = 1; seed <= 150; seed += 1) {
+      const r = rig();
+      const s = genP2('cmp.7', seed);
+      const ui = start(r, s);
+      const w = ui.wrongTap()!;
+      expect(w.testid).not.toBe(ui.solution()[0]!.testid);
+      tap(r, w);
+      expect(r.finish).toHaveBeenCalledWith(expect.objectContaining({ correct: false, revealed: false }));
+      document.body.innerHTML = '';
+      const r2 = rig();
+      start(r2, s).autoAnswer(true);
+      expect(r2.finish).toHaveBeenCalledWith({ correct: true, revealed: false });
+      expect(r2.check.mock.calls[0]![1]).toEqual({ game: 'compare', choice: s.answer });
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('is empty after the answer and after dispose(); dispose removes the game', () => {
+    const r = rig();
+    const ui = start(r, genP2('cmp.7', 9));
+    tap(r, ui.solution()[0]!);
+    expect(ui.solution()).toEqual([]);
+    expect(ui.wrongTap()).toBeNull();
+    const r2 = rig();
+    const ui2 = start(r2, genP2('cmp.7', 9));
+    ui2.dispose();
+    expect(r2.stage.querySelector('.cmp-game')).toBeNull();
+    expect(ui2.solution()).toEqual([]);
+  });
+
+  it('no focusable input, tabindex -1 on the tiles, no Latin letters before or after an answer, no keypad', () => {
+    const r = rig();
+    const ui = start(r, genP2('cmp.7', 10));
+    const check = () => {
+      expect(r.stage.textContent).not.toMatch(/[A-Za-z]/);
+      for (const el of r.stage.querySelectorAll('*')) {
+        for (const name of ['aria-label', 'title', 'alt', 'placeholder']) expect(el.getAttribute(name) ?? '').not.toMatch(/[A-Za-z]/);
+      }
+    };
+    expect(r.stage.querySelector('input, textarea, select, [contenteditable]')).toBeNull();
+    for (const el of r.stage.querySelectorAll('button')) expect(el.getAttribute('tabindex')).toBe('-1');
+    expect(r.keypad).toHaveBeenCalledWith(false);
+    check();
+    ui.autoAnswer(false);
+    check();
+  });
+});
+
+// ───────────────────────── phase 2: the ½ line (cmp.6) ─────────────────────────
+
+describe('the ½ line', () => {
+  it('guided and plain cmp.6 draw a line across both bars, with the half hint; the bars are visible from the start', () => {
+    for (const step of ['guided', 'plain'] as MathStep[]) {
+      for (let seed = 1; seed <= 40; seed += 1) {
+        const r = rig();
+        const s = genP2('cmp.6', seed, step);
+        expect(s.halfLine, `${step}/${seed}`).toBe(true);
+        start(r, s);
+        for (const side of ['left', 'right']) {
+          const line = q(r, `cmp-half-${side}`)!;
+          expect(line, `${step}/${seed}/${side}`).not.toBeNull();
+          expect(q(r, `cmp-bar-${side}`)!.contains(line)).toBe(true);
+          expect(line.getAttribute('aria-label')).toBe(MATH_COMPARE.halfAria);
+          expect(line.textContent).toBe(MATH_COMPARE.halfLabel);
+          expect(q(r, `cmp-bar-${side}`)!.getAttribute('data-covered')).toBe('false');
+        }
+        expect(r.stage.querySelector('.cmp-hint')!.textContent).toBe(MATH_COMPARE.halfHint);
+        expect(r.stage.querySelector('.cmp-game')!.getAttribute('data-half')).toBe('true');
+        document.body.innerHTML = '';
+      }
+    }
+  });
+
+  it('solo cmp.6 has no line, covers the bars again and uses the plain symbols hint', () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const r = rig();
+      const s = genP2('cmp.6', seed, 'solo');
+      expect(s.halfLine).toBeUndefined();
+      start(r, s);
+      expect(q(r, 'cmp-half-left')).toBeNull();
+      expect(q(r, 'cmp-half-right')).toBeNull();
+      expect(q(r, 'cmp-bar-left')!.getAttribute('data-covered')).toBe('true');
+      expect(r.stage.querySelector('.cmp-hint')!.textContent).toBe(MATH_COMPARE.hint.symbols);
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('no other level draws it (cmp.1 to cmp.5, cmp.7)', () => {
+    for (const lv of ['cmp.1', 'cmp.2', 'cmp.3', 'cmp.4'] as const) {
+      const r = rig();
+      start(r, gen(lv, 2));
+      expect(r.stage.querySelector('.cmp-half')).toBeNull();
+      document.body.innerHTML = '';
+    }
+    for (const lv of ['cmp.5', 'cmp.7'] as const) {
+      const r = rig();
+      start(r, genP2(lv, 2));
+      expect(r.stage.querySelector('.cmp-half')).toBeNull();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('the line sits at half the bar height, never blocks a tap, and glows (and stops for reduced motion)', () => {
+    const css = readFileSync('src/ui/screens/math/compare.css', 'utf8');
+    const body = css.match(/\.cmp-half\s*\{([^}]*)\}/)![1]!;
+    expect(body).toMatch(/inset-block-start\s*:\s*50%/);
+    expect(body).toMatch(/pointer-events\s*:\s*none/);
+    expect(body).toMatch(/animation\s*:\s*cmp-half-glow/);
+    expect(css).toMatch(/prefers-reduced-motion[\s\S]*animation\s*:\s*none/);
+  });
+
+  it('cmp.6 is solved by real taps for many seeds, and a miss reports the checker\'s misconception', () => {
+    for (const step of ['guided', 'plain', 'solo'] as MathStep[]) {
+      for (let seed = 1; seed <= 100; seed += 1) {
+        const r = rig();
+        const ui = start(r, genP2('cmp.6', seed, step));
+        for (const t of ui.solution()) tap(r, t);
+        expect(r.finish, `${step}/${seed}`).toHaveBeenCalledWith({ correct: true, revealed: false });
+        document.body.innerHTML = '';
+      }
+    }
+    const r = rig();
+    const ui = start(r, genP2('cmp.6', 3));
+    tap(r, ui.wrongTap()!);
+    expect(r.finish).toHaveBeenCalledTimes(1);
+    const call = r.finish.mock.calls[0]![0] as { correct: boolean; misconception?: string };
+    expect(call.correct).toBe(false);
+    expect(['bigger-denominator-bigger', 'other', 'zero-numerator']).toContain(call.misconception);
+  });
+
+  it('the half line also works in the recovery variant of cmp.7 (which is a cmp.6 exercise at guided)', () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const r = rig();
+      const s = genP2('cmp.7', seed, 'plain', 'recovery');
+      const ui = start(r, s);
+      for (const t of ui.solution()) tap(r, t);
+      expect(r.finish).toHaveBeenCalledWith({ correct: true, revealed: false });
+      document.body.innerHTML = '';
+    }
+  });
+});
+
+describe('phase 2 strings', () => {
+  it('the new strings are Hebrew, non-empty and short', () => {
+    for (const v of [MATH_COMPARE.signHint, MATH_COMPARE.halfHint, MATH_COMPARE.signsAria, MATH_COMPARE.halfAria, MATH_COMPARE.caption.signRight, MATH_COMPARE.caption.signHelp]) {
+      expect(v.trim()).not.toBe('');
+      expect(v).toMatch(/[\u05d0-\u05ea]/);
+      expect(v).not.toMatch(/[A-Za-z]/);
+      expect(v.length).toBeLessThan(60);
+    }
+    expect(MATH_COMPARE.halfLabel).toBe('\u00bd');
+  });
+
+  it('the sign help line is the one from the shared feedback file', async () => {
+    const { MATH_FEEDBACK_EXTRA } = await import('../../../../src/i18n/math/feedback');
+    expect(MATH_COMPARE.caption.signHelp).toBe(MATH_FEEDBACK_EXTRA.signHelp);
+  });
+
+  it('the new hints never repeat the prompt that the overlay shows', async () => {
+    const { MATH_OVERLAY } = await import('../../../../src/i18n/math/overlay');
+    for (const v of [MATH_COMPARE.signHint, MATH_COMPARE.halfHint]) {
+      expect(v).not.toContain(MATH_OVERLAY.prompt['compare-sign']);
+      expect(v).not.toContain(MATH_OVERLAY.prompt.compare);
+    }
   });
 });

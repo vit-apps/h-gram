@@ -1,0 +1,166 @@
+/*
+ * The citadel station host (screens-dev U-CITHOST). Everything is scoped under .ct-host (the run) and .ct-sum (the chest).
+ * Logical properties only. Layout at 360 x 640: the header, the lantern bar with the fuse, the stage (it takes the
+ * rest and scrolls), and the Hebrew keyboard at the bottom when a station asks for it. Tap targets are at least 48 px.
+ * Motion is CSS-only and silenced by the block at the end.
+ */
+
+.ct-host, .ct-host *, .ct-host *::before, .ct-host *::after,
+.ct-sum, .ct-sum *, .ct-sum *::before, .ct-sum *::after { box-sizing: border-box; }
+
+.ct-host {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  inline-size: 100%;
+  max-inline-size: 520px;
+  margin-inline: auto;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ct-host[hidden], .ct-sum[hidden] { display: none; }
+
+.ct-tier {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding-inline: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  border: 2px solid var(--edge);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--gold-hi, #ffe27a);
+}
+.ct-tier[data-tier="iron"] { color: #dfe3ea; }
+.ct-tier[data-tier="diamond"] { color: #8fe9ff; }
+
+/* ───────── the bar: lanterns and the fuse ───────── */
+
+.ct-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 4px 10px;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  box-shadow: inset 2px 2px 0 var(--panel-hi, rgba(255, 255, 255, 0.1)), 0 3px 0 rgba(0, 0, 0, 0.5);
+}
+.ct-lanterns { display: inline-flex; gap: 6px; flex: none; }
+.ct-lantern {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 38px;
+  transition: filter 0.2s, opacity 0.2s;
+}
+.ct-lantern-ico { display: block; inline-size: 100%; block-size: 100%; }
+.ct-lantern.is-lit { filter: drop-shadow(0 0 7px rgba(255, 212, 90, 0.85)); }
+.ct-lantern.is-out { opacity: 0.55; filter: grayscale(0.7); }
+.ct-lantern.is-popping { animation: ct-lantern-out 0.6s both; }
+.ct-fuse-slot { flex: 1 1 auto; min-inline-size: 0; min-block-size: 28px; display: flex; align-items: center; }
+.ct-fuse-slot:empty { visibility: hidden; }
+.ct-note {
+  position: absolute;
+  inset-inline: 12%;
+  inset-block-start: 22%;
+  z-index: 5;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--bad, #ff7a64);
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  animation: ct-note-rise 1.1s both;
+}
+
+/* ───────── the stage and the keyboard ───────── */
+
+.ct-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ct-stage.is-shake { animation: shake 0.4s both; }
+.ct-kb-slot { flex: none; }
+.ct-kb-slot:empty { display: none; }
+
+/* ───────── the chest summary ───────── */
+
+.ct-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  inline-size: 100%;
+  max-inline-size: 480px;
+  margin-inline: auto;
+  text-align: center;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+}
+.ct-sum-title { margin: 0; font-size: 24px; font-weight: 400; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+.ct-sum-station { margin: 0; font-size: 16px; color: var(--ink-dim, #c1b8a2); }
+.ct-sum-stars { display: inline-flex; gap: 10px; direction: ltr; }
+.ct-sum-star {
+  font-size: 56px;
+  line-height: 1;
+  color: var(--stone-lo, #55575d);
+  text-shadow: 0 4px 0 var(--edge);
+}
+.ct-sum-star.is-on {
+  color: var(--gold-hi, #ffe27a);
+  animation: ct-star-pop 0.55s both;
+  animation-delay: calc(var(--i, 0) * 0.28s);
+}
+.ct-sum-headline { margin: 0; font-size: 20px; font-weight: 800; }
+.ct-sum-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ct-sum-art { block-size: min(26dvh, 190px); aspect-ratio: 1; display: grid; place-items: center; }
+.ct-sum-art.is-closed { animation: ct-chest-wiggle 0.9s 0.3s both; }
+.ct-sum-art.is-open { filter: drop-shadow(0 0 22px rgba(255, 226, 122, 0.9)); animation: pop-in 0.35s both; }
+.ct-sum-ico { display: block; inline-size: 100%; block-size: 100%; }
+.ct-sum-body { display: flex; flex-direction: column; align-items: center; gap: 10px; inline-size: 100%; }
+.ct-sum-opened { font-size: 24px; color: var(--gold-hi, #ffe27a); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+.ct-sum-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; inline-size: 100%; }
+.ct-sum-actions .btn { min-block-size: var(--tap, 48px); }
+
+@keyframes ct-lantern-out {
+  0% { transform: scale(1.35) rotate(0); filter: brightness(2.2); }
+  35% { transform: scale(1.2) rotate(-12deg); }
+  70% { transform: scale(0.85) rotate(8deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes ct-note-rise {
+  0% { opacity: 0; transform: translateY(16px) scale(0.8); }
+  20% { opacity: 1; transform: translateY(0) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-34px) scale(1); }
+}
+@keyframes ct-star-pop {
+  0% { transform: scale(0.2) rotate(-40deg); opacity: 0; }
+  60% { transform: scale(1.4) rotate(8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+@keyframes ct-chest-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-5deg); }
+  75% { transform: rotate(5deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-lantern.is-popping, .ct-note, .ct-stage.is-shake,
+  .ct-sum-star.is-on, .ct-sum-art.is-closed, .ct-sum-art.is-open { animation: none; }
+  .ct-note { opacity: 1; }
+}

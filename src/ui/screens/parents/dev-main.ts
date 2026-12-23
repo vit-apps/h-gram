@@ -3,6 +3,7 @@
  * Run with a vite config that stubs the modules other agents own (see report), then open
  * parents-dev.html?screen=parent-home   (also: &empty=1  &novoice=1  &seed=1)
  */
+import { createCitadelState, createMathGatesState, createTableState } from '../../../core/state';
 import type { AppCtx, Router, ScreenId, Screen } from '../../../app/contracts';
 import type { ContentItem, ItemProgress, SaveState } from '../../../core/types';
 import { defaultExploreState } from '../../../core/explore';
@@ -50,7 +51,8 @@ function makeState(): SaveState {
     return { day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, exercises: ex, correct: Math.round(ex * 0.78), minutes: Math.round(ex / 3) };
   });
   return {
-    version: 2, currentIsland: 'word', parked: {}, orderDay: null, heartPoints: 0, timers: {},
+    version: 3, currentIsland: 'word', parked: {}, orderDay: null, heartPoints: 0, timers: {},
+    table: createTableState(), citadel: createCitadelState(), mathGates: createMathGatesState(),
     createdAt: NOW - 20 * dayMs, profile: { name: 'נועם', skin: 'classic', onboarded: true }, hearts: 4, xp: 320, inventory: {},
     world: { size: [32, 16, 32], blocks: '', avatar: { x: 16, z: 16 } },
     progress: empty ? {} : {
@@ -98,6 +100,7 @@ const ctx: AppCtx = {
     all: () => [...BUILTIN, ...state.parentLists.flatMap((l) => (l.active ? l.items : []))],
     get: (id) => BUILTIN.find((i) => i.id === id) ?? state.parentLists.flatMap((l) => l.items).find((i) => i.id === id),
     byBiome: () => BUILTIN, recipes: () => [], biomes: () => [], refreshParentItems: () => log('refreshParentItems'),
+    citadel: () => ({ families: [], homophones: [], prefixSplits: [], scrolls: [], items: [] }),
   },
   rng: { next: Math.random, int: (a, b) => a + Math.floor(Math.random() * (b - a + 1)), pick: (arr) => arr[Math.floor(Math.random() * arr.length)]!, shuffle: (arr) => [...arr].sort(() => Math.random() - 0.5) },
   tts: { available: () => !noVoice, sayItem: async (i) => { log('say', i.text, i.audioId); await new Promise((r) => setTimeout(r, 400)); }, say: async (t) => { log('say', t); }, cancel: () => undefined },

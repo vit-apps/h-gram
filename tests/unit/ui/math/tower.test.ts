@@ -8,7 +8,8 @@ import { MATH_LEVELS } from '../../../../src/math/ladders';
 import { checkTower, genTower, towerAnswer, towerEntries, towerSpecFor } from '../../../../src/math/tower';
 import { MATH_TOWER } from '../../../../src/i18n/math/tower';
 import {
-  createTowerGame, TOWER_IDLE_HELP_MS, TOWER_LAYOUT_BUDGET_PX, towerLayoutHeight, towerMiniature, towerSkyline, towerSlip,
+  createTowerGame, estimateMarkRatio, TOWER_IDLE_HELP_MS, TOWER_LAYOUT_BUDGET_PX, TOWER_METRICS, towerBuildHeight, towerLayoutHeight,
+  towerMiniature, towerNumber, towerPickHeight, towerSkyline, towerSlip,
 } from '../../../../src/ui/screens/math/tower';
 import type { KeypadKey, MathGameEnv, MathGameUi } from '../../../../src/ui/screens/math/game-api';
 
@@ -41,6 +42,9 @@ function makeSpec(a: number, b: number, step: MathStep = 'plain'): TowerSpec {
 
 // ───────── harness ─────────
 
+/** Every env.nudge of the last start(): an estimate must never cause one. */
+const nudges: string[] = [];
+
 interface Harness {
   env: MathGameEnv;
   game: MathGameUi;
@@ -56,6 +60,7 @@ interface Harness {
 }
 
 function start(spec: TowerSpec, step: MathStep = spec.step as MathStep): Harness {
+  nudges.length = 0;
   const sfx: string[] = [];
   let now = 1000;
   const ticks = new Set<(n: number) => void>();
@@ -78,7 +83,7 @@ function start(spec: TowerSpec, step: MathStep = spec.step as MathStep): Harness
   const env: MathGameEnv = {
     ctx, stage, step, keypad,
     entry: (ok) => { entries.push(ok); },
-    nudge: vi.fn(),
+    nudge: (r) => { nudges.push(String(r)); },
     helpOpened: () => { helps += 1; },
     finish: (r) => { finishes.push(r); },
   };
@@ -1273,7 +1278,7 @@ describe('misconception line (math-ladders §7)', () => {
   });
 
   describe('strings and css', () => {
-    const lines = [L.forgotCarry, L.forgotPlaceholder];
+    const lines = [L.forgotCarry, L.forgotPlaceholder, L.zeroTimes];
     it('are Hebrew, short, kind and never say "wrong"', () => {
       for (const s of lines) {
         expect(s).not.toMatch(/[A-Za-z]/);
@@ -1289,6 +1294,436 @@ describe('misconception line (math-ladders §7)', () => {
       const css = readFileSync('src/ui/screens/math/tower.css', 'utf8');
       expect(css).toContain('.tw-slip');
       expect(towerLayoutHeight(makeSpec(999, 99))).toBeLessThanOrEqual(TOWER_LAYOUT_BUDGET_PX);
+    });
+  });
+});
+
+
+// ───────── mul.6: the estimate step ─────────
+
+describe('estimate step (mul.6)', () => {
+  const E = MATH_TOWER.estimate;
+  /** A real mul.6 exercise from the generator. */
+  const est6 = (seed: number, step: MathStep = 'plain'): TowerSpec =>
+    genTower({ itemId: 'm-mul.6' as MathItemId, step, seed }, mulDef('mul.6'));
+  /** 676 × 83 with the estimate 700 × 80 = 56,000 (the worked example of the worksheet). */
+  const worked = (step: MathStep = 'plain', options = [5600, 56000, 560000]): TowerSpec => ({
+    ...makeSpec(676, 83, step),
+    estimate: { value: 56000, factors: [700, 80], options },
+  });
+  const tiles = (hx: Harness): HTMLElement[] => [...hx.stage.querySelectorAll<HTMLElement>('[data-testid^="estimate-tile-"]')];
+  const buildHidden = (hx: Harness): boolean => Boolean(q(hx, 'tower-build').hidden);
+  const lineText = (hx: Harness): string => (q(hx, 'tower-estimate-line').hidden ? '' : q(hx, 'tower-estimate-line').textContent ?? '');
+  const tileIdx = (hx: Harness, value: number): number => hx.spec.estimate!.options.indexOf(value);
+
+  it('the generator makes mul.6 with an estimate, and the worked example is 56,108', () => {
+    expect(est6(1).estimate).toBeDefined();
+    expect(worked().answer).toBe(56108);
+  });
+
+  it('shows three tiles with the three option values, the numbers on top and the floors not yet laid', () => {
+    const hx = start(worked());
+    expect(tiles(hx).map((t) => t.textContent)).toEqual(['5,600', '56,000', '560,000']);
+    expect(has(hx, 'tower-row-a') && has(hx, 'tower-row-b')).toBe(true);
+    expect(has(hx, 'tower-estimate')).toBe(true);
+    expect(buildHidden(hx)).toBe(true);
+    expect(q(hx, 'tower-estimate').hidden).toBe(false);
+    expect(has(hx, 'tower-estimate-mark') && q(hx, 'tower-estimate-mark').hidden).toBe(true);
+    release(hx);
+  });
+
+  it('a spec without an estimate shows no tiles, no line, no mark: mul.1-5 are unchanged', () => {
+    const hx = start(makeSpec(676, 83));
+    expect(tiles(hx)).toHaveLength(0);
+    expect(has(hx, 'tower-estimate')).toBe(false);
+    expect(has(hx, 'tower-estimate-mark')).toBe(false);
+    expect(buildHidden(hx)).toBe(false);
+    release(hx);
+  });
+
+  it('the tiles are real buttons of at least 48 px with a testid and a Hebrew name', () => {
+    const css = readFileSync('src/ui/screens/math/tower.css', 'utf8');
+    expect(css).toMatch(/--tw-tile:\s*48px/);
+    expect(TOWER_METRICS.tileH).toBe(48);
+    const hx = start(worked());
+    for (const t of tiles(hx)) {
+      expect(t.tagName).toBe('BUTTON');
+      expect(t.getAttribute('aria-label')).toMatch(/[א-ת]/);
+      expect(t.getAttribute('aria-label')).not.toMatch(/[A-Za-z]/);
+    }
+    release(hx);
+  });
+
+  it('a digit key before the pick does nothing but bounce the tiles: no entry, no brick, still picking', () => {
+    const hx = start(worked());
+    key(hx, '5'); key(hx, 'back'); key(hx, 'ok');
+    expect(hx.entries).toEqual([]);
+    expect(hx.finishes).toEqual([]);
+    expect(buildHidden(hx)).toBe(true);
+    release(hx);
+  });
+
+  describe('a wrong estimate never makes the outcome incorrect', () => {
+    it('picking the wrong tile: no entry(false), no nudge, no finish, no wrong sound, and the tower rises', () => {
+      for (const wrong of [5600, 560000]) {
+        const hx = start(worked());
+        tap(hx, `estimate-tile-${tileIdx(hx, wrong)}`);
+        expect(hx.entries).toEqual([]);
+        expect(nudges).toEqual([]);
+        expect(hx.finishes).toEqual([]);
+        expect(hx.sfx).not.toContain('wrong');
+        expect(buildHidden(hx)).toBe(false);
+        expect(q(hx, 'tower-estimate').hidden).toBe(true);
+        release(hx);
+      }
+    });
+
+    it('a wrong estimate and a perfect tower is a correct finish, not revealed, with no wrong entry', () => {
+      for (const wrong of [5600, 560000]) {
+        const hx = start(worked());
+        tap(hx, `estimate-tile-${tileIdx(hx, wrong)}`);
+        tapAll(hx);
+        expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+        expect(hx.entries.every((e) => e)).toBe(true);
+        release(hx);
+      }
+    });
+
+    it('the same tower is correct whichever tile was picked (property over 120 generated mul.6, every tile)', () => {
+      for (let seed = 1; seed <= 120; seed += 1) {
+        const base = est6(seed, (['guided', 'plain', 'solo'] as const)[seed % 3]);
+        for (let i = 0; i < 3; i += 1) {
+          const hx = start(base);
+          tap(hx, `estimate-tile-${i}`);
+          tapAll(hx);
+          expect(hx.finishes, `seed ${seed} tile ${i}`).toEqual([{ correct: true, revealed: false }]);
+          expect(nudges).toEqual([]);
+          release(hx);
+        }
+      }
+    });
+
+    it('a miss in the tower is a miss with a right estimate too, and the estimate changes nothing about it', () => {
+      for (const pickedValue of [56000, 5600]) {
+        const hx = start(worked());
+        tap(hx, `estimate-tile-${tileIdx(hx, pickedValue)}`);
+        hx.game.autoAnswer(false);
+        expect(hx.finishes).toHaveLength(1);
+        expect(hx.finishes[0]).toMatchObject({ correct: false, expected: '56108' });
+        release(hx);
+      }
+    });
+
+    it('one wrong digit after a wrong estimate is still correct (§0.1); the two never add up', () => {
+      const hx = start(worked());
+      tap(hx, `estimate-tile-${tileIdx(hx, 560000)}`);
+      tap(hx, hx.game.wrongTap()!.testid);
+      expect(hx.entries).toEqual([false]);
+      tapAll(hx);
+      expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+      release(hx);
+    });
+
+    it('a second tap on a tile after the pick does nothing', () => {
+      const hx = start(worked());
+      tap(hx, `estimate-tile-${tileIdx(hx, 56000)}`);
+      const before = hx.sfx.length;
+      q(hx, 'estimate-tile-0').click();
+      expect(hx.sfx.length).toBe(before);
+      expect(hx.finishes).toEqual([]);
+      release(hx);
+    });
+  });
+
+  describe('solution() includes the estimate tap', () => {
+    it('starts with the right tile, then the digits: tapping exactly it solves the exercise', () => {
+      const hx = start(worked());
+      const taps = hx.game.solution();
+      expect(taps[0]).toEqual({ testid: `estimate-tile-${tileIdx(hx, 56000)}` });
+      expect(taps.length).toBe(1 + towerEntries(hx.spec).length);
+      expect(taps.slice(1).every((t) => /^mkey-\d$/.test(t.testid))).toBe(true);
+      for (const t of taps) tap(hx, t.testid);
+      expect(hx.finishes).toEqual([{ correct: true, revealed: false }]);
+      release(hx);
+    });
+
+    it('after the pick the estimate tap is gone and solution() only has the digits', () => {
+      const hx = start(worked());
+      tap(hx, `estimate-tile-0`);
+      const taps = hx.game.solution();
+      expect(taps.length).toBe(towerEntries(hx.spec).length);
+      expect(taps.every((t) => /^mkey-\d$/.test(t.testid))).toBe(true);
+      release(hx);
+    });
+
+    it('wrongTap() before the pick is a tile that is not the estimate, and tapping it is harmless', () => {
+      const hx = start(worked());
+      const w = hx.game.wrongTap()!;
+      expect(w.testid).toMatch(/^estimate-tile-\d$/);
+      expect(w.testid).not.toBe(hx.game.solution()[0]!.testid);
+      tap(hx, w.testid);
+      expect(hx.entries).toEqual([]);
+      expect(hx.game.wrongTap()!.testid).toMatch(/^mkey-\d$/);
+      release(hx);
+    });
+
+    it('every generated mul.6 is solved by its solution(), whatever the step (property, 150)', () => {
+      for (let seed = 1; seed <= 150; seed += 1) {
+        const hx = start(est6(seed, (['guided', 'plain', 'solo'] as const)[seed % 3]));
+        for (const t of hx.game.solution()) tap(hx, t.testid);
+        expect(hx.finishes, `seed ${seed}`).toEqual([{ correct: true, revealed: false }]);
+        release(hx);
+      }
+    });
+
+    it('autoAnswer goes through the same handlers: true picks the right tile, false picks a wrong one, neither counts', () => {
+      const a = start(worked());
+      a.game.autoAnswer(true);
+      expect(a.finishes).toEqual([{ correct: true, revealed: false }]);
+      expect(a.entries.every((e) => e)).toBe(true);
+      const b = start(worked());
+      b.game.autoAnswer(false);
+      expect(b.finishes).toHaveLength(1);
+      expect(b.finishes[0]!.correct).toBe(false);
+      release(a); release(b);
+    });
+  });
+
+  describe('feedback', () => {
+    it('the right tile: a kind line, the "place" sound and gold dust; the wrong tile: the estimate shown, a soft sound, no "wrong"', () => {
+      const r = start(worked());
+      tap(r, `estimate-tile-${tileIdx(r, 56000)}`);
+      expect(lineText(r)).toBe(E.right);
+      expect(r.sfx).toContain('place');
+      expect(vi.mocked(burstFrom)).toHaveBeenCalled();
+      release(r);
+      const w = start(worked());
+      vi.mocked(burstFrom).mockClear();
+      tap(w, `estimate-tile-${tileIdx(w, 5600)}`);
+      expect(lineText(w)).toBe(E.near('56,000'));
+      expect(w.sfx).not.toContain('wrong');
+      expect(w.sfx).toContain('carry-tok');
+      release(w);
+    });
+
+    it('the pick line goes with the first key, and the guided hint comes back', () => {
+      const hx = start(worked('guided'));
+      expect(q(hx, 'tower-hint').textContent).toBe(E.hint);
+      tap(hx, `estimate-tile-0`);
+      expect(lineText(hx)).not.toBe('');
+      expect(q(hx, 'tower-hint').hidden).toBe(true);
+      key(hx, String(hx.game.solution()[0]!.testid.slice(-1)) as KeypadKey);
+      expect(lineText(hx)).toBe('');
+      expect(q(hx, 'tower-hint').hidden).toBe(false);
+      expect(q(hx, 'tower-hint').textContent).not.toBe(E.hint);
+      release(hx);
+    });
+
+    it('the sentences are Hebrew, kind, never say "wrong" and join no two numbers with a space', () => {
+      for (const s of [E.hint, E.right, E.near('56,000'), E.close('56,108', '56,000'), E.groupAria, E.tileAria('56,000')]) {
+        expect(s).toMatch(/[א-ת]/);
+        expect(s.replace('✔', '')).not.toMatch(/[A-Za-z]/);
+        expect(s).not.toMatch(/טעות|טעית|שגוי|לא נכון/);
+        expect(s).not.toMatch(/\d\s+\d/);
+      }
+    });
+  });
+
+  describe('the dotted line after the tower', () => {
+    const solved = (spec: TowerSpec, pickValue: number): Harness => {
+      const hx = start(spec);
+      tap(hx, `estimate-tile-${spec.estimate!.options.indexOf(pickValue)}`);
+      tapAll(hx);
+      return hx;
+    };
+
+    it('reads "56,108 קרוב ל־56,000 ✔" in the foot and shows the dotted line over the tower', () => {
+      const hx = solved(worked(), 56000);
+      expect(lineText(hx)).toBe('56,108 קרוב ל־56,000 ✔');
+      expect(q(hx, 'tower-estimate-line').closest('.tw-foot')).not.toBeNull();
+      expect(q(hx, 'tower-estimate-mark').hidden).toBe(false);
+      expect(q(hx, 'tower-estimate-mark').closest('.tw-build')).not.toBeNull();
+      release(hx);
+    });
+
+    it('is the same line for a wrong pick: it always names the right estimate', () => {
+      const hx = solved(worked(), 5600);
+      expect(lineText(hx)).toBe('56,108 קרוב ל־56,000 ✔');
+      release(hx);
+    });
+
+    it('the line is there when the host reads the result (it is drawn before finish)', () => {
+      let seen = '';
+      const sp = worked();
+      const hx = start(sp);
+      const orig = hx.env.finish;
+      hx.env.finish = (r) => { seen = q(hx, 'tower-estimate-line').textContent ?? ''; orig(r); };
+      tap(hx, 'estimate-tile-0');
+      tapAll(hx);
+      expect(seen).toBe('56,108 קרוב ל־56,000 ✔');
+      release(hx);
+    });
+
+    it('a miss shows no check mark and no dotted line', () => {
+      const hx = start(worked());
+      tap(hx, `estimate-tile-${tileIdx(hx, 56000)}`);
+      hx.game.autoAnswer(false);
+      expect(lineText(hx)).toBe('');
+      expect(q(hx, 'tower-estimate-mark').hidden).toBe(true);
+      release(hx);
+    });
+
+    it('the dotted line sits at estimate / answer of the tower height, never below 0.2 and at most a hair above the roof', () => {
+      expect(estimateMarkRatio(56000, 56108)).toBeCloseTo(0.998, 3);
+      expect(estimateMarkRatio(60000, 56108)).toBe(1.03);
+      expect(estimateMarkRatio(100, 56108)).toBe(0.2);
+      expect(estimateMarkRatio(0, 5)).toBe(1);
+      expect(estimateMarkRatio(5, 0)).toBe(1);
+      const hx = solved(worked(), 56000);
+      expect(q(hx, 'tower-estimate-mark').style.getPropertyValue('--tw-est-ratio')).toBe(String(estimateMarkRatio(56000, 56108)));
+      release(hx);
+    });
+
+    it('every generated mul.6 ends with "<product> קרוב ל־<estimate> ✔" and a ratio in range (property, 150)', () => {
+      for (let seed = 1; seed <= 150; seed += 1) {
+        const sp = est6(seed);
+        const hx = solved(sp, sp.estimate!.value);
+        expect(lineText(hx), `seed ${seed}`).toBe(`${towerNumber(sp.answer)} קרוב ל־${towerNumber(sp.estimate!.value)} ✔`);
+        const ratio = Number(q(hx, 'tower-estimate-mark').style.getPropertyValue('--tw-est-ratio'));
+        expect(ratio).toBeGreaterThanOrEqual(0.2);
+        expect(ratio).toBeLessThanOrEqual(1.03);
+        release(hx);
+      }
+    });
+
+    it('formats numbers the same on every phone', () => {
+      expect([0, 7, 999, 1000, 56108, 100000].map(towerNumber)).toEqual(['0', '7', '999', '1,000', '56,108', '100,000']);
+    });
+  });
+
+  describe('help and the clock', () => {
+    it('no help button while the tiles are up, not even in guided; it comes with the tower', () => {
+      const hx = start(worked('guided'));
+      expect(helpShown(hx)).toBe(false);
+      tap(hx, 'estimate-tile-0');
+      expect(helpShown(hx)).toBe(true);
+      release(hx);
+    });
+
+    it('idle time on the tiles does not unlock help, and the 15 s wait starts after the pick', () => {
+      const hx = start(worked('plain'));
+      hx.advance(TOWER_IDLE_HELP_MS + 1000);
+      tap(hx, 'estimate-tile-0');
+      expect(helpShown(hx)).toBe(false);
+      hx.advance(TOWER_IDLE_HELP_MS - 100);
+      expect(helpShown(hx)).toBe(false);
+      hx.advance(200);
+      expect(helpShown(hx)).toBe(true);
+      release(hx);
+    });
+
+    it('asks for the keypad once and keeps it up during the tiles (the layout does not jump)', () => {
+      const hx = start(worked());
+      expect(hx.keypad.mock.calls).toEqual([[true]]);
+      release(hx);
+    });
+
+    it('dispose during the pick removes everything, and a late tile tap is ignored', () => {
+      const hx = start(worked());
+      const t = tiles(hx)[0]!;
+      hx.game.dispose();
+      t.click();
+      expect(hx.finishes).toEqual([]);
+      expect(hx.stage.querySelector('[data-testid="tower-game"]')).toBeNull();
+      hx.stage.remove();
+    });
+  });
+
+  describe('structure and layout', () => {
+    it('no focusable input, no Latin letters in any text or attribute, in every phase', () => {
+      const hx = start(worked('guided'));
+      const check = (): void => {
+        expect(hx.stage.querySelector('input, textarea, select, [contenteditable]')).toBeNull();
+        const bits: string[] = [hx.stage.textContent ?? ''];
+        hx.stage.querySelectorAll('*').forEach((e) => { for (const a of ['aria-label', 'title', 'alt', 'placeholder']) bits.push(e.getAttribute(a) ?? ''); });
+        expect(bits.join(' ').replace('✔', '')).not.toMatch(/[A-Za-z]/);
+      };
+      check();
+      tap(hx, 'estimate-tile-0');
+      check();
+      tapAll(hx);
+      check();
+      expect(q(hx, 'tower-game').dir).toBe('ltr');
+      expect(q(hx, 'tower-estimate-line').closest('[dir="rtl"]')).not.toBeNull();
+      release(hx);
+    });
+
+    it('the 7-row layout (numbers, three tiles, two floors, roof) fits 360×640: both phases are within the budget', () => {
+      const sp = worked();
+      expect(towerPickHeight()).toBeLessThanOrEqual(TOWER_LAYOUT_BUDGET_PX);
+      expect(towerBuildHeight(sp)).toBeLessThanOrEqual(TOWER_LAYOUT_BUDGET_PX);
+      expect(towerLayoutHeight(sp)).toBeLessThanOrEqual(TOWER_LAYOUT_BUDGET_PX);
+      expect(towerLayoutHeight(sp)).toBe(Math.max(towerPickHeight(), towerBuildHeight(sp)));
+      // the tiles and the tower share one place: together they would not fit, so they must never show together
+      expect(towerPickHeight() + towerBuildHeight(sp)).toBeGreaterThan(TOWER_LAYOUT_BUDGET_PX);
+    });
+
+    it('the tiles and the tower are never up at the same time, in any phase', () => {
+      const hx = start(worked());
+      const up = (): [boolean, boolean] => [!q(hx, 'tower-estimate').hidden, !buildHidden(hx)];
+      expect(up()).toEqual([true, false]);
+      tap(hx, 'estimate-tile-0');
+      expect(up()).toEqual([false, true]);
+      tapAll(hx);
+      expect(up()).toEqual([false, true]);
+      release(hx);
+    });
+
+    it('every generated mul.6 fits the budget (500)', () => {
+      for (let seed = 1; seed <= 500; seed += 1) expect(towerLayoutHeight(est6(seed))).toBeLessThanOrEqual(TOWER_LAYOUT_BUDGET_PX);
+    });
+
+    it('the estimate foot line, the dotted line and the tiles live inside the budgeted blocks (no extra row in the css)', () => {
+      const css = readFileSync('src/ui/screens/math/tower.css', 'utf8');
+      expect(css).toMatch(/\.tw-est-mark\s*\{[^}]*position:\s*absolute/);
+      expect(css).toMatch(/\.tw-est-line\s*\{/);
+      expect(css).toMatch(/\.tw-build\[hidden\]\s*\{\s*display:\s*none/);
+      expect(css).toMatch(/\.tw-est\[hidden\]\s*\{\s*display:\s*none/);
+    });
+
+    it('the css of the estimate uses logical properties and the clear font, and every class the step uses is defined', () => {
+      const css = readFileSync('src/ui/screens/math/tower.css', 'utf8');
+      expect(css).not.toMatch(/(^|[\s;{])(left|right|top|bottom)\s*:/m);
+      expect(css).not.toMatch(/(margin|padding|border)-(left|right|top|bottom)/);
+      const hx = start(worked('guided'));
+      tap(hx, 'estimate-tile-0');
+      tapAll(hx);
+      const used = new Set<string>(['tw-est-mark-in', 'tw-est-line-in', 'tw-build-in']);
+      hx.stage.querySelectorAll('[class]').forEach((e) => e.classList.forEach((c) => { if (c.startsWith('tw-')) used.add(c); }));
+      for (const c of used) expect(css, c).toContain(`.${c}`);
+      expect(css).toMatch(/\.tw-est-tile\[data-state="right"\]/);
+      release(hx);
+    });
+
+    it('the tile number is a 40 px digit in the clear font', () => {
+      const hx = start(worked());
+      for (const t of tiles(hx)) expect(t.querySelector('.tw-digit')).not.toBeNull();
+      release(hx);
+    });
+  });
+
+  describe('zero-times slip on screen (mul.5)', () => {
+    it('509 × 2: writing 2 + carry in the zero column (0 × 2 read as 2) shows the zero-times line', () => {
+      const hx = start(makeSpec(509, 2));
+      const zero = hx.spec.floors[0]!.cols[1]!;
+      expect(zero.top).toBe(0);
+      const wrong = (zero.bottom! + zero.regroupIn) % 10;
+      expect(wrong).not.toBe(zero.result);
+      key(hx, String(hx.game.solution()[0]!.testid.slice(-1)) as KeypadKey); // the ones digit
+      key(hx, String(wrong) as KeypadKey);
+      expect(q(hx, 'tower-slip').hidden).toBe(false);
+      expect(q(hx, 'tower-slip').textContent).toBe(MATH_TOWER.slip.zeroTimes);
+      release(hx);
     });
   });
 });

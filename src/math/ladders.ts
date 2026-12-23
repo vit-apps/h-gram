@@ -28,6 +28,13 @@ export interface ColumnParams {
   zeroLenders?: Range;
   /** Edge cases mixed in at a share: add exactly 100,000; sub from a round minuend (10000…100000). */
   edge?: { kind: 'sum-100000' | 'round-minuend'; share: number };
+  /** Phase 2 (sub.7): the top number's value range, inclusive, inside its `topDigits` (100001…199999). */
+  topRange?: Range;
+  /**
+   * Phase 2 (add.8, sub.8): missing digits. `count` blanks (inclusive range) in the operands, at most one per
+   * column, each in one of `rows`; the result row is shown filled (math-phase2-pedagogy §2.1).
+   */
+  blanks?: { count: Range; rows: ('top' | 'bottom')[] };
 }
 
 /** Generator parameters by kind. Only the column games keep theirs here; the tower, compare and well
@@ -52,6 +59,13 @@ const col = (op: '+' | '-', topDigits: number, bottomDigits: Range, regroup: Ran
   extra: Partial<ColumnParams> = {}): ColumnParams =>
   ({ kind: 'column', op, topDigits, bottomDigits, regroup, carryOut: false, maxResult: 100000, ...extra });
 
+/** add.8 / sub.8: 2–3 missing digits, in either operand. */
+const missing = (): ColumnParams['blanks'] => ({ count: [2, 3], rows: ['top', 'bottom'] });
+
+/** `count` levels without column params, ids skill.(from+1)…, all in one biome. */
+const plain = (skill: MathSkill, biome: MathBiomeId, from: number, count: number): LevelDef[] =>
+  Array.from({ length: count }, (_, i) => ({ id: `${skill}.${from + i + 1}` as MathLevelId, skill, order: from + i, biome }));
+
 /** Every level of every skill, easiest first (see math-ladders.md §2–§6). */
 export const MATH_LEVELS: Record<MathSkill, LevelDef[]> = {
   add: [
@@ -63,6 +77,9 @@ export const MATH_LEVELS: Record<MathSkill, LevelDef[]> = {
     { id: 'add.5', skill: 'add', order: 4, biome: 'canyon', params: col('+', 4, [3, 4], [1, 4], { carryOut: true, maxResult: 19998 }) },
     { id: 'add.6', skill: 'add', order: 5, biome: 'valley',
       params: col('+', 5, [3, 5], [2, 5], { maxResult: 100000, edge: { kind: 'sum-100000', share: 0.03 } }) },
+    // phase 2 (math-ladders.md §10): above the 100,000 cap for add.7 / sub.7 only (plan §0 #20)
+    { id: 'add.7', skill: 'add', order: 6, biome: 'valley', params: col('+', 5, [5, 5], [3, 5], { carryOut: true, maxResult: 199998 }) },
+    { id: 'add.8', skill: 'add', order: 7, biome: 'valley', params: col('+', 4, [3, 4], [1, 3], { maxResult: 9999, blanks: missing() }) },
   ],
   sub: [
     { id: 'sub.1', skill: 'sub', order: 0, biome: 'canyon', params: col('-', 2, [1, 2], [0, 0]),
@@ -74,24 +91,39 @@ export const MATH_LEVELS: Record<MathSkill, LevelDef[]> = {
     { id: 'sub.5', skill: 'sub', order: 4, biome: 'valley', params: col('-', 4, [3, 4], [1, 3]) },
     { id: 'sub.6', skill: 'sub', order: 5, biome: 'valley',
       params: col('-', 5, [3, 5], [2, 5], { zeroLenders: [1, 4], edge: { kind: 'round-minuend', share: 0.1 } }) },
+    { id: 'sub.7', skill: 'sub', order: 6, biome: 'valley', params: col('-', 6, [4, 5], [2, 5], { topRange: [100001, 199999] }) },
+    { id: 'sub.8', skill: 'sub', order: 7, biome: 'valley', params: col('-', 4, [3, 4], [1, 3], { blanks: missing() }) },
   ],
   mul: [
     { id: 'mul.1', skill: 'mul', order: 0, biome: 'towers' },
     { id: 'mul.2', skill: 'mul', order: 1, biome: 'towers' },
     { id: 'mul.3', skill: 'mul', order: 2, biome: 'towers' },
     { id: 'mul.4', skill: 'mul', order: 3, biome: 'towers' },
+    { id: 'mul.5', skill: 'mul', order: 4, biome: 'towers' },
+    { id: 'mul.6', skill: 'mul', order: 5, biome: 'towers' },
   ],
   cmp: [
     { id: 'cmp.1', skill: 'cmp', order: 0, biome: 'wells' },
     { id: 'cmp.2', skill: 'cmp', order: 1, biome: 'wells' },
     { id: 'cmp.3', skill: 'cmp', order: 2, biome: 'wells' },
     { id: 'cmp.4', skill: 'cmp', order: 3, biome: 'wells' },
+    ...plain('cmp', 'falls', 4, 4),
   ],
   fadd: [
     { id: 'fadd.1', skill: 'fadd', order: 0, biome: 'wells' },
     { id: 'fadd.2', skill: 'fadd', order: 1, biome: 'wells' },
     { id: 'fadd.3', skill: 'fadd', order: 2, biome: 'wells' },
+    ...plain('fadd', 'falls', 3, 3),
   ],
+  // phase 2 (math-phase2-pedagogy, plan 2026-12-23 §A.6, math-ladders.md §10). Ids only append; existing ids,
+  // params and order never change. The generators own these levels' params, keyed by id.
+  fsub: plain('fsub', 'falls', 0, 2),
+  fmix: plain('fmix', 'falls', 0, 2),
+  round: plain('round', 'towers', 0, 4),
+  rect: plain('rect', 'farm', 0, 8),
+  poly: plain('poly', 'temple', 0, 9),
+  ops: plain('ops', 'village', 0, 5),
+  word: plain('word', 'village', 0, 6),
 };
 
 /** All levels, skill by skill, easiest first. */

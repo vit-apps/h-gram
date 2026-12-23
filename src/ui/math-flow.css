@@ -54,3 +54,8 @@
 @media (prefers-reduced-motion: reduce) {
   .mob-card .fast-badge, .bonus-star, .bonus-tile, .level-badge.is-popped, .level-up-line { animation: none; }
 }
+
+/* the round summary's multiplication-table line (U-FLOW): new stones as LTR chips, upgrades, shards */
+.summary-table { display: flex; flex-direction: column; align-items: center; gap: 4px; inline-size: 100%; }
+.summary-table-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.summary-table .table-chip { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; min-block-size: 28px; }

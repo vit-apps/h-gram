@@ -35,3 +35,8 @@ export * from './explore';
 export { ORE_GLOW, ORE_TINT, ORE_BLOCKS, type OreBlockId } from './blocks';
 export { DIGIT_FONT, NUMBER_STONE_COLORS, NUMBER_STONE_GLYPH, numberStonePattern, stampDigit } from './blocks';
 export { ringPickaxeSvg, blockSlotFrameSvg, tapFingerSvg, disabledOverlaySvg } from './icons';
+// phase 2: the table board, the citadel key, lanterns (lit / blown out), the six stations, the three tier ores
+export {
+  tableGridRaster, tableGridSvg, citadelKeyRaster, citadelKeySvg, lanternRaster, lanternSvg,
+  stationIconRaster, stationIconSvg, tierOreRaster, tierOreSvg,
+} from './icons';

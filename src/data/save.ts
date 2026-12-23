@@ -17,16 +17,23 @@
  * under `parked`. A v1 record is a word-island save; upgrading it adds fields
  * and drops nothing. Before the first v2 write, the v1 record is copied once to
  * `backup-v1`, which is never overwritten.
+ *
+ * Save v3 (ADR-0055, plan 2026-12-23 §A.5): three shared sections are added (`table`, `citadel`, `mathGates`) and
+ * the math island may hold the phase-2 biomes. Upgrading v2 → v3 adds the default sections and drops nothing.
+ * The version is bumped (not just additive fields) so an OLDER app refuses a v3 save instead of "repairing" a
+ * phase-2 math island (it would drop the unknown biomes and then overwrite). Before the first v3 write, a v2 record
+ * is copied once to `backup-v2` (never overwritten), as for v1.
  */
 import type {
-  AnyBiomeId, BiomeId, DailyStat, EventKind, EventOffer, ExploreState, GroundDrop, InventoryId, IslandId, IslandState, ItemProgress,
-  OreSpot, ParentList, SaveState, SaveStateV1, Settings, SkinId, TimerKey, TimerState, WorldSave,
+  AnyBiomeId, BiomeId, CitadelState, CitadelStation, CitadelTier, DailyStat, EventKind, EventOffer, ExploreState, GroundDrop,
+  InventoryId, IslandId, IslandState, ItemProgress, MathBiomeId, MathGatesState, OreSpot, ParentList, SaveState, SaveStateV1,
+  SaveStateV2, Settings, SkinId, TableState, TableTier, TimerKey, TimerState, WorldSave,
 } from '../core/types';
-import { MAX_HEARTS } from '../core/types';
+import { CITADEL_STATIONS, CITADEL_TIERS, MAX_HEARTS } from '../core/types';
 import {
-  BIOME_IDS, EVENT_KINDS, EVENT_SOURCES, ISLAND_BIOMES, ISLAND_IDS, ISLAND_START_BIOME, MAX_GROUND_DROPS, MAX_ORES, MAX_PENDING_EVENTS,
-  ORE_BLOCKS, SKIN_IDS, TIMER_KEYS, TIMER_MAX_FACTOR, TIMER_MAX_RATIOS,
-  defaultEvents, defaultExplore, defaultSaveState, defaultSettings, emptyWorld,
+  BIOME_IDS, CITADEL_MAX_KEYS, EVENT_KINDS, EVENT_SOURCES, ISLAND_BIOMES, ISLAND_IDS, ISLAND_START_BIOME, MATH_BIOME_IDS,
+  MAX_GROUND_DROPS, MAX_ORES, MAX_PENDING_EVENTS, ORE_BLOCKS, SKIN_IDS, TABLE_ROWS, TIMER_KEYS, TIMER_MAX_FACTOR, TIMER_MAX_RATIOS,
+  defaultCitadel, defaultEvents, defaultExplore, defaultMathGates, defaultSaveState, defaultSettings, defaultTable, emptyWorld,
 } from './defaults';
 import { SaveBackupError, SaveCorruptError, SaveReadError } from './errors';
 import { MAIN_KEY, STATE_STORE, reqResult, txDone } from './db';
@@ -35,6 +42,15 @@ const MAX_CORRUPT_COPIES = 3;
 const CORRUPT_PREFIX = 'corrupt-';
 /** A one-time copy of the last v1 record, written before the first v2 write. Never overwritten. */
 export const BACKUP_V1_KEY = 'backup-v1';
+/** A one-time copy of the last v2 record, written before the first v3 write. Never overwritten. */
+export const BACKUP_V2_KEY = 'backup-v2';
+/** The current save version. */
+export const SAVE_VERSION = 3;
+/** The backup key of an older record version (1 → backup-v1, 2 → backup-v2); null for the current version or junk. */
+export function backupKeyFor(record: unknown): string | null {
+  const v = isObj(record) ? record.version : undefined;
+  return v === 1 ? BACKUP_V1_KEY : v === 2 ? BACKUP_V2_KEY : null;
+}
 
 // ───────────────────────── small predicates ─────────────────────────
 
@@ -56,6 +72,13 @@ const isSkin = (v: unknown): v is SkinId => (SKIN_IDS as readonly unknown[]).inc
 const isEventKind = (v: unknown): v is EventKind => (EVENT_KINDS as readonly unknown[]).includes(v);
 const isEventSource = (v: unknown): v is EventOffer['source'] => (EVENT_SOURCES as readonly unknown[]).includes(v);
 const isOreBlock = (v: unknown): v is OreSpot['block'] => (ORE_BLOCKS as readonly unknown[]).includes(v);
+const isStation = (v: unknown): v is CitadelStation => (CITADEL_STATIONS as readonly unknown[]).includes(v);
+const isTier = (v: unknown): v is CitadelTier => (CITADEL_TIERS as readonly unknown[]).includes(v);
+const isMathBiome = (v: unknown): v is MathBiomeId => (MATH_BIOME_IDS as readonly unknown[]).includes(v);
+const isFactKey = (k: string): boolean => /^f-(?:[2-9]|10)x(?:[2-9]|10)$/.test(k);
+const isTableTier = (v: unknown): v is TableTier => isInt(v, 0, 4);
+const isRow = (v: unknown): v is number => isInt(v, 1, TABLE_ROWS);
+const unique = <T>(xs: readonly T[]): boolean => new Set(xs).size === xs.length;
 /** Cell coordinates: the largest world dimension is 512 (see isWorld). */
 const isCoord = (v: unknown): v is number => isInt(v, 0, 511);
 const isCount = (v: unknown): v is number => isInt(v, 1, Number.MAX_SAFE_INTEGER);
@@ -188,7 +211,46 @@ function isTimers(v: unknown): v is SaveState['timers'] {
   return isObj(v) && Object.entries(v).every(([k, t]) => isTimerKey(k) && isTimerState(t));
 }
 
-/** Everything shared across islands (the same checks for v1 and v2 records). */
+// ───────────────────────── v3 sections ─────────────────────────
+
+function isTierRecord(v: unknown): boolean {
+  return isObj(v) && Object.entries(v).every(([k, t]) => isFactKey(k) && isTableTier(t));
+}
+
+function isTable(v: unknown): v is TableState {
+  return isObj(v) && isTierRecord(v.bestTier) && isTierRecord(v.shownTier)
+    && Array.isArray(v.rowsCrafted) && v.rowsCrafted.every(isRow) && unique(v.rowsCrafted)
+    && isBool(v.foundationGiven) && isBool(v.complete)
+    && isObj(v.rowFails) && Object.entries(v.rowFails).every(([k, n]) => isRow(Number(k)) && isInt(n, 0, 2))
+    && (v.rideDay === null || isStr(v.rideDay)) && isInt(v.ridesToday, 0, Number.MAX_SAFE_INTEGER);
+}
+
+const isStars = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n, 0, 3));
+
+function isCitadel(v: unknown): v is CitadelState {
+  if (!isObj(v)) return false;
+  const byStation = (r: unknown, ok: (x: unknown) => boolean) => isObj(r) && Object.entries(r).every(([k, x]) => isStation(k) && ok(x));
+  return isInt(v.keys, 0, CITADEL_MAX_KEYS)
+    && Array.isArray(v.opened) && v.opened.every(isStation) && unique(v.opened)
+    && byStation(v.stars, isStars)
+    && byStation(v.emeraldPaid, (x) => Array.isArray(x) && x.every(isTier) && unique(x))
+    && byStation(v.recent, (x) => Array.isArray(x) && x.length <= 3 && x.every((n) => isInt(n, 0, 3)))
+    && byStation(v.dailyFree, isStr)
+    && isInt(v.arenaBest, 0, Number.MAX_SAFE_INTEGER)
+    && isObj(v.seals) && Object.values(v.seals).every((x) => Array.isArray(x) && x.every(isStation) && unique(x))
+    && isStrArr(v.scrollsWon) && unique(v.scrollsWon)
+    && isStrArr(v.families) && unique(v.families);
+}
+
+function isMathGates(v: unknown): v is MathGatesState {
+  return isObj(v)
+    && isObj(v.jump) && Object.entries(v.jump).every(([k, j]) => isMathBiome(k) && isObj(j) && isStr(j.day)
+      && (j.failedAtRound === null || isInt(j.failedAtRound, 0, Number.MAX_SAFE_INTEGER)))
+    && Array.isArray(v.rematchWon) && v.rematchWon.every(isMathBiome) && unique(v.rematchWon)
+    && Array.isArray(v.awakened) && v.awakened.every(isMathBiome) && unique(v.awakened);
+}
+
+/** Everything shared across islands (the same checks for v1, v2 and v3 records). */
 function isSharedValid(x: Obj): boolean {
   if (!isNum(x.createdAt)) return false;
 
@@ -209,14 +271,28 @@ function isSharedValid(x: Obj): boolean {
   return Array.isArray(x.parentLists) && x.parentLists.every(isParentList);
 }
 
-/** Strict shape check of a v2 SaveState: the current island, every parked island, the shared fields, the fuse state. */
-export function validateState(x: unknown): x is SaveState {
-  if (!isObj(x) || x.version !== 2 || !isSharedValid(x)) return false;
+/** The v2 checks (islands, shared fields, fuse state), without the version. */
+function isV2BodyValid(x: Obj): boolean {
+  if (!isSharedValid(x)) return false;
   if (!isIsland(x.currentIsland) || !isObj(x.parked)) return false;
   if (!isNonNeg(x.heartPoints) || !isTimers(x.timers) || !isSettings(x.settings)) return false;
   if (!isIslandState(x, x.currentIsland)) return false;
   // the island the child is on is never parked; a parked key must be a known other island
   return Object.entries(x.parked).every(([id, island]) => isIsland(id) && id !== x.currentIsland && isIslandState(island, id));
+}
+
+/** Strict shape check of a v3 SaveState: everything v2 checks, plus the table, citadel and math-gate sections. */
+export function validateState(x: unknown): x is SaveState {
+  return isObj(x) && x.version === SAVE_VERSION && isV2BodyValid(x)
+    && isTable(x.table) && isCitadel(x.citadel) && isMathGates(x.mathGates);
+}
+
+/**
+ * Strict shape check of a healthy v2 record (math island phase 1). A v2 math island holds only the five phase-1
+ * biomes, which are all still valid, so this is exactly "upgradeV2 gives a valid v3 state".
+ */
+export function validateStateV2(x: unknown): x is SaveStateV2 {
+  return isObj(x) && x.version === 2 && validateState(upgradeV2(x as unknown as SaveStateV2));
 }
 
 /**
@@ -230,8 +306,17 @@ export function validateStateV1(x: unknown): x is SaveStateV1 {
 
 // ───────────────────────── migrate ─────────────────────────
 
-/** A healthy v1 record (validateStateV1) → v2 (plan §A.9). Pure; no information dropped. */
+/** A healthy v2 record (validateStateV2) → v3: the three new sections at their defaults. Pure; nothing dropped. */
+export function upgradeV2(v2: SaveStateV2): SaveState {
+  return { ...v2, version: 3, table: defaultTable(), citadel: defaultCitadel(), mathGates: defaultMathGates() };
+}
+
+/** A healthy v1 record (validateStateV1) → v3 (via the v2 shape, plan §A.9 of the math-island plan). Pure; no information dropped. */
 export function upgradeV1(v1: SaveStateV1): SaveState {
+  return upgradeV2(upgradeV1ToV2(v1));
+}
+
+function upgradeV1ToV2(v1: SaveStateV1): SaveStateV2 {
   return {
     ...v1,
     version: 2,
@@ -250,6 +335,7 @@ const KNOWN_KEYS = [
   'createdAt', 'profile', 'hearts', 'xp', 'inventory', 'world', 'progress', 'biomes', 'night',
   'achievements', 'skins', 'stats', 'settings', 'parentLists', 'events', 'explore',
   'currentIsland', 'parked', 'orderDay', 'heartPoints', 'timers',
+  'table', 'citadel', 'mathGates',
 ];
 
 function fixProgress(v: unknown): ItemProgress | null {
@@ -428,9 +514,75 @@ function fixTimers(v: unknown): SaveState['timers'] {
   return out;
 }
 
+// ───────────────────────── v3 section fixers (lenient: a bad entry is dropped, never fatal) ─────────────────────────
+
+function fixTierRecord(v: unknown): TableState['bestTier'] {
+  const out: Record<string, TableTier> = {};
+  if (!isObj(v)) return out;
+  for (const [k, t] of Object.entries(v)) if (isFactKey(k) && isNum(t)) out[k] = clamp(Math.round(t), 0, 4) as TableTier;
+  return out as TableState['bestTier'];
+}
+
+function fixTable(v: unknown): TableState {
+  const out = defaultTable();
+  if (!isObj(v)) return out;
+  out.bestTier = fixTierRecord(v.bestTier);
+  out.shownTier = fixTierRecord(v.shownTier);
+  out.rowsCrafted = Array.isArray(v.rowsCrafted) ? [...new Set(v.rowsCrafted.filter(isRow))].sort((a, b) => a - b) : [];
+  out.foundationGiven = isBool(v.foundationGiven) ? v.foundationGiven : out.rowsCrafted.length > 0;
+  out.complete = isBool(v.complete) ? v.complete : false;
+  if (isObj(v.rowFails)) {
+    for (const [k, n] of Object.entries(v.rowFails)) if (isRow(Number(k)) && isNum(n)) out.rowFails[Number(k)] = clamp(Math.round(n), 0, 2);
+  }
+  out.rideDay = isStr(v.rideDay) ? v.rideDay : null;
+  out.ridesToday = isNonNeg(v.ridesToday) ? Math.min(Math.round(v.ridesToday), Number.MAX_SAFE_INTEGER) : 0;
+  return out;
+}
+
+function fixCitadel(v: unknown): CitadelState {
+  const out = defaultCitadel();
+  if (!isObj(v)) return out;
+  const stationEntries = (r: unknown): [CitadelStation, unknown][] =>
+    (isObj(r) ? Object.entries(r).filter(([k]) => isStation(k)) : []) as [CitadelStation, unknown][];
+  const stars = (x: unknown): number => (isNum(x) ? clamp(Math.round(x), 0, 3) : 0);
+  out.keys = isNum(v.keys) ? clamp(Math.round(v.keys), 0, CITADEL_MAX_KEYS) : 0;
+  out.opened = Array.isArray(v.opened) ? [...new Set(v.opened.filter(isStation))] : [];
+  for (const [k, x] of stationEntries(v.stars)) {
+    if (Array.isArray(x)) out.stars[k] = [stars(x[0]), stars(x[1]), stars(x[2])];
+  }
+  for (const [k, x] of stationEntries(v.emeraldPaid)) if (Array.isArray(x)) out.emeraldPaid[k] = [...new Set(x.filter(isTier))];
+  for (const [k, x] of stationEntries(v.recent)) if (Array.isArray(x)) out.recent[k] = x.filter(isNum).map(stars).slice(-3);
+  for (const [k, x] of stationEntries(v.dailyFree)) if (isStr(x)) out.dailyFree[k] = x;
+  out.arenaBest = isNonNeg(v.arenaBest) ? Math.min(Math.round(v.arenaBest), Number.MAX_SAFE_INTEGER) : 0;
+  if (isObj(v.seals)) {
+    for (const [id, x] of Object.entries(v.seals)) {
+      if (!Array.isArray(x)) continue;
+      const st = [...new Set(x.filter(isStation))];
+      if (st.length > 0) out.seals[id] = st;
+    }
+  }
+  out.scrollsWon = isStrArr(v.scrollsWon) ? [...new Set(v.scrollsWon)] : [];
+  out.families = isStrArr(v.families) ? [...new Set(v.families)] : [];
+  return out;
+}
+
+function fixMathGates(v: unknown): MathGatesState {
+  const out = defaultMathGates();
+  if (!isObj(v)) return out;
+  if (isObj(v.jump)) {
+    for (const [k, j] of Object.entries(v.jump)) {
+      if (!isMathBiome(k) || !isObj(j) || !isStr(j.day)) continue;
+      out.jump[k] = { day: j.day, failedAtRound: isInt(j.failedAtRound, 0, Number.MAX_SAFE_INTEGER) ? j.failedAtRound : null };
+    }
+  }
+  out.rematchWon = Array.isArray(v.rematchWon) ? [...new Set(v.rematchWon.filter(isMathBiome))] : [];
+  out.awakened = Array.isArray(v.awakened) ? [...new Set(v.awakened.filter(isMathBiome))] : [];
+  return out;
+}
+
 /**
  * Turn any stored record into a valid SaveState, filling gaps with defaults.
- * Accepts versions undefined, 1 and 2; throws SaveCorruptError for anything else
+ * Accepts versions undefined, 1, 2 and 3; throws SaveCorruptError for anything else
  * (an older app never repairs, and so never overwrites, a newer save) and for
  * records that are not recognisably a save.
  *
@@ -441,14 +593,16 @@ function fixTimers(v: unknown): SaveState['timers'] {
  */
 export function migrate(raw: unknown): SaveState {
   if (!isObj(raw)) throw new SaveCorruptError('save is not an object');
-  if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2) {
+  if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2 && raw.version !== 3) {
     throw new SaveCorruptError(`unsupported save version: ${String(raw.version)}`);
   }
   if (!KNOWN_KEYS.some((k) => k in raw)) throw new SaveCorruptError('save has no known fields');
 
   const now = Date.now();
   const def = defaultSaveState(now);
-  const isV2 = raw.version === 2;
+  // v2 and v3 records have islands (currentIsland, parked) and timers; v3 adds the table, citadel and gates
+  const isV2 = raw.version === 2 || raw.version === 3;
+  const isV3 = raw.version === 3;
 
   const profile = isObj(raw.profile) ? raw.profile : {};
 
@@ -486,8 +640,11 @@ export function migrate(raw: unknown): SaveState {
 
   const totalCorrect = isNonNeg(st.totalCorrect) ? st.totalCorrect : 0;
   const state: SaveState = {
-    version: 2,
+    version: 3,
     createdAt: isNum(raw.createdAt) ? raw.createdAt : def.createdAt,
+    table: isV3 ? fixTable(raw.table) : defaultTable(),
+    citadel: isV3 ? fixCitadel(raw.citadel) : defaultCitadel(),
+    mathGates: isV3 ? fixMathGates(raw.mathGates) : defaultMathGates(),
     currentIsland,
     parked,
     heartPoints: isNonNeg(raw.heartPoints) ? raw.heartPoints : (Math.floor(totalCorrect) % 5) * 2,
@@ -543,27 +700,32 @@ async function keepCorruptCopy(db: IDBDatabase, record: unknown): Promise<void> 
 }
 
 /**
- * Databases whose `backup-v1` copy is due but could not be written (storage full, aborted transaction).
- * While a db is in here, `main` still holds the v1 record and `saveState` must not replace it.
+ * Databases whose `backup-v1` / `backup-v2` copy is due but could not be written (storage full, aborted transaction).
+ * While a db is in here, `main` still holds the old record and `saveState` must not replace it.
  */
 const backupPending = new WeakSet<IDBDatabase>();
 
-/** True while the one-time `backup-v1` copy is due but not written: the first v2 write is held back. */
-export function hasPendingBackupV1(db: IDBDatabase): boolean {
+/** True while a one-time `backup-v1` / `backup-v2` copy is due but not written: the first v3 write is held back. */
+export function hasPendingBackup(db: IDBDatabase): boolean {
   return backupPending.has(db);
 }
+/** The v2-era name of hasPendingBackup (kept for callers and tests). */
+export const hasPendingBackupV1 = hasPendingBackup;
 
 /**
- * Copy a v1 record to `backup-v1` unless one is already there (never overwritten). Never throws: on failure the db
- * is marked pending (a later load or `saveState` retries) so the v1 record is not replaced without its safety copy.
+ * Copy an old (v1 or v2) record to its `backup-v1` / `backup-v2` key unless one is already there (never
+ * overwritten). Never throws: on failure the db is marked pending (a later load or `saveState` retries) so the old
+ * record is not replaced without its safety copy.
  */
-async function keepBackupV1(db: IDBDatabase, record: unknown): Promise<void> {
+async function keepBackup(db: IDBDatabase, record: unknown): Promise<void> {
+  const key = backupKeyFor(record);
+  if (!key) return;
   try {
     const tx = db.transaction(STATE_STORE, 'readwrite');
     const done = txDone(tx);
     done.catch(() => undefined); // an early throw below must not leave this as an unhandled rejection
     const store = tx.objectStore(STATE_STORE);
-    if (await reqResult(store.getKey(BACKUP_V1_KEY)) === undefined) store.put(record, BACKUP_V1_KEY);
+    if (await reqResult(store.getKey(key)) === undefined) store.put(record, key);
     await done;
     backupPending.delete(db);
   } catch {
@@ -575,6 +737,8 @@ export interface RestoredState {
   state: SaveState;
   /** The record was a v1 save (healthy or repaired): a `backup-v1` copy is due. */
   fromV1: boolean;
+  /** The record was a v2 save (healthy or repaired): a `backup-v2` copy is due. */
+  fromV2: boolean;
   /** The record was damaged and `migrate` had to repair it: a `corrupt-<ts>` copy is due. */
   repaired: boolean;
 }
@@ -587,7 +751,7 @@ export interface RestoredState {
  *  - anything else: `migrate` (lenient)
  */
 export function restoreState(record: unknown): RestoredState {
-  if (validateState(record)) return { state: record, fromV1: false, repaired: false };
+  if (validateState(record)) return { state: record, fromV1: false, fromV2: false, repaired: false };
 
   if (isObj(record)) {
     // Additive upgrade: a healthy save from before special events / walking only lacks `events`
@@ -597,12 +761,14 @@ export function restoreState(record: unknown): RestoredState {
       ...(record.events === undefined ? { events: defaultEvents() } : {}),
       ...(record.explore === undefined ? { explore: defaultExplore() } : {}),
     };
-    if (validateState(filled)) return { state: filled, fromV1: false, repaired: false };
-    if (validateStateV1(filled)) return { state: upgradeV1(filled), fromV1: true, repaired: false };
+    if (validateState(filled)) return { state: filled, fromV1: false, fromV2: false, repaired: false };
+    if (validateStateV2(filled)) return { state: upgradeV2(filled), fromV1: false, fromV2: true, repaired: false };
+    if (validateStateV1(filled)) return { state: upgradeV1(filled), fromV1: true, fromV2: false, repaired: false };
   }
 
   const state = migrate(record); // throws SaveCorruptError when unrepairable
-  return { state, fromV1: isObj(record) && record.version === 1, repaired: true };
+  const version = isObj(record) ? record.version : undefined;
+  return { state, fromV1: version === 1, fromV2: version === 2, repaired: true };
 }
 
 /**
@@ -635,7 +801,7 @@ export async function loadState(db: IDBDatabase): Promise<SaveState | null> {
   }
   if (restored.repaired) await keepCorruptCopy(db, record);
   // awaited before returning: the caller mutates the returned state, which may share objects with `record`
-  if (restored.fromV1) await keepBackupV1(db, record);
+  if (restored.fromV1 || restored.fromV2) await keepBackup(db, record);
   return restored.state;
 }
 
@@ -670,11 +836,15 @@ export async function saveState(db: IDBDatabase, s: SaveState): Promise<void> {
   const store = tx.objectStore(STATE_STORE);
   if (withBackup) {
     try {
-      const [previous, hasBackup] = await Promise.all([
+      // all reads issued at once, so the transaction never idles between them
+      const [previous, hasV1, hasV2] = await Promise.all([
         reqResult(store.get(MAIN_KEY)),
         reqResult(store.getKey(BACKUP_V1_KEY)).then((k) => k !== undefined),
+        reqResult(store.getKey(BACKUP_V2_KEY)).then((k) => k !== undefined),
       ]);
-      if (!hasBackup && isObj(previous) && previous.version === 1) store.put(previous, BACKUP_V1_KEY);
+      const key = backupKeyFor(previous);
+      const hasBackup = key === BACKUP_V1_KEY ? hasV1 : key === BACKUP_V2_KEY ? hasV2 : true;
+      if (key && !hasBackup) store.put(previous, key);
     } catch (e) {
       return abort(new SaveBackupError('could not keep a copy of the old save, so it was not replaced', e));
     }

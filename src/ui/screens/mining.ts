@@ -16,7 +16,10 @@ import { dropRow } from '../components/drops';
 import { showDialog } from '../components/dialog';
 import { burstFrom, burstParticles, floatWord, PARTICLE_PALETTES } from '../components/feedback';
 import { h, prefersReducedMotion, pulse, sleep } from '../dom';
-import { awardAchievements, beginRound, currentBossKind, gainXp, offerDailyEventNow, playItem, spawnOreNow, syncExploreWorld } from '../flow';
+import {
+  afterWordRound, announceCitadel, awardAchievements, beginRound, currentBossKind, gainXp, offerDailyEventNow, playItem, spawnOreNow,
+  syncExploreWorld,
+} from '../flow';
 import { blockForDrop, mergeDrops } from '../format';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
@@ -211,6 +214,8 @@ async function finishRound(env: ScreenEnv, results: boolean[], allDrops: Drop[])
     ],
   });
   if (!env.alive()) return;
+  // a finished round may open a citadel station and always pays one key (up to 3): told after the summary
+  announceCitadel(ctx, afterWordRound(ctx));
   // the first full round of the day opens the daily event: a gift after the summary, never in the middle of a round
   offerDailyEventNow(ctx);
   // a completed round may make a glowing rock appear on the island (ADR-0043); it is told after the summary

@@ -153,6 +153,7 @@ const ctx: AppCtx = {
     recipes: () => RECIPES,
     biomes: () => BIOMES,
     refreshParentItems: noop,
+    citadel: () => ({ families: [], homophones: [], prefixSplits: [], scrolls: [], items: [] }),
   },
   rng: createRng(Number(q.get('seed') ?? 11)),
   tts: {

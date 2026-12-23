@@ -53,8 +53,15 @@ export function toMixed(f: Fraction): MixedNumber {
 export function cmpFrac(a: Fraction, b: Fraction): -1 | 0 | 1 {
   assertFraction(a);
   assertFraction(b);
-  const x = a.n * b.d - b.n * a.d; // exact: phase-1 values are tiny (≤ 2 × 12 × 24)
+  const x = a.n * b.d - b.n * a.d; // exact: well values stay tiny (denominators ≤ 100, keypad-capped numerators)
   return x > 0 ? 1 : x < 0 ? -1 : 0;
+}
+
+/** whole + n/d as one (improper) fraction over d: 1 3/8 → 11/8. */
+export function fromMixed(m: MixedNumber): Fraction {
+  const f = { n: m.whole * m.d + m.n, d: m.d };
+  assertFraction(f);
+  return f;
 }
 
 /** Same value (2/4 equals 1/2). */

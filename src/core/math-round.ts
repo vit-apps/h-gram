@@ -1,7 +1,7 @@
 /**
  * The math mining round: slots and their exercise steps and order (game-designer, C2; gameplay §2).
  *
- * A round is ROUND_SIZE (5) slots: 4 level slots + 1 fact slot (valley: 3 + 2). The math pool is
+ * A round is ROUND_SIZE (5) slots: 4 level slots + 1 fact slot (valley: 3 + 2; village: 3 + 1, phase-2 §3.4). The math pool is
  * small (a new player has one open level item), so a level item may fill up to `maxCopies` slots,
  * each with its own seed (a fresh exercise every time). Facts stay unique within a round.
  * Pure: the catalog is passed in; core never imports src/math.
@@ -9,6 +9,7 @@
 import { LEARNED_LEVEL } from './mastery';
 import { mathLadder, mathStepFor } from './math-mastery';
 import { openFactGroups } from './math-progression';
+import { closestRow, closestRowFacts } from './fact-table';
 import { isDue } from './scheduler';
 import { ROUND_SIZE } from './types';
 import type {
@@ -32,8 +33,29 @@ export const MATH_ROUND = {
   /** Below the working-set size, the chance that a fact slot introduces a new fact rather than practising one in progress. */
   newFactChance: 0.5,
   /** Fact slots per round by current biome (the valley is the facts biome). */
-  factSlots: { default: 1, valley: 2 } as { readonly default: number } & Readonly<Partial<Record<MathBiomeId, number>>>,
+  factSlots: { default: 1, valley: 2, village: 1 } as { readonly default: number } & Readonly<Partial<Record<MathBiomeId, number>>>,
+  /** Slots per round by current biome. The village is 3 + 1: a word problem takes 1–3 minutes (phase-2 gameplay §3.4). */
+  roundSize: { default: ROUND_SIZE, village: 4 } as { readonly default: number } & Readonly<Partial<Record<MathBiomeId, number>>>,
+  /** Sign attention (phase-2 pedagogy): column levels from this number on (add.5, sub.5) mix + and − at solo. */
+  signMixFrom: 5,
+  /**
+   * Row tie-break for NEW facts only while the closest row is at most this many cells from ready (= GOAL.tableCloseCells,
+   * when its goal chip shows). In-progress facts prefer the row always. Reason: the table pacing sim (60 seeds) — pulling
+   * new facts onto a far row gave the average child 50% more "no new block today" sessions (15 vs 10).
+   */
+  rowNewCloseCells: 3,
 } as const;
+
+/** Slots of a math round in this biome (5; the village 4). */
+export function mathRoundSize(biome: MathBiomeId): number {
+  return MATH_ROUND.roundSize[biome] ?? MATH_ROUND.roundSize.default;
+}
+
+/** 'add' or 'sub' for a column level item at or above MATH_ROUND.signMixFrom, else null. */
+function signOf(i: MathLevelItem): 'add' | 'sub' | null {
+  if (i.skill !== 'add' && i.skill !== 'sub') return null;
+  return Number(i.level.split('.')[1]) >= MATH_ROUND.signMixFrom ? i.skill : null;
+}
 
 /** One slot of a round; the same level item may fill several slots (each with its own seed). */
 export interface MathSlot { itemId: MathItemId; seed: number }
@@ -64,10 +86,15 @@ function pickWeighted<T extends MathItem>(items: readonly T[], state: SaveState,
  *    often, copies allowed;
  * 4. review of learned levels (overdue ones first, then weakest, then least recently seen), once each;
  * 5. the newest in-progress item repeated up to maxCopies, then any chosen level item;
- * 6. level slots that still can't be filled become extra fact slots (the round stays at 5).
+ * 6. sign attention (phase 2): when a level slot holds a column item ≥ add.5 / sub.5 at solo and every such item
+ *    in the round has the same sign, the least recently seen item of the other sign (≥ 5, already seen, solo
+ *    first) takes a repeated copy or a not-due review slot. Due and new-level slots are never taken;
+ * 7. level slots that still can't be filled become extra fact slots (the round stays at mathRoundSize).
  * Fact slots: a due fact; else (while < maxFactsInProgress facts are in progress) sometimes a new fact
  * from the lowest open group; else one in progress (lower level more often); else the least recently
- * seen learned fact. Tonight's mobs are left out.
+ * seen learned fact. Tonight's mobs are left out. Tie-break (phase 2 §1.6): once the table frame has its
+ * foundation, the in-progress choice prefers facts of the closest unfinished row (closestRowFacts), and the new-fact
+ * choice too while that row is ≤ rowNewCloseCells from ready (inside the lowest open group); a due fact always comes first.
  */
 export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now: number): MathSlot[] {
   const mobs = new Set(state.night.active ? state.night.mobs : []);
@@ -82,8 +109,9 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
   const facts = cat.items.filter(isFactItem).filter((f) => !mobs.has(f.id));
 
   const current = state.biomes.current as MathBiomeId;
-  const factSlots = Math.min(ROUND_SIZE, MATH_ROUND.factSlots[current] ?? MATH_ROUND.factSlots.default);
-  const levelSlots = ROUND_SIZE - factSlots;
+  const size = mathRoundSize(current);
+  const factSlots = Math.min(size, MATH_ROUND.factSlots[current] ?? MATH_ROUND.factSlots.default);
+  const levelSlots = size - factSlots;
 
   const seeds = new Set<number>();
   const newSeed = (): number => {
@@ -95,11 +123,15 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
 
   // ───── level slots ─────
   const chosen: MathSlot[] = [];
+  /** Why each slot was taken (parallel to chosen): due and new-level slots are never swapped by the sign mix. */
+  const why: ('due' | 'new' | 'fill' | 'review' | 'repeat')[] = [];
+  let tag: (typeof why)[number] = 'due';
   const copies = new Map<string, number>();
   const room = (id: string) => (copies.get(id) ?? 0) < MATH_ROUND.maxCopies;
   const addLevel = (id: MathItemId): boolean => {
     if (chosen.length >= levelSlots || !room(id)) return false;
     chosen.push({ itemId: id, seed: newSeed() });
+    why.push(tag);
     copies.set(id, (copies.get(id) ?? 0) + 1);
     return true;
   };
@@ -120,7 +152,9 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
       if (!seen(id) && (pred === undefined || learned(pred)) && levelById.has(id)) fresh = levelById.get(id);
     }
   }
+  tag = 'new';
   if (fresh && MATH_ROUND.maxNewLevels > 0) addLevel(fresh.id);
+  tag = 'fill';
 
   // 3. in progress (+ the new level), current biome first, weaker more often, copies allowed
   const fillPool = levels.filter((i) => inProgress(i.id) || i === fresh);
@@ -145,7 +179,9 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
       const db = isDue(pb, now) ? 0 : 1;
       return da - db || (da === 0 ? pa.due - pb.due : 0) || pa.level - pb.level || pa.box - pb.box || pa.lastSeen - pb.lastSeen;
     });
+  tag = 'review';
   for (const i of review) addLevel(i.id);
+  tag = 'repeat';
 
   // 5. repeat the newest in-progress item, then anything already chosen
   const newest = [...new Set(chosen.map((x) => x.itemId))]
@@ -157,11 +193,22 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
     for (const id of [...new Set(chosen.map((x) => x.itemId))]) if (addLevel(id)) added = true;
   }
 
+  // 6. sign attention: a solo column round from ≥ add.5 / sub.5 holds both + and −
+  mixSigns(state, levels, chosen, why, copies, now);
+
   // ───── fact slots (the unfilled level slots become extra fact slots) ─────
   const wanted = factSlots + (levelSlots - chosen.length);
   const open = new Set(openFactGroups(state, cat));
   const factIds = new Set<string>();
   let factsInProgress = cat.items.filter(isFactItem).filter((f) => inProgress(f.id)).length;
+  // the closest table row (a tie-break only); the table is asked once its frame has the foundation
+  const askTable = !!state.table?.foundationGiven && wanted > 0;
+  const rowFacts = new Set<string>(askTable ? closestRowFacts(state, cat) : []);
+  const rowClose = rowFacts.size > 0 && (closestRow(state, cat)?.missing ?? Infinity) <= MATH_ROUND.rowNewCloseCells;
+  const preferRow = <T extends MathFactItem>(list: readonly T[]): readonly T[] => {
+    const inRow = list.filter((f) => rowFacts.has(f.id));
+    return inRow.length > 0 ? inRow : list;
+  };
   const out: MathSlot[] = [...chosen];
   for (let n = 0; n < wanted; n++) {
     const free = facts.filter((f) => !factIds.has(f.id));
@@ -172,13 +219,14 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
     const newFacts = free.filter((f) => !seen(f.id) && open.has(f.group));
     const pickNew = (): MathFactItem | undefined => {
       const g = GROUP_ORDER.find((x) => newFacts.some((f) => f.group === x));
-      return g ? rng.pick(newFacts.filter((f) => f.group === g)) : undefined;
+      const inGroup = g ? newFacts.filter((f) => f.group === g) : [];
+      return g ? rng.pick(rowClose ? preferRow(inGroup) : inGroup) : undefined;
     };
     if (dueFacts.length > 0) pick = dueFacts[0];
     else if (newFacts.length > 0 && factsInProgress < MATH_ROUND.maxFactsInProgress && (ipFacts.length === 0 || rng.next() < MATH_ROUND.newFactChance)) {
       pick = pickNew();
       factsInProgress += 1;
-    } else if (ipFacts.length > 0) pick = pickWeighted(ipFacts, state, rng);
+    } else if (ipFacts.length > 0) pick = pickWeighted(preferRow(ipFacts), state, rng);
     else {
       const old = free.filter((f) => learned(f.id)).sort((a, b) => (prog(a.id) as ItemProgress).lastSeen - (prog(b.id) as ItemProgress).lastSeen);
       pick = old[0] ?? pickNew();
@@ -191,10 +239,49 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
 }
 
 /**
+ * Sign attention (buildMathRound step 6). Mutates chosen / why / copies. Never a new or unseen level, never a mob
+ * (`levels` excludes them), never a due or new-level slot; the round size does not change.
+ */
+function mixSigns(
+  state: SaveState, levels: readonly MathLevelItem[], chosen: MathSlot[], why: string[], copies: Map<string, number>, now: number,
+): void {
+  const byId = new Map(levels.map((i) => [i.id as string, i]));
+  const p = (id: string) => state.progress[id];
+  const atSolo = (id: string) => mathStepFor(id as MathItemId, p(id)) === 'solo';
+  const signed = chosen.map((x) => byId.get(x.itemId)).filter((i): i is MathLevelItem => !!i && signOf(i) !== null);
+  if (!signed.some((i) => atSolo(i.id))) return;
+  const signs = new Set(signed.map(signOf));
+  if (signs.size !== 1) return;
+  const other = signs.has('add') ? 'sub' : 'add';
+  const cand = levels
+    .filter((i) => signOf(i) === other && (p(i.id)?.seen ?? 0) > 0 && !copies.has(i.id))
+    .sort((a, b) => (atSolo(a.id) ? 0 : 1) - (atSolo(b.id) ? 0 : 1) || (p(a.id)?.lastSeen ?? 0) - (p(b.id)?.lastSeen ?? 0))[0];
+  if (!cand) return;
+  // the slot to give up: the last repeated copy, else the last review slot that is not due
+  let at = -1;
+  for (let k = chosen.length - 1; k >= 0 && at < 0; k--) {
+    const id = (chosen[k] as MathSlot).itemId;
+    if (why[k] !== 'due' && why[k] !== 'new' && (copies.get(id) ?? 0) > 1) at = k;
+  }
+  for (let k = chosen.length - 1; k >= 0 && at < 0; k--) {
+    if (why[k] === 'review' && !isDue(p((chosen[k] as MathSlot).itemId), now)) at = k;
+  }
+  if (at < 0) return;
+  const old = (chosen[at] as MathSlot).itemId;
+  copies.set(old, (copies.get(old) ?? 1) - 1);
+  if (copies.get(old) === 0) copies.delete(old);
+  chosen[at] = { itemId: cand.id, seed: (chosen[at] as MathSlot).seed };
+  why[at] = 'review';
+  copies.set(cand.id, 1);
+}
+
+/**
  * Exercise refs for the slots of buildMathRound: every slot at its item's own step, with its seed.
  * Order: the level exercises easiest first (the level's position in its skill list, then the step),
  * the fact slots spread through the round (one fact: slot 3 of 5; two: slots 2 and 4), and never the
- * same level item twice in a row when another is left. Unknown ids are skipped.
+ * same level item twice in a row when another is left. Sign attention: when the round holds both + and − column
+ * items ≥ add.5 / sub.5 and at least one is at solo, the solo ones share one rank, so their order is random.
+ * Unknown ids are skipped.
  */
 export function planMathRound(state: SaveState, cat: MathCatalog, slots: readonly MathSlot[], rng: Rng): MathExerciseRef[] {
   const byId = new Map(cat.items.map((i) => [i.id as string, i]));
@@ -202,11 +289,17 @@ export function planMathRound(state: SaveState, cat: MathCatalog, slots: readonl
     .filter((x) => byId.has(x.itemId))
     .map((x) => ({ itemId: x.itemId, step: mathStepFor(x.itemId, state.progress[x.itemId]), seed: x.seed }));
   const facts = refs.filter((r) => byId.get(r.itemId)?.kind === 'math-fact');
+  const levelRefs = refs.filter((r) => byId.get(r.itemId)?.kind === 'math-level');
+  const signed = levelRefs.filter((r) => signOf(byId.get(r.itemId) as MathLevelItem) !== null);
+  const soloSigned = signed.filter((r) => r.step === 'solo');
+  const mixed = soloSigned.length > 0 && new Set(signed.map((r) => signOf(byId.get(r.itemId) as MathLevelItem))).size === 2;
+  const soloRank = Math.min(...soloSigned.map((r) => (byId.get(r.itemId) as MathLevelItem).order));
   const rank = (r: MathExerciseRef): [number, number] => {
     const item = byId.get(r.itemId) as MathLevelItem;
+    if (mixed && r.step === 'solo' && signOf(item) !== null) return [soloRank, mathLadder(r.itemId).indexOf('solo')];
     return [item.order, mathLadder(r.itemId).indexOf(r.step)];
   };
-  const levels = rng.shuffle(refs.filter((r) => byId.get(r.itemId)?.kind === 'math-level'))
+  const levels = rng.shuffle(levelRefs)
     .sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1]);
 
   const n = refs.length;

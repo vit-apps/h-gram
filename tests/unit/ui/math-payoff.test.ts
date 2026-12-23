@@ -76,6 +76,18 @@ const SPEC = {
   wellWhole: { ...base, itemId: 'm-fadd.2', game: 'well', timerKey: 'frac-add', a: { n: 3, d: 8 }, b: { n: 5, d: 8 }, sum: { n: 8, d: 8 }, form: 'fraction-or-whole', reduce: true, expected: { whole: 1, n: 0, d: 8 }, fields: ['n', 'd'] },
 } satisfies Record<string, MathExerciseSpec>;
 
+/** Phase 2 specs (just enough for the host: its texts come from each game's meta). */
+const p2 = (s: object): MathExerciseSpec => s as unknown as MathExerciseSpec;
+const NUM = (answer: number) => ({ kind: 'number', key: 'k', answer });
+const SPEC2 = {
+  order: p2({ ...base, itemId: 'm-cmp.8', game: 'order', timerKey: 'frac-order', items: [{ n: 1, d: 2 }, { n: 1, d: 4 }, { n: 3, d: 4 }, { n: 1, d: 8 }], answer: [3, 1, 0, 2] }),
+  rect: p2({ ...base, itemId: 'm-rect.1', game: 'rect', timerKey: 'area-perimeter', shape: 'rect', w: 6, h: 4, unit: 'm', grid: false, labels: [0, 1], given: {}, ask: 'area', parts: [NUM(24)] }),
+  poly: p2({ ...base, itemId: 'm-poly.1', game: 'poly', timerKey: 'polygon', ask: 'diagonals-from', vertices: [], parts: [NUM(3)] }),
+  ops: p2({ ...base, itemId: 'm-ops.1', game: 'ops', timerKey: 'order-ops', tokens: [], nodes: [], root: 0, answer: 14, mode: 'final' }),
+  word: p2({ ...base, itemId: 'm-word.1', game: 'word', timerKey: 'word-problem', story: { template: 'W1', variant: 0, nums: [3, 4], names: [0] }, steps: [], answer: 12, unit: 'cards', parts: [] }),
+  round: p2({ ...base, itemId: 'm-round.1', game: 'round', timerKey: 'rounding', n: 4567, places: [10], parts: [NUM(4570)] }),
+} as const;
+
 interface Fake {
   env: MathGameEnv;
   ui: { [K in keyof MathGameUi]: ReturnType<typeof vi.fn> } & MathGameUi;
@@ -96,7 +108,9 @@ function fakeGames(): { games: MathGameRegistry; made: Fake[]; last(): Fake } {
     made.push({ env, ui: ui as unknown as Fake['ui'], spec });
     return ui;
   };
-  const games = { column: factory, fact: factory, tower: factory, compare: factory, well: factory } as unknown as MathGameRegistry;
+  const games = Object.fromEntries(
+    ['column', 'fact', 'tower', 'compare', 'well', 'order', 'table', 'rect', 'poly', 'ops', 'round', 'word'].map((k) => [k, factory]),
+  ) as unknown as MathGameRegistry;
   return { games, made, last: () => made[made.length - 1]! };
 }
 
@@ -273,6 +287,97 @@ describe('scene: the empty top band becomes a place', () => {
     const scene = tid('exercise-scene')!;
     expect(scene.textContent).toBe('');
     expect(scene.querySelector('[aria-label], [title], button, a, [tabindex]')).toBeNull();
+  });
+});
+
+describe('scene strips of the phase 2 games (U-HOST)', () => {
+  const CASES = [
+    ['order', 'falls'], ['rect', 'farm'], ['poly', 'temple'], ['ops', 'village'], ['word', 'village'], ['round', 'tower'],
+  ] as const;
+  const css = readFileSync('src/ui/screens/math/overlay.css', 'utf8');
+
+  it.each(CASES)('%s plays in the %s scene, right above the stage', (game, scene) => {
+    start(makeCtx(), SPEC2[game], { context: 'mining', heartsAtStake: true });
+    const el = tid('exercise-scene')!;
+    expect(el).not.toBeNull();
+    expect(el.getAttribute('data-scene')).toBe(scene);
+    expect(el.getAttribute('aria-hidden')).toBe('true');
+    expect(el.nextElementSibling).toBe(tid('exercise-stage'));
+  });
+
+  it('the multiplication table has no scene strip (the game draws its own)', () => {
+    const spec = { ...base, itemId: 'm-table.1', game: 'table', timerKey: 'table', form: 'row', rows: [3], cols: [1, 2, 3], blanks: [[3, 2]], answers: [6] } as unknown as MathExerciseSpec;
+    start(makeCtx(), spec, { context: 'mining', heartsAtStake: true });
+    expect(tid('exercise-scene')).toBeNull();
+  });
+
+  it.each(['falls', 'farm', 'temple', 'village'] as const)('the %s strip is pure decoration with its four layers', (scene) => {
+    const game = ({ falls: 'order', farm: 'rect', temple: 'poly', village: 'ops' } as const)[scene];
+    start(makeCtx(), SPEC2[game], { context: 'mining', heartsAtStake: true });
+    const el = tid('exercise-scene')!;
+    expect(el.textContent).toBe('');
+    expect(el.querySelector('[aria-label], [title], button, a, input, [tabindex]')).toBeNull();
+    for (const c of ['sc-a', 'sc-b', 'sc-c', 'sc-d']) expect(el.querySelector(`.${c}`), c).not.toBeNull();
+    expect(el.querySelector('.sc-crown')).toBeNull();
+  });
+
+  it.each(CASES)('%s: the scene reacts to a right answer and not to a miss', async (game) => {
+    const a = start(makeCtx(), SPEC2[game], { context: 'mining', heartsAtStake: true });
+    a.fake.last().env.finish({ correct: false, revealed: false });
+    expect(tid('exercise-scene')!.classList.contains('is-cleared')).toBe(false);
+    await settle(100);
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    const b = start(makeCtx(), SPEC2[game], { context: 'mining', heartsAtStake: true });
+    b.fake.last().env.finish({ correct: true, revealed: false });
+    expect(tid('exercise-scene')!.classList.contains('is-cleared')).toBe(true);
+    await settle();
+  });
+
+  it('a boss fight shows the big boss, not a scene, for the phase 2 games too', () => {
+    session.bossFight = { hits: 0, max: 4 };
+    start(makeCtx(), SPEC2.rect, { context: 'boss', heartsAtStake: true });
+    expect(tid('exercise-scene')).toBeNull();
+  });
+
+  it.each(['falls', 'farm', 'temple', 'village'] as const)('the stylesheet draws the %s strip: all four layers, a reaction to a right answer, its own look instead of the sky', (scene) => {
+    const sel = `.mx-scene[data-scene="${scene}"]`;
+    const has = (re: RegExp) => expect(css, String(re)).toMatch(re);
+    const esc = sel.replace(/[.[\]"]/g, '\\$&');
+    has(new RegExp(`${esc}\\s*\\{[^}]*background`));
+    for (const layer of ['sc-a', 'sc-b', 'sc-c', 'sc-d']) has(new RegExp(`${esc}\\s+\\.${layer}[^{]*\\{`));
+    has(new RegExp(`${esc}\\.is-cleared`));
+    // the generic cloud (box-shadow puffs) must not leak into the new places
+    has(new RegExp(`${esc}\\s+\\.sc-a[^{]*\\{[^}]*box-shadow`));
+  });
+
+  it('every animation the new strips use stops for reduced motion', () => {
+    const calm = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(calm).toMatch(/\.mx-scene::before/);
+    expect(calm).toMatch(/\.mx-scene::after/);
+    expect(calm).toMatch(/\.mx-scene > i/);
+  });
+
+  it('the stylesheet uses logical properties only and no text of its own', () => {
+    expect(css).not.toMatch(/(^|[\s;{])(margin|padding|border)-(left|right)\s*:/m);
+    expect(css).not.toMatch(/(^|[\s;{])(left|right)\s*:/m);
+    expect(css).not.toMatch(/text-align\s*:\s*(left|right)/);
+    for (const m of css.matchAll(/(?<![-\w])content\s*:\s*([^;]+);/g)) expect(m[1]!.trim()).toBe('""');
+  });
+
+  it('keeps Latin letters out of the phase 2 strips and their miss panel', async () => {
+    for (const game of ['order', 'rect', 'poly', 'ops', 'word'] as const) {
+      document.body.innerHTML = '';
+      root = document.createElement('div');
+      document.body.appendChild(root);
+      const { fake } = start(makeCtx(), SPEC2[game], { context: 'mining', heartsAtStake: true });
+      fake.last().env.finish({ correct: false, revealed: false, misconception: 'wrong-operation' });
+      expect(/[A-Za-z]/.test(root.textContent ?? '')).toBe(false);
+      root.querySelectorAll('[aria-label], [title], [alt]').forEach((el) => {
+        for (const a of ['aria-label', 'title', 'alt']) expect(/[A-Za-z]/.test(el.getAttribute(a) ?? '')).toBe(false);
+      });
+    }
   });
 });
 

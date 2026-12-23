@@ -1,6 +1,7 @@
 # Math island: ladders, answer formats and misconceptions (math-expert)
 
 Status: written for M1 (2026-12-21). It is the source for `src/math/**` (M1, M2, M3), and the math rows the game-designer, screens-dev and hebrew-expert need.
+Phase 2 (school-level questions from `input/`, new skills, the multiplication-table block): see `design/specs/math-phase2-pedagogy.md` (draft, 2026-12-23). Nothing in this file changes; phase-2 levels are appended.
 Builds on: `design/specs/2026-12-21-math-island-design.md` (approved), `design/specs/math-island-gameplay.md` (biomes, rounds, timer), `design/plans/2026-12-21-math-island-plan.md` §A.4 (contract types).
 
 The level ids and their order match gameplay §1 exactly, so no core or i18n table has to change. Code: `src/math/ladders.ts` holds one `LevelDef` per row below, and its `params` are the generator's only input besides the seed.
@@ -190,3 +191,80 @@ Shown under the revealed correct answer, at most one line. They are kind and sho
 | well | `(a.n + b.n) / d` by cross-multiplication; mixed form by integer division |
 
 Each property test runs ≥ 2,000 seeds per level and step (plus the recovery variant) and checks: the answer, the digit ranges, the regrouping count and kind, the cell data, `leadingOptional`, the level's limits, and determinism (the same ref → a deep-equal spec).
+
+## 10. Phase 2: the registered levels and biomes (M-LADDER, 2026-12-23)
+
+Source of the content: `design/specs/math-phase2-pedagogy.md` (what each level teaches, its checker, misconceptions and oracle). Source of the ids, biomes and unlock graph: plan `design/plans/2026-12-23-math2-spelling-advanced-plan.md` §0 and §A.6 (binding). This section records what `src/math/ladders.ts` and `src/math/catalog.ts` register. Sections 0–9 are unchanged.
+
+**Append only.** Every phase-1 id keeps its `order`, its biome and its params byte for byte (`tests/unit/math/catalog-p2.test.ts` pins them from a hand-written table). New levels take the next free number in their skill, so orders continue the phase-1 numbering (`add.7` = 6, `mul.5` = 4, `cmp.5` = 4, `fadd.4` = 3). New skills start at 0. New levels go only at the end of a biome's list or into a new biome.
+
+### 10.1 Level counts
+
+| Skill | Phase 1 | Phase 2 (new ids) | Total | Game |
+|---|---|---|---|---|
+| add | add.1–6 | add.7, add.8 | 8 | column |
+| sub | sub.1–6 | sub.7, sub.8 | 8 | column |
+| mul | mul.1–4 | mul.5, mul.6 | 6 | tower |
+| cmp | cmp.1–4 | cmp.5, cmp.6, cmp.7, cmp.8 | 8 | compare (cmp.8: order) |
+| fadd | fadd.1–3 | fadd.4, fadd.5, fadd.6 | 6 | well |
+| fsub | – | fsub.1, fsub.2 | 2 | well (`op '-'`) |
+| fmix | – | fmix.1, fmix.2 | 2 | well (`op 'convert'`) |
+| round | – | round.1–4 | 4 | round |
+| rect | – | rect.1–8 | 8 | rect |
+| poly | – | poly.1–9 | 9 | poly |
+| ops | – | ops.1–5 | 5 | ops |
+| word | – | word.1–6 | 6 | word |
+
+72 level items (23 + 49) and 45 fact items. Deferred to phase 2b (plan §0 #17), so not registered: `cmp.9`, `fsub.3`, `rect.9`, `poly.10`. When they come, they take the next number, so `cmp.9`, `fsub.3`, `rect.9` and `poly.10` stay free for them.
+
+### 10.2 Column params (the only phase-2 params that live in `ladders.ts`)
+
+All other phase-2 params live with their generators, keyed by level id (`TOWER_LEVELS`, `CMP_LEVEL_PARAMS`, `FADD_LEVEL_PARAMS`, the fsub/fmix tables in `well.ts`, `ROUND_/RECT_/POLY_/OPS_/WORD_LEVEL_PARAMS`). `ColumnParams` gains two optional fields, so every phase-1 level is unchanged:
+- `topRange?: Range`: the top number's value range, inclusive, inside its `topDigits`.
+- `blanks?: { count: Range; rows: ('top' | 'bottom')[] }`: missing digits. `count` blanks in the operands, at most one per column, each in one of `rows`. The result row is shown filled, and the child enters only the blanks, ones first.
+
+| Level | Biome | `ColumnParams` | What is new (one thing) | Example |
+|---|---|---|---|---|
+| add.7 | valley | `col('+', 5, [5, 5], [3, 5], { carryOut: true, maxResult: 199998 })` | the sum passes 100,000 (a carry into a sixth column) | 94,637 + 59,286 = 153,923 |
+| sub.7 | valley | `col('-', 6, [4, 5], [2, 5], { topRange: [100001, 199999] })` | a 6-digit מחוסר above 100,000; zeros may lend | 130,097 − 48,539 = 81,558 |
+| add.8 | valley | `col('+', 4, [3, 4], [1, 3], { maxResult: 9999, blanks: { count: [2, 3], rows: ['top', 'bottom'] } })` | missing digits in the מחוברים, the סכום given | 4□87 + 22□5 = 7112 → 4**8**87 + 22**2**5 |
+| sub.8 | valley | `col('-', 4, [3, 4], [1, 3], { blanks: { count: [2, 3], rows: ['top', 'bottom'] } })` | missing digits in the מחוסר or the מחסר, the הפרש given | 5□32 − 17□6 = 3646 → 5**4**32 − 17**8**6 |
+
+- `maxResult` is the addition cap only (as in phase 1). add.7 and sub.7 are the only levels above 100,000 (plan §0 #20, pending the user's Q1). The checker's 100,000 guard is M-COL's to widen.
+- **Decision: add.8 and sub.8 use a 4-digit top with a 3–4-digit bottom**, because `topDigits` is one number and the pedagogy row says "3–4 digits". A 4-digit top keeps the level at the worksheet's level (the user's "too easy" complaint) and the 3-digit bottom keeps the 3-digit worksheet look (`4□7`) in the bottom row. Missing digits is the one new thing; the size drops from add.7's 5 digits, which is a deliberate step down while the new idea is met. This breaks the phase-1 test rule "digits never shrink along a skill" (`tests/unit/math/column.property.test.ts`), whose owner should exempt levels with `blanks`.
+- **Correction to the pedagogy examples.** `4□7 + 2□5 = 712` and `6□2 − 2□8 = 384` (pedagogy §2.1) put both blanks in the **same** column, so they are not unique: 487 + 225 = 497 + 215 = 712, and 642 − 258 = 652 − 268 = 384. The rule "at most one blank per column" is what makes the filling unique (the proof in pedagogy §2.1 needs it), so these two must never be generated or shown. The examples in the table above follow the rule. M-COL's brute-force oracle (exactly one of the 10^k fillings) catches a violation.
+- No phase-2 level has a `guided` override or its own `recovery` form. The golden apple plays the level below at guided (add.8 → add.7, sub.7 → sub.6), as in §2.
+
+### 10.3 Biomes and the unlock graph
+
+```
+quarry → canyon → valley ─┬─ towers ── farm ─────┐
+                          ├─ wells ─── falls      ├─ village (farm + temple)
+                          └─ temple ──────────────┘
+```
+
+| Biome | Order | Unlocks | Requires | Levels (in list order: the predecessor rule uses it) | Fact group | Blocks | Skin |
+|---|---|---|---|---|---|---|---|
+| quarry | 0 | canyon | | add.1, add.2, add.3, add.4 | A | number-stone, terracotta | digit-miner |
+| canyon | 1 | valley | | sub.1, sub.2, sub.3, add.5, sub.4 | B | rock-band | canyon-ranger |
+| valley | 2 | towers, wells, **temple** | | add.6, sub.5, sub.6, **add.7, sub.7, add.8, sub.8** | C | rail | rail-rider |
+| towers | 3 | **farm** | | mul.1, mul.2, mul.3, mul.4, **mul.5, round.1, round.2, round.3, mul.6, round.4** | – | beam, slate | tower-builder |
+| wells | 4 | **falls** | | cmp.1, fadd.1, cmp.2, fadd.2, cmp.3, cmp.4, fadd.3 | – | well-stone, water-glass | well-keeper |
+| falls | 5 | – | | fadd.4, fsub.1, cmp.5, fmix.1, fadd.5, fsub.2, cmp.6, fmix.2, fadd.6, cmp.7, cmp.8 | – | cascade-stone, water-glass | falls-diver |
+| farm | 6 | – | | rect.1 … rect.8 | – | hay, fence | fence-builder |
+| temple | 7 | – | | poly.1 … poly.9 | – | temple-stone, crystal | beam-keeper |
+| village | 8 | – | farm, temple | ops.1, word.1, ops.2, word.2, ops.3, word.3, ops.4, word.4, ops.5, word.5, word.6 | – | market-stall | village-hero |
+
+Why this order inside the new biomes (a teacher's view):
+- **valley**: the two "bigger than 100,000" levels first, then missing digits. A missing digit is the same column reasoning run backwards ("what plus 5, with the carry, ends in 1?"), so it comes after the child is fluent forwards.
+- **towers**: `mul.5` (a 0 in the tens of the first גורם) right after mul.4. Rounding comes next, from tens to the four-places table (round.1–3), so that `mul.6` (estimate, then build) can lean on it. `round.4` (estimate a product as its own task) closes the biome.
+- **falls**: each fraction idea is met in a small, safe form before it is mixed: reading a picture (fadd.4), then subtracting (fsub.1), wholes and zero (cmp.5), then improper → mixed with a picture (fmix.1). Big denominators (fadd.5) come before ½ as a benchmark (cmp.6). The mixed + fraction sum (fadd.6) comes after improper → mixed, because it needs that conversion. The sign form (cmp.7) and ordering four fractions (cmp.8) close the biome, since they mix everything before them.
+- **village**: the order of operations alternates with word problems. Each word problem uses only operations that the ops level before it has already taught. `word.1–6` are the templates W1, W2, W5, W3, W6, W4 (pedagogy §5), from the 2-step + / − story up to the story with a division.
+- **Fight slots** (plan §A.6, C-RULES owns them): falls `fadd.4, fsub.1, cmp.6, fmix.2, fadd.6, cmp.8`; farm `rect.1, rect.2, rect.4, rect.6, rect.7, rect.8`; temple `poly.3, poly.4, poly.5, poly.7, poly.8, poly.9`; village `ops.1, word.1, ops.2, word.3, ops.4, word.5`. Every slot is a registered level of its biome (tested).
+- Unlock rules: `unlocks` edges are as before ("beating this boss opens"). `village` is in no `unlocks` list. It has `requires: ['farm', 'temple']`, the "all of" rule that `winMathBoss` checks after every win. Every biome other than quarry is reached by exactly one edge, or (village) only by `requires` (tested). No new biome introduces a fact group: the facts are complete after valley.
+
+### 10.4 The 10 × 10 fact
+
+- `f-10x10` is a fact item in **group A** (plan §0 #9), with `a = b = 10`. `factId(10, 10)` returns it, and no longer throws. It is appended **last** in `factItems()`, so the first 44 items keep their phase-1 order.
+- 45 facts: 36 (2 ≤ a ≤ b ≤ 9) + 9 anchors (10 × 2 … 10 × 10). Groups: A 24, B 11, C 10. Every unordered pair of 2..10 is exactly one item (tested by an independent enumeration).
+- The ×1 row and column are not fact items. They are the table's free foundation (C-TABLE), with 19 cells.

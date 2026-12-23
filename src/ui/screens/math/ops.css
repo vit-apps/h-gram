@@ -1,0 +1,252 @@
+/*
+ * מכונת הסדר (ops math game, screens-dev U-OPS). Everything is scoped under .mx-ops.
+ * Logical properties only (the stage is dir="ltr": the expression reads left to right like the notebook).
+ * Number blocks use the clear font at 40px x --ops-s (1, .85 or .72: the game picks the biggest size that
+ * needs at most two rows at 360px); operators are always 48 x 48.
+ * The widths here are mirrored by OPS_* in ops.ts (opsLayout): change them together.
+ * Motion is CSS-only so the global reduced-motion rule (and the block at the end) can silence it; the final
+ * state of every animation is the element's natural state.
+ */
+
+.mx-ops {
+  --ops-s: 1;
+  --ops-glass: rgba(150, 224, 255, 0.85);
+  --ops-fused: #3a7a5a;
+  --ops-fused-hi: #7fe0a8;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  inline-size: min(100%, 440px);
+  margin-inline: auto;
+  padding-inline: 6px;
+  font-family: var(--font-clear);
+  color: var(--ink);
+}
+
+/* ───────── the expression: rows of blocks ───────── */
+
+.ops-board { display: flex; flex-direction: column; align-items: center; gap: 4px; direction: ltr; }
+.ops-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 4px; max-inline-size: 100%; direction: ltr; }
+
+.ops-num {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-inline-size: calc(40px * var(--ops-s));
+  min-block-size: max(48px, calc(56px * var(--ops-s)));
+  padding-inline: calc(7px * var(--ops-s));
+  flex: 0 1 auto;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: calc(40px * var(--ops-s));
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6);
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  image-rendering: pixelated;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 4px 0 var(--edge);
+  direction: ltr;
+  unicode-bidi: isolate;
+  transition: transform 0.15s, filter 0.2s;
+}
+/* a block that came out of a fusion is ore-green, so the child sees the work shrink */
+.ops-num.is-fused {
+  background-color: var(--ops-fused);
+  box-shadow: inset 3px 3px 0 var(--ops-fused-hi), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 4px 0 var(--edge);
+}
+/* the two blocks of the operation being done glow and lean in */
+.ops-num.is-operand { filter: brightness(1.25); transform: translateY(-3px) scale(1.05); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 0 0 3px var(--gold-hi), 0 4px 0 var(--edge); }
+.ops-num.is-fresh { animation: ops-fuse 0.42s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+@keyframes ops-fuse {
+  0% { transform: scale(1.5, 0.7); filter: brightness(1.8); }
+  60% { transform: scale(0.9, 1.15); }
+  100% { transform: none; filter: none; }
+}
+
+/* the operator gear: a stone button with the sign in gold */
+.ops-op {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  font-family: var(--font-clear);
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 1;
+  color: var(--gold-hi);
+  text-shadow: 0 2px 0 var(--edge);
+  background-color: #3b3d44;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.14));
+  border: 3px solid var(--edge);
+  border-radius: 50%;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.2), inset -2px -2px 0 rgba(0, 0, 0, 0.35), 0 4px 0 var(--edge);
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s;
+  direction: ltr;
+}
+.ops-op.is-static { cursor: default; color: #fff4c4; }
+button.ops-op:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.2), 0 1px 0 var(--edge); }
+button.ops-op:disabled { cursor: default; }
+.ops-op.is-active { color: #2b1d00; background-color: var(--gold-hi); animation: ops-spin 1.2s linear infinite; }
+.ops-op.is-active .ops-sign { animation: ops-unspin 1.2s linear infinite; }
+@keyframes ops-spin { to { transform: rotate(360deg); } }
+@keyframes ops-unspin { to { transform: rotate(-360deg); } }
+.ops-sign { display: block; }
+.ops-op.is-wrong { color: #fff; background-color: #c8452f; animation: ops-no 0.5s both; }
+@keyframes ops-no { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+
+/* parentheses are a glass cage around their blocks */
+.ops-cage {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 5px;
+  border: 3px solid var(--ops-glass);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(190, 240, 255, 0.28), rgba(150, 224, 255, 0.1));
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.4), 0 0 8px rgba(150, 224, 255, 0.45);
+  direction: ltr;
+}
+
+.ops-board.is-shaking { animation: ops-shake 0.6s both; }
+@keyframes ops-shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+
+/* ───────── the machine: the chosen operation and the result box ───────── */
+
+.ops-work {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-block-size: 52px;
+  padding: 4px 8px;
+  background: rgba(8, 10, 16, 0.55);
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+.ops-eq { display: flex; align-items: center; justify-content: center; gap: 6px; direction: ltr; }
+.ops-mini, .ops-eqsign {
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+  unicode-bidi: isolate;
+}
+.ops-mini-op, .ops-eqsign { color: var(--gold-hi); }
+.ops-slot {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-inline-size: 72px;
+  min-block-size: 44px;
+  padding-inline: 8px;
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: 1px;
+  color: #fff;
+  background: var(--ops-empty, #1d2430);
+  border: 3px dashed var(--gold-hi);
+  border-radius: 4px;
+  direction: ltr;
+}
+.ops-slot[data-value=""]::after { content: "?"; color: rgba(255, 255, 255, 0.4); }
+.ops-slot.is-wrong { border-style: solid; border-color: #ff7a64; color: #ffb4a8; animation: ops-no 0.5s both; }
+.ops-hint { flex: 1 1 auto; min-inline-size: 0; text-align: center; font-size: 16px; font-weight: 700; line-height: 1.25; color: #fff4c4; overflow-wrap: anywhere; }
+.ops-work[data-state="final"] .ops-hint { text-align: start; }
+.ops-work[data-state="done"] .ops-hint { color: #bff5d0; }
+.ops-work[hidden], .ops-eq[hidden], .ops-hint[hidden], .ops-rule-note[hidden] { display: none; }
+
+/* ───────── the rule strip ───────── */
+
+.ops-rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+  min-block-size: 30px;
+}
+.ops-rules[data-shown="false"] { visibility: hidden; }
+.ops-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-dim);
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+/* the arrow between the steps points the way the sentence reads (left, in the right-to-left strip) */
+.ops-rule + .ops-rule::before { content: "◂"; margin-inline-end: 4px; color: rgba(255, 255, 255, 0.45); }
+.ops-rule-sign { display: inline-flex; gap: 3px; font-weight: 800; color: var(--gold-hi); unicode-bidi: isolate; }
+.ops-rule-sign i { font-style: normal; }
+.ops-rule[data-hot="true"] { color: #2b1d00; background: var(--gold-hi); border-color: var(--edge); animation: ops-hot 0.5s both; }
+.ops-rule[data-hot="true"] .ops-rule-sign { color: #2b1d00; }
+@keyframes ops-hot { from { transform: scale(0.85); } 60% { transform: scale(1.1); } to { transform: none; } }
+.ops-rule-note { flex: 1 0 100%; text-align: center; font-size: 14px; font-weight: 700; color: #fff4c4; }
+
+/* ───────── the payoff: the last block drops into the chute and a gem pops out ───────── */
+
+.ops-payoff { gap: 8px; min-block-size: 64px; }
+.ops-chute {
+  flex: none;
+  inline-size: 18px;
+  block-size: 40px;
+  background: linear-gradient(90deg, #5b5d66, #8a8d94 50%, #5b5d66);
+  border: 3px solid var(--edge);
+  border-radius: 3px;
+}
+.ops-num.is-final { animation: ops-drop 0.6s ease-in both; }
+@keyframes ops-drop { 0% { transform: none; opacity: 1; } 70% { transform: translateX(calc(100% + 8px)) scale(0.9); opacity: 1; } 100% { transform: translateX(calc(100% + 20px)) scale(0.2); opacity: 0; } }
+.ops-gem { flex: none; inline-size: 48px; block-size: 48px; display: grid; place-items: center; animation: ops-pop 0.5s 0.55s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+.ops-gem i {
+  display: block;
+  inline-size: 36px;
+  block-size: 36px;
+  background: linear-gradient(135deg, #d9fbff 0 25%, #4fe0f0 25% 60%, #1c9fb8 60%);
+  clip-path: polygon(50% 0, 100% 35%, 80% 100%, 20% 100%, 0 35%);
+  filter: drop-shadow(0 3px 0 var(--edge));
+}
+@keyframes ops-pop { from { transform: translateY(24px) scale(0.2); opacity: 0; } 60% { transform: translateY(-10px) scale(1.2); opacity: 1; } to { transform: none; opacity: 1; } }
+
+/* ───────── small phones: the stage between the host's prompt and the keypad is short ───────── */
+
+@media (max-height: 700px) {
+  .mx-ops { gap: 4px; }
+  .ops-work { min-block-size: 48px; padding-block: 2px; }
+  .ops-slot { min-block-size: 40px; font-size: 30px; }
+  .ops-mini, .ops-eqsign { font-size: 30px; }
+  .ops-hint { font-size: 15px; }
+  .ops-rules { min-block-size: 26px; }
+  .ops-rule { font-size: 13px; padding-block: 1px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ops-num, .ops-num.is-fresh, .ops-num.is-final, .ops-op, .ops-op.is-active, .ops-op.is-active .ops-sign, .ops-op.is-wrong,
+  .ops-board.is-shaking, .ops-slot.is-wrong, .ops-rule[data-hot="true"], .ops-gem { animation: none; transition: none; }
+  .ops-num.is-final { opacity: 0; }
+}

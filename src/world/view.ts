@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { ArtLibrary } from '../art/types';
-import type { BossKind, MathBossKind, MobView, WorldView } from '../app/contracts';
+import type { BossKind, CitadelView, MathBossKind, MobView, TableMonumentView, WorldView } from '../app/contracts';
 import type { BiomeId, BlockId, IslandId, MathBiomeId, SaveState, SkinId } from '../core/types';
 import { Avatar } from './avatar';
 import { OrbitControls } from './controls';
@@ -23,6 +23,8 @@ import { MATH_BIOME_ORDER, isMathBiome } from './math-gen';
 import { Sky, islandLook, type IslandLook } from './sky';
 import { Terrain } from './terrain';
 import { buildBlockAtlas, tileUV, type BlockAtlas } from './textures';
+import { CROWN_H, FRAME_H, TableFrame, frameStats, pickFrameSite, type Site } from './table-frame';
+import { CitadelTower, pickTowerSite } from './citadel-tower';
 import type { WalkResult, WalkTarget, WorldDebug, WorldTapNext, WorldViewNext } from './world-api';
 
 const BIOME_ORDER: BiomeId[] = ['meadow', 'forest', 'desert', 'mountains', 'caves', 'fire'];
@@ -32,6 +34,7 @@ const MATH_EXPAND_SEED = 0x3a71;
 /** Where each math boss lives: a lobe boss stands at its own lobe's rim when visible (the quarry's at the front). */
 const MATH_BOSS_BIOME: Record<MathBossKind, MathBiomeId> = {
   'digit-golem': 'quarry', 'borrow-crow': 'canyon', 'thunder-engine': 'valley', 'tower-warden': 'towers', 'well-spirit': 'wells',
+  'mist-serpent': 'falls', 'raging-bull': 'farm', 'web-weaver': 'temple', 'trickster-merchant': 'village',
 };
 const NIGHT_MS = 1500;
 const DEG = Math.PI / 180;
@@ -70,6 +73,10 @@ const MOVE_EVERY_S = 0.1;
 const CONTACT_REPEAT_S = 1;
 /** Camera follow (ADR-0043): deadzone, lerp rate, pause after a manual drag. */
 const FOLLOW_DEADZONE = 2.5, FOLLOW_RATE = 1.5, FOLLOW_PAUSE_MS = 1500;
+/** A tap within this many blocks behind a block hit still picks the frame / tower (grass in front). */
+const STRUCTURE_TAP_SLACK = 0.6;
+/** The wall (a complete table) lifts the island's moonlight by this much at full night. */
+const WALL_NIGHT_LIGHT = 0.35;
 
 /** Returns the island view behind the shared WorldView contract. */
 export function createWorldView(art: ArtLibrary): WorldView {
@@ -150,6 +157,10 @@ class IslandView implements WorldViewNext {
   private nightSky = new THREE.Color();
   private nightGround = new THREE.Color();
   private marker = new EventMarker();
+  private tableFrame: TableFrame;
+  private tower: CitadelTower;
+  /** Column → [y0, y1) occupied by the frame or the tower (walking and ore spots avoid them). */
+  private structCols = new Map<number, [number, number]>();
   private markerMesh: THREE.Mesh;
   private markerMat: THREE.MeshLambertMaterial;
   private sparkT = 0;
@@ -196,11 +207,17 @@ class IslandView implements WorldViewNext {
       get sx() { return terrain.grid.sx; },
       get sy() { return terrain.grid.sy; },
       get sz() { return terrain.grid.sz; },
-      solid: (x, y, z) => terrain.standable(x, y, z),
+      solid: (x, y, z) => terrain.standable(x, y, z) || this.structSolid(x, y, z),
     };
+    const fx = {
+      spark: (x: number, y: number, z: number, color: number) => this.particles.spark(x, y, z, color),
+      burst: (x: number, y: number, z: number, colors: number[]) => this.particles.burst(x, y, z, colors),
+    };
+    this.tableFrame = new TableFrame(fx);
+    this.tower = new CitadelTower(this.atlas, this.terrain.materials, fx.spark);
 
     this.scene.add(this.sky.group, this.terrain.group, this.avatar.group, this.actors.group, this.particles.mesh,
-      this.dropsView.mesh, this.oresView.group, this.reachRing.mesh);
+      this.dropsView.mesh, this.oresView.group, this.reachRing.mesh, this.tableFrame.group, this.tower.group);
     this.scene.fog = new THREE.Fog(0xa9dcff, 90, 260);
     this.scene.add(this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
@@ -319,6 +336,8 @@ class IslandView implements WorldViewNext {
     this.dropsView.dispose();
     this.oresView.dispose();
     this.reachRing.dispose();
+    this.tableFrame.dispose();
+    this.tower.dispose();
     if (this.renderer) {
       this.renderer.domElement.remove();
       this.renderer.dispose();
@@ -378,6 +397,8 @@ class IslandView implements WorldViewNext {
     this.oresView.update(dt, this.time, this.nightT, this.sparkFn);
     const ap = this.avatar.pos;
     this.reachRing.update(dt, ap.x, ap.y, ap.z, this.time, this.nightT);
+    this.tableFrame.update(dt, this.time, this.nightT);
+    this.tower.update(dt);
     this.particles.update(dt);
     this.sky.update(dt, this.camera);
     if (this.highlighted) this.outline.scale.setScalar(1 + Math.sin(this.time * 6) * 0.012);
@@ -407,7 +428,7 @@ class IslandView implements WorldViewNext {
     this.sky.setNight(t);
     this.hemi.color.copy(DAY_LIGHT.hemiSky).lerp(this.nightSky, t);
     this.hemi.groundColor.copy(this.dayGround).lerp(this.nightGround, t);
-    this.hemi.intensity = DAY_LIGHT.hemi + (NIGHT_LIGHT.hemi - DAY_LIGHT.hemi) * t;
+    this.hemi.intensity = DAY_LIGHT.hemi + (NIGHT_LIGHT.hemi - DAY_LIGHT.hemi) * t + (this.wallShown() ? WALL_NIGHT_LIGHT * t : 0);
     this.sun.color.copy(DAY_LIGHT.sun).lerp(NIGHT_LIGHT.sun, t);
     this.sun.intensity = DAY_LIGHT.sunI + (NIGHT_LIGHT.sunI - DAY_LIGHT.sunI) * t;
     (this.scene.fog as THREE.Fog).color.copy(this.sky.horizon);
@@ -606,8 +627,15 @@ class IslandView implements WorldViewNext {
       this.emit(a.kind === 'mob' ? { kind: 'mob', mobId: a.id } : a.kind === 'villager' ? { kind: 'villager' } : { kind: 'boss' });
       return;
     }
-    // Event chest: below mobs, above drops and blocks.
     const o = ray.origin, d = ray.direction;
+    // The table frame and the citadel tower: in front of the blocks behind them.
+    const ft = this.tableFrame.hit(o, d), tt = this.tower.hit(o, d);
+    const sd = Math.min(ft ?? Infinity, tt ?? Infinity) * d.length();
+    if (sd < hitDist + STRUCTURE_TAP_SLACK) {
+      this.emit(ft !== null && (tt === null || ft <= tt) ? { kind: 'table' } : { kind: 'citadel' });
+      return;
+    }
+    // Event chest: below mobs, above drops and blocks.
     const mt = this.marker.hit(o.x, o.y, o.z, d.x, d.y, d.z);
     if (mt !== null && mt * d.length() < hitDist + MARKER_TAP_SLACK) {
       this.emit({ kind: 'event' });
@@ -718,6 +746,10 @@ class IslandView implements WorldViewNext {
     }
     if ('actor' in t) {
       if (t.actor === 'event') { const c = this.marker.cell(); return c ? { x: c.x, z: c.z } : null; }
+      if (t.actor === 'table' || t.actor === 'citadel') {
+        const s = t.actor === 'table' ? this.tableFrame : this.tower;
+        return s.group.visible ? s.standCell() : null;
+      }
       const a = t.actor === 'villager' ? this.actors.villager : this.actors.boss;
       return a ? { x: a.pos.x, z: a.pos.z, point: true } : null;
     }
@@ -808,6 +840,7 @@ class IslandView implements WorldViewNext {
     const m = this.marker.cell();
     if (m) ex.push({ x: m.x, z: m.z });
     for (const o of this.ores) ex.push({ x: o.x, z: o.z });
+    for (const k of this.structCols.keys()) ex.push({ x: k % 256, z: Math.floor(k / 256) });
     return oreCandidateCells(this.terrain.grid, ex, { grid: this.pathGrid, from: this.avatar.feetCell(), reach: this.reach });
   }
 
@@ -843,6 +876,7 @@ class IslandView implements WorldViewNext {
     this.avatar.place(world.avatar.x, world.avatar.z);
     this.frameCamera(true);
     this.controls?.snap();
+    this.placeStructures();
     this.marker.relayout(this.markerEnv());
   }
 
@@ -869,6 +903,7 @@ class IslandView implements WorldViewNext {
     if (!this.biomes.includes(biome)) this.biomes.push(biome);
     this.terrain.load(VoxelGrid.fromSave(next));
     this.frameCamera(true);
+    this.placeStructures();
     this.marker.relayout(this.markerEnv());
   }
 
@@ -909,6 +944,71 @@ class IslandView implements WorldViewNext {
     return Math.atan2(c.x - this.center.x, c.z - this.center.z);
   }
 
+  // ───────────── phase 2: the table frame and the citadel tower ─────────────
+
+  private tableView: TableMonumentView | null = null;
+  private citadelView: CitadelView | null = null;
+
+  /** The multiplication-table frame (math island only; null hides it). Taps report { kind: 'table' }. */
+  setTableMonument(view: TableMonumentView | null): void {
+    this.tableView = view;
+    const wasPlaced = !!this.tableFrame.site;
+    this.tableFrame.set(this.island === 'math' ? view : null);
+    if (!wasPlaced || !view) this.placeStructures();
+    this.applyNight(this.nightT);
+  }
+
+  /** The citadel tower (word island only; null hides it). Taps report { kind: 'citadel' }. */
+  setCitadel(view: CitadelView | null): void {
+    this.citadelView = view;
+    const wasPlaced = !!this.tower.site;
+    this.tower.set(this.island === 'word' ? view : null);
+    if (!wasPlaced || !view) this.placeStructures();
+  }
+
+  /** The wall shows (a complete table on the math island). */
+  private wallShown(): boolean {
+    return this.island === 'math' && !!this.tableView?.complete && !!this.tableFrame?.site;
+  }
+
+  /**
+   * Finds the frame's and the tower's spots on the loaded island (on load, an island switch
+   * and every expansion) and marks their columns for walking. Each lives on its own island.
+   */
+  private placeStructures(): void {
+    if (!this.tableFrame || !this.tower) return; // during construction
+    const g = this.terrain.grid;
+    const a = this.avatar.cell();
+    const math = this.island === 'math';
+    const sg = { sx: g.sx, sy: g.sy, sz: g.sz, get: (x: number, y: number, z: number) => g.get(x, y, z), topY: (x: number, z: number) => g.topY(x, z) };
+    const tView = math ? this.tableView : null;
+    const cView = math ? null : this.citadelView;
+    let fs: Site | null = null, ts: Site | null = null;
+    if (tView) {
+      // Behind the spawn as the default camera sees it, facing the camera: the gate of the quarry.
+      const c = biomeCenter('quarry');
+      fs = pickFrameSite(sg, c, a);
+    }
+    if (cView) ts = pickTowerSite(sg, a, biomeCenter('meadow'));
+    this.tableFrame.place(fs);
+    this.tableFrame.set(tView);
+    this.tower.place(ts);
+    this.tower.set(cView);
+    this.structCols.clear();
+    const mark = (cols: { x: number; z: number }[], y0: number, h: number) => {
+      for (const p of cols) this.structCols.set(p.x + p.z * 256, [y0, y0 + Math.ceil(h)]);
+    };
+    if (fs) mark(this.tableFrame.columns(), fs.y - fs.drop, fs.drop + FRAME_H + CROWN_H);
+    if (ts) mark(this.tower.columns(), ts.y - ts.drop, ts.drop + this.tower.blocksHigh());
+  }
+
+  /** The frame or the tower fills this cell (walls for paths and the night approach). */
+  private structSolid(x: number, y: number, z: number): boolean {
+    if (this.structCols.size === 0) return false;
+    const r = this.structCols.get(x + z * 256);
+    return !!r && y >= r[0] && y < r[1];
+  }
+
   // ───────────── event marker ─────────────
 
   /** Shows the special-event chest on a free rim cell (null hides it). Hidden at night. */
@@ -921,6 +1021,7 @@ class IslandView implements WorldViewNext {
     const avoid: { x: number; z: number }[] = [];
     if (this.actors.villager) avoid.push(this.actors.villager.pos);
     if (this.actors.boss) avoid.push(this.actors.boss.pos);
+    for (const k of this.structCols.keys()) avoid.push({ x: (k % 256) + 0.5, z: Math.floor(k / 256) + 0.5 });
     return { grid: this.terrain.grid, avatar: this.avatar.cell(), avoid, frontYaw: FRONT_YAW, center: this.center };
   }
 
@@ -989,6 +1090,8 @@ class IslandView implements WorldViewNext {
       event: this.marker.debugInfo(),
       mobList: this.mobList(),
       island: this.island, fastMobs: this.actors.fastCount(),
+      table: this.tableView && frameStats(this.tableView),
+      citadel: this.citadelView && { floors: this.citadelView.floors, crowns: this.citadelView.crowns.length },
     };
   }
 }

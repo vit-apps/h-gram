@@ -9,11 +9,24 @@
  * wrong digit overall, and finishing with 2 wrong digits is not correct either (verticalResult,
  * the same verdict as the tower game). A heart is never taken here; the game only reports through `env`.
  *
+ * Phase 2 (U-COL):
+ * - Missing digits (add.8, sub.8, ColumnSpec.blanks): the result row is already filled in; the blanks are stones in the
+ *   operand rows and the child enters exactly those, in the order ctx.math.entries gives (ones first). The same judging,
+ *   shake, reveal and §0.1 rule apply to a blank as to a result slot. Carry blocks: guided shows the regrouping of the whole
+ *   stack from the start; plain and solo show none (the child works the carry out; the help shows the column equation).
+ * - The plain sign (ColumnSpec.plainSign, solo from add.5/sub.5): the sign has no colour code, because rounds mix + and −.
+ * - On a miss (or a finish with 2 wrong digits) the child's wrong digits go through ctx.math.check and its misconception is
+ *   passed to env.finish; the host shows the one-line feedback. This file never judges a whole answer itself.
+ *
+ * Testids: column-game; col-top-i / col-bottom-i (operand digit or blank stone, data-blank, data-state); col-cell-i (result
+ * slot, data-state 'given' when pre-filled); carry-i; col-help-i; col-help-text; col-slip; col-sign; col-pickaxe.
+ * Keypad keys are the host's (mkey-0..9, mkey-back, mkey-ok).
+ *
  * Math rows are laid out left to right (dir="ltr") inside the RTL UI, digits use the clear font at 40 px.
  */
 import { MATH_COLUMN as T } from '../../../i18n/math/column';
 import { newVerticalAttempt, verticalAttempt, verticalResult, type VerticalAttemptState } from '../../../core/math-outcome';
-import type { ColumnSpec, EntryStep } from '../../../core/types';
+import type { ColumnSpec, EntryStep, Misconception } from '../../../core/types';
 import { h } from '../../dom';
 import { burstFrom, PARTICLE_PALETTES } from '../../components/feedback';
 import { keypadTestid, type KeypadKey, type MathGameFactory, type MathGameUi, type MathTap } from './game-api';
@@ -55,10 +68,30 @@ export function columnSlip(spec: ColumnSpec, col: number, digit: number): Column
   return lent && digit === (c.result + 1) % 10 ? 'forgot-carry' : null;
 }
 
-const colName = (i: number): string => T.colNames[i] ?? T.colFallback(i + 1);
-const cellKey = (col: number): string => `r${col}`;
+/**
+ * Missing digit: the slip a wrong digit in this blank looks like, or null. A blank in a column that takes a carry (in
+ * subtraction: whose right neighbour borrowed from it) is wrong by one when the carry is left out: addition and a bottom
+ * blank in subtraction write one too many, a top blank in subtraction one too few (the same rule as the checker's
+ * forgot-carry for blanks).
+ */
+export function blankSlip(spec: ColumnSpec, row: 'top' | 'bottom', col: number, digit: number): 'forgot-carry' | null {
+  const c = spec.cols[col];
+  const b = spec.blanks?.find((x) => x.row === row && x.col === col);
+  if (!c || !b || !Number.isInteger(digit) || digit < 0 || digit > 9 || digit === b.digit) return null;
+  const carryIn = spec.op === '+' ? c.regroupIn : (col > 0 ? spec.cols[col - 1]!.regroupIn : 0);
+  if (carryIn !== 1) return null;
+  const step = spec.op === '-' && row === 'top' ? -1 : 1;
+  return digit === (b.digit + step + 10) % 10 ? 'forgot-carry' : null;
+}
 
-type CellState = 'pending' | 'active' | 'done' | 'wrong' | 'revealed';
+const colName = (i: number): string => T.colNames[i] ?? T.colFallback(i + 1);
+type Row = 'top' | 'bottom' | 'result';
+/** The cell a reducer key stands for: the result slot of a column keeps the phase-1 key 'r<col>'. */
+const keyOf = (row: Row, col: number): string => (row === 'result' ? `r${col}` : `${row}${col}`);
+const rowOfEntry = (e: EntryStep): Row => (e.cell.row === 'top' || e.cell.row === 'bottom' ? e.cell.row : 'result');
+
+/** 'given': a pre-filled result digit (missing-digit exercises). */
+type CellState = 'pending' | 'active' | 'done' | 'wrong' | 'revealed' | 'given';
 
 export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   const n = spec.cols.length;
@@ -68,10 +101,18 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   const clock = env.ctx.clock;
 
   // ── the entries, in the order the child gives them (the optional high zeros are never asked) ──
-  const entries: EntryStep[] = env.ctx.math.entries(spec).filter((e) => e.cell.row === 'result');
+  // Missing digits: the entries are the blank operand cells (top / bottom), the result row is given.
+  const blankMode = (spec.blanks?.length ?? 0) > 0;
+  const plainSign = spec.plainSign === true;
+  const entries: EntryStep[] = env.ctx.math.entries(spec);
   const optionalCols = new Set(entries.filter((e) => e.optional).map((e) => (e.cell as { col: number }).col));
   const required = entries.filter((e) => !e.optional);
   const colOf = (e: EntryStep): number => (e.cell as { col: number }).col;
+  const keyOfEntry = (e: EntryStep): string => keyOf(rowOfEntry(e), colOf(e));
+  /** The reducer key of the cell the child enters in each column (one per column, blanks included). */
+  const keyOfCol = new Map<number, string>(required.map((e) => [colOf(e), keyOfEntry(e)]));
+  const blankKeys = new Set<string>(blankMode ? required.map(keyOfEntry) : []);
+  const firstOptional = spec.cols.length - spec.leadingOptional;
 
   // ── state ──
   let idx = 0;
@@ -81,7 +122,10 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   let lastInputAt = clock.now();
   let idleHelpCol = -1;
   let helpCol = -1;
-  let wrongCol = -1;
+  let wrongCell: EntryStep | null = null;
+  /** The cells entered right, and the last wrong digit the child gave in a cell: what ctx.math.check sees on a miss. */
+  const doneKeys = new Set<string>();
+  const mistakes = new Map<string, number>();
   /** The digit each top cell shows now (a lent ten crumbles it), null where the operand has no digit. */
   const topShown: (number | null)[] = spec.cols.map((c, i) => (i < String(spec.operands[0]).length ? c.top : null));
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -104,6 +148,23 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   const helps: HTMLButtonElement[] = [];
   const rootChildren: HTMLElement[] = [];
 
+  const operandCell = (row: 'top' | 'bottom', i: number): HTMLElement => {
+    const cell = spec.cols[i]!;
+    const key = keyOf(row, i);
+    const digit = row === 'top' ? topShown[i] : cell.bottom;
+    if (blankKeys.has(key)) {
+      return place(h('div', {
+        class: ['col-digit', `col-${row}`, 'col-blank'],
+        testid: `col-${row}-${i}`,
+        role: 'img',
+        'aria-label': T.blankAria(row, colName(i), null),
+        'data-blank': 'true',
+        'data-state': 'pending' satisfies CellState,
+      }), row === 'top' ? 2 : 3, i);
+    }
+    return place(h('div', { class: ['col-digit', `col-${row}`], testid: `col-${row}-${i}` }, digit === null ? '' : String(digit)), row === 'top' ? 2 : 3, i);
+  };
+
   for (let i = 0; i < n; i += 1) {
     const cell = spec.cols[i]!;
     const slot = place(h('div', {
@@ -112,18 +173,19 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
       'aria-label': isAdd ? T.carryAria : T.borrowAria,
     }), 1, i);
     slots.push(slot);
-    const top = place(h('div', { class: 'col-digit col-top', testid: `col-top-${i}` }, topShown[i] === null ? '' : String(topShown[i])), 2, i);
-    tops.push(top);
-    const bottom = place(h('div', { class: 'col-digit col-bottom', testid: `col-bottom-${i}` }, cell.bottom === null ? '' : String(cell.bottom)), 3, i);
-    bottoms.push(bottom);
+    // missing-digit mode: the blank stones sit in the operand rows
+    if (blankMode) topShown[i] = blankKeys.has(keyOf('top', i)) ? null : topShown[i] ?? null;
+    tops.push(operandCell('top', i));
+    bottoms.push(operandCell('bottom', i));
+    const given = blankMode && i < firstOptional ? cell.result : null;
     const res = place(h('div', {
       class: 'col-digit col-res col-cell',
       testid: `col-cell-${i}`,
       role: 'img',
-      'aria-label': T.cellAria(colName(i), null),
-      'data-state': 'pending' satisfies CellState,
-      'data-optional': optionalCols.has(i) ? 'true' : undefined,
-    }), 5, i);
+      'aria-label': T.cellAria(colName(i), given),
+      'data-state': (blankMode ? 'given' : 'pending') satisfies CellState,
+      'data-optional': !blankMode && optionalCols.has(i) ? 'true' : undefined,
+    }, given === null ? '' : String(given)), 5, i);
     results.push(res);
     const help = place(h('button', {
       type: 'button',
@@ -135,10 +197,17 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
     }, '🔦'), 6, i) as HTMLButtonElement;
     help.addEventListener('click', () => openHelp(i));
     helps.push(help);
-    rootChildren.push(slot, top, bottom, res, help);
+    rootChildren.push(slot, tops[i]!, bottoms[i]!, res, help);
   }
 
-  const sign = place(h('div', { class: 'col-sign', 'aria-hidden': 'true' }, isAdd ? '+' : MINUS), 3);
+  // the colour code of the sign (guided, plain) is the operation class on the root; the plain sign has none
+  const sign = place(h('div', {
+    class: 'col-sign',
+    testid: 'col-sign',
+    'aria-hidden': 'true',
+    'data-op': plainSign ? undefined : isAdd ? 'add' : 'sub',
+    'data-plain': plainSign ? 'true' : undefined,
+  }, isAdd ? '+' : MINUS), 3);
   sign.style.setProperty('grid-column', '1');
   const rule = place(h('div', { class: 'col-rule', 'aria-hidden': 'true' }), 4);
   const bubble = place(h('div', { class: 'col-help-text', testid: 'col-help-text', 'aria-live': 'polite' }), 7);
@@ -150,7 +219,7 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   }, '⛏');
 
   const root = h('div', {
-    class: ['col-game', `col-${env.step}`, isAdd ? 'col-add' : 'col-sub'],
+    class: ['col-game', `col-${env.step}`, blankMode && 'col-blanks', plainSign ? 'col-plainsign' : isAdd ? 'col-add' : 'col-sub'],
     testid: 'column-game',
     dir: 'ltr',
     role: 'group',
@@ -161,10 +230,14 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   env.keypad(true);
 
   // ── view helpers ──
-  const setState = (col: number, s: CellState): void => { results[col]!.dataset.state = s; };
-  const setDigit = (col: number, digit: number | null): void => {
-    results[col]!.textContent = digit === null ? '' : String(digit);
-    results[col]!.setAttribute('aria-label', T.cellAria(colName(col), digit));
+  const cellEl = (row: Row, col: number): HTMLElement => (row === 'top' ? tops : row === 'bottom' ? bottoms : results)[col]!;
+  const entryEl = (e: EntryStep): HTMLElement => cellEl(rowOfEntry(e), colOf(e));
+  const setState = (e: EntryStep, s: CellState): void => { entryEl(e).dataset.state = s; };
+  const setDigit = (e: EntryStep, digit: number | null): void => {
+    const row = rowOfEntry(e);
+    const el = entryEl(e);
+    el.textContent = digit === null ? '' : String(digit);
+    el.setAttribute('aria-label', row === 'result' ? T.cellAria(colName(colOf(e)), digit) : T.blankAria(row, colName(colOf(e)), digit));
   };
   const restart = (el: HTMLElement, cls: string, ms?: number): void => {
     el.classList.remove(cls);
@@ -176,16 +249,29 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
     slot.textContent = '';
     slot.appendChild(h('div', { class: 'col-chip', 'aria-hidden': 'true' }, text));
   };
-  const activeCol = (): number => (done || idx >= required.length ? -1 : colOf(required[idx]!));
+  const activeEntry = (): EntryStep | null => (done || idx >= required.length ? null : required[idx]!);
+  const activeCol = (): number => { const e = activeEntry(); return e ? colOf(e) : -1; };
   const burst = (el: Element, count: number): void => {
     void burstFrom(root, el, { count, palette: [...PARTICLE_PALETTES.stone, ...PARTICLE_PALETTES.gold], spread: 90 });
   };
 
+  // missing digits, guided: the regrouping of the whole stack is on the board from the start (the step's help)
+  if (blankMode && guided) {
+    spec.cols.forEach((c, i) => { if (c.regroupIn > 0) chip(slots[i]!, isAdd ? '1' : '10'); });
+  }
+
   /** Shows the §7 line for a wrong digit (or clears it when the digit matches no known slip). */
-  function showSlip(col: number, d: number | null): void {
-    const slip = d === null ? null : columnSlip(spec, col, d);
-    const text = slip === 'smaller-from-larger' ? T.slip.smallerFromLarger
-      : slip === 'forgot-carry' ? (isAdd ? T.slip.forgotCarryAdd : T.slip.forgotCarrySub) : '';
+  function showSlip(e: EntryStep, d: number | null): void {
+    const col = colOf(e);
+    const row = rowOfEntry(e);
+    let text = '';
+    if (d !== null && row !== 'result') {
+      if (blankSlip(spec, row, col, d) === 'forgot-carry') text = isAdd ? T.slip.forgotCarryAdd : T.slip.forgotCarrySubBlank;
+    } else if (d !== null) {
+      const slip = columnSlip(spec, col, d);
+      text = slip === 'smaller-from-larger' ? T.slip.smallerFromLarger
+        : slip === 'forgot-carry' ? (isAdd ? T.slip.forgotCarryAdd : T.slip.forgotCarrySub) : '';
+    }
     slipEl.textContent = text;
     slipEl.hidden = text === '';
   }
@@ -194,7 +280,7 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   function refreshHelp(): void {
     const act = activeCol();
     for (let i = 0; i < n; i += 1) {
-      const wrongs = attempt.wrongByCell[cellKey(i)] ?? 0;
+      const wrongs = attempt.wrongByCell[keyOfCol.get(i) ?? ''] ?? 0;
       const show = i === act && (guided || wrongs >= 1 || idleHelpCol === i);
       helps[i]!.hidden = !show;
     }
@@ -206,13 +292,35 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
     for (const b of helps) b.setAttribute('aria-pressed', 'false');
   }
 
+  /**
+   * The column equation of a blank with a ? for the missing digit (digits and signs only; never the digit).
+   * Addition: the column sum, carry in included, equals the result digit plus ten when the column carries out.
+   * Subtraction: a top blank is the digit that, less a ten lent and plus a ten borrowed, minus the bottom, gives the
+   * result; a bottom blank sits in `top after regrouping − ? = result`.
+   */
+  function blankHelpText(col: number): string {
+    const c = spec.cols[col]!;
+    const blank = spec.blanks!.find((b) => b.col === col)!;
+    if (isAdd) {
+      const sum = c.result + 10 * (spec.cols[col + 1]?.regroupIn ?? 0);
+      const terms = blank.row === 'top' ? ['?', String(c.bottom ?? 0)] : [String(c.top), '?'];
+      if (c.regroupIn > 0) terms.push('1');
+      return `${terms.join(' + ')} = ${sum}`;
+    }
+    if (blank.row === 'bottom') return `${c.topAfter ?? c.top} ${MINUS} ? = ${c.result}`;
+    const lent = col > 0 ? spec.cols[col - 1]!.regroupIn : 0;
+    return `? ${lent ? `${MINUS} 1 ` : ''}${c.regroupIn > 0 ? '+ 10 ' : ''}${MINUS} ${c.bottom ?? 0} = ${c.result}`;
+  }
+
   /** Shows the column's block and its sub-sum; never the digit to write. */
   function openHelp(col: number): void {
     if (done || disposed || col !== activeCol()) return;
     const c = spec.cols[col]!;
     const bottom = c.bottom ?? 0;
     let text: string;
-    if (isAdd) {
+    if (blankMode) {
+      text = blankHelpText(col);
+    } else if (isAdd) {
       const sum = c.top + bottom + c.regroupIn;
       const lhs = c.regroupIn > 0 ? `${c.top} + ${bottom} + ${c.regroupIn}` : `${c.top} + ${bottom}`;
       // a two-digit sum is shown whole (the child still has to split it); a one-digit sum is the digit itself
@@ -233,27 +341,28 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   }
 
   function activate(): void {
-    const act = activeCol();
-    for (let i = 0; i < n; i += 1) {
-      if (results[i]!.dataset.state === 'active') setState(i, 'pending');
+    const act = activeEntry();
+    for (const el of [...results, ...tops, ...bottoms]) {
+      if (el.dataset.state === 'active') el.dataset.state = 'pending';
     }
-    if (act >= 0) setState(act, 'active');
+    if (act) setState(act, 'active');
     idleHelpCol = -1;
     lastInputAt = clock.now();
     refreshHelp();
   }
 
   function clearWrong(): void {
-    if (wrongCol < 0) return;
-    const col = wrongCol;
-    wrongCol = -1;
-    setDigit(col, null);
-    results[col]!.classList.remove('col-shake');
-    if (col === activeCol()) setState(col, 'active');
+    if (!wrongCell) return;
+    const e = wrongCell;
+    wrongCell = null;
+    setDigit(e, null);
+    entryEl(e).classList.remove('col-shake');
+    if (e === activeEntry()) setState(e, 'active');
   }
 
   /** The block that follows a solved column: a carry dropping on the next one, or a ten borrowed. */
   function regroupAfter(col: number): void {
+    if (blankMode) return; // the stack's regrouping is shown at the start (guided) or worked out by the child
     if (isAdd) {
       const next = spec.cols[col + 1];
       if (next && next.regroupIn > 0) {
@@ -278,12 +387,35 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
     }
   }
 
+  /** The whole equation, left to right, with the minus sign the board shows (the answer of a missing-digit exercise). */
+  const equationText = (): string => `${spec.operands[0]} ${isAdd ? '+' : MINUS} ${spec.operands[1]} = ${spec.answer}`;
+
+  /**
+   * What the child wrote, as ctx.math.check reads it: the result row ones first, or (missing digits) the blank digits in
+   * the blanks' order. A cell holds its last wrong digit when the child ever gave one there, else its right digit once
+   * entered, else nothing. Returns the misconception the checker reports, or undefined (no check in the host, a throw,
+   * or nothing to name).
+   */
+  function misconceptionOfAttempt(): Misconception | undefined {
+    try {
+      const mine = (e: EntryStep): number | null => mistakes.get(keyOfEntry(e)) ?? (doneKeys.has(keyOfEntry(e)) ? e.digit : null);
+      const digits: (number | null)[] = blankMode ? required.map(mine) : spec.cols.map(() => null);
+      if (!blankMode) for (const e of entries) digits[colOf(e)] = mine(e);
+      const check = env.ctx.math.check;
+      if (typeof check !== 'function') return undefined;
+      const v = check.call(env.ctx.math, spec, { game: 'column', digits });
+      return v.verdict === 'wrong' ? v.misconception : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   function complete(correct: boolean, revealed: boolean): void {
     done = true;
     idleHelpCol = -1;
     closeHelp();
     refreshHelp();
-    for (let i = 0; i < n; i += 1) if (results[i]!.dataset.state === 'active') setState(i, 'pending');
+    for (const el of [...results, ...tops, ...bottoms]) if (el.dataset.state === 'active') el.dataset.state = 'pending';
     if (correct) {
       if (attempt.wrongTotal === 0) cleanStreak += 1; else cleanStreak = 0;
       if (cleanStreak >= COMBO_AT) pickaxe.dataset.combo = 'gold';
@@ -294,7 +426,11 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
       env.finish({ correct: true, revealed: false });
     } else {
       cleanStreak = 0;
-      env.finish({ correct: false, revealed, expected: String(spec.answer) });
+      const misconception = misconceptionOfAttempt();
+      env.finish({
+        correct: false, revealed, expected: blankMode ? equationText() : String(spec.answer),
+        ...(misconception ? { misconception } : {}),
+      });
     }
   }
 
@@ -302,23 +438,24 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
   function enterDigit(d: number): void {
     if (done || disposed || idx >= required.length) return;
     const target = required[idx]!;
-    const col = colOf(target);
+    const key = keyOfEntry(target);
     lastInputAt = clock.now();
     clearWrong();
     const ok = d === target.digit;
-    attempt = verticalAttempt(attempt, cellKey(col), ok);
+    attempt = verticalAttempt(attempt, key, ok);
     env.entry(ok);
-    const res = results[col]!;
+    const res = entryEl(target);
     if (ok) {
-      setDigit(col, d);
-      setState(col, 'done');
+      setDigit(target, d);
+      setState(target, 'done');
+      doneKeys.add(key);
       restart(res, 'col-cracked');
       env.ctx.audio.sfx('crack-step');
       burst(res, 6);
       closeHelp();
-      showSlip(col, null);
+      showSlip(target, null);
       idx += 1;
-      regroupAfter(col);
+      regroupAfter(colOf(target));
       if (idx >= required.length) {
         // §0.1 is decided by the shared reducer (as in tower.ts): finished with ≤ 1 wrong digit is correct
         const r = verticalResult(attempt);
@@ -328,15 +465,16 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
       return;
     }
     // a wrong digit: the slot shakes and keeps the digit until the next key
-    setDigit(col, d);
-    setState(col, 'wrong');
-    showSlip(col, d);
+    mistakes.set(key, d);
+    setDigit(target, d);
+    setState(target, 'wrong');
+    showSlip(target, d);
     restart(res, 'col-shake', SHAKE_MS);
-    wrongCol = col;
+    wrongCell = target;
     if (attempt.verdict === 'miss' || attempt.revealedCell !== undefined) {
-      setDigit(col, target.digit);
-      setState(col, 'revealed');
-      wrongCol = -1;
+      setDigit(target, target.digit);
+      setState(target, 'revealed');
+      wrongCell = null;
       complete(false, attempt.revealedCell !== undefined);
       return;
     }
@@ -364,8 +502,8 @@ export const createColumnGame: MathGameFactory<'column'> = (env, spec) => {
       }
       if (k === 'ok') {
         // nothing to confirm (every digit is judged when typed): a small nudge towards the active slot
-        const act = activeCol();
-        if (act >= 0) restart(results[act]!, 'col-pulse', 400);
+        const act = activeEntry();
+        if (act) restart(entryEl(act), 'col-pulse', 400);
         return;
       }
       enterDigit(Number(k));

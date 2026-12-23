@@ -64,6 +64,12 @@ export const COMMON_DROPS: Record<AnyBiomeId, readonly [BlockId, number][]> = {
   valley: [['rail', 2], ['grass', 2], ['wood', 3], ['coal-ore', 0.5]],
   towers: [['beam', 3], ['slate', 2], ['brick', 1], ['wood', 2]],
   wells: [['well-stone', 2], ['water-glass', 2], ['flower', 2], ['grass', 1], ['wood', 2]],
+  // phase 2 (C-RULES; game-rules-tuning.md "Math phase 2"): the signature block heaviest, wood everywhere, no rare
+  // trade block (glass, brick) and never the table lamp (a row reward only)
+  falls: [['cascade-stone', 3], ['water-glass', 2], ['flower', 1], ['grass', 1], ['wood', 2]],
+  farm: [['hay', 3], ['fence', 2], ['grass', 2], ['wood', 3], ['flower', 1]],
+  temple: [['temple-stone', 3], ['crystal', 1], ['stone', 2], ['wood', 2]],
+  village: [['market-stall', 3], ['wool-red', 1], ['wool-yellow', 1], ['dirt', 1], ['wood', 3]],
 };
 
 export const DROP = {

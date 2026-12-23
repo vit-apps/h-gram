@@ -42,13 +42,17 @@ const EXPECT: Record<number, LevelExpect> = {
   4: { view: 'symbols', rels: ['same-d', 'same-n', 'related', 'identical'], maxD: 10, equalMin: 0.1, equalMax: 0.25 },
 };
 
-function gen(n: number, seed: number, step: MathStep = 'plain', variant?: 'recovery') {
-  return genCompare(ref(n, seed, step, variant), def(n));
+/** cmp.1–cmp.4 are compare levels (cmp.8 is the separate 'order' game); anything else fails the test loudly. */
+function gen(n: number, seed: number, step: MathStep = 'plain', variant?: 'recovery'): CompareSpec {
+  const s = genCompare(ref(n, seed, step, variant), def(n));
+  if (s.game !== 'compare') throw new Error(`cmp.${n} generated a '${s.game}' spec, expected 'compare'`);
+  return s;
 }
 
 describe('the cmp ladder parameters', () => {
-  it('cover exactly cmp.1 … cmp.4', () => {
-    expect(Object.keys(CMP_LEVEL_PARAMS).sort()).toEqual(['cmp.1', 'cmp.2', 'cmp.3', 'cmp.4']);
+  it('cover cmp.1 … cmp.4 (phase 2 appends cmp.5+, tested in compare-p2 / order), and exactly the ladder', () => {
+    expect(Object.keys(CMP_LEVEL_PARAMS).sort().slice(0, 4)).toEqual(['cmp.1', 'cmp.2', 'cmp.3', 'cmp.4']);
+    expect(Object.keys(CMP_LEVEL_PARAMS).sort()).toEqual(MATH_LEVELS.cmp.map((d) => d.id).sort());
   });
   it('every cmp level in MATH_LEVELS has parameters (once M1 fills the ladder)', () => {
     for (const d of MATH_LEVELS.cmp) expect(CMP_LEVEL_PARAMS[d.id], d.id).toBeDefined();

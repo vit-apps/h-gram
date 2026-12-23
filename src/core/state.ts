@@ -1,4 +1,4 @@
-import type { BiomeId, EventsState, SaveState, WorldSave } from './types';
+import type { BiomeId, CitadelState, EventsState, MathGatesState, SaveState, TableState, WorldSave } from './types';
 import { MAX_HEARTS } from './types';
 import type { ExploreState } from './explore';
 
@@ -10,7 +10,7 @@ export const STARTER_INVENTORY: SaveState['inventory'] = { dirt: 8, grass: 6, wo
 
 export function createInitialState(now: number, world: WorldSave): SaveState {
   const initial: Omit<SaveState, 'events' | 'explore'> & { events: EventsState; explore: ExploreState } = {
-    version: 2,
+    version: 3,
     createdAt: now,
     // the child starts on the word island; the math island is created on the first visit (core/islands.ts)
     currentIsland: 'word',
@@ -39,10 +39,28 @@ export function createInitialState(now: number, world: WorldSave): SaveState {
     // heart regen points (fact +1, other correct +2; a heart per 10) and per-key fuse adaptation
     heartPoints: 0,
     timers: {},
+    // phase 2 (save v3): the multiplication-table monument, the citadel, the math gates
+    table: createTableState(),
+    citadel: createCitadelState(),
+    mathGates: createMathGatesState(),
   };
   // a variable (not a fresh literal) so this compiles before and after SaveState.explore lands in types.ts
   const out: SaveState = initial;
   return out;
+}
+
+/** The empty table: nothing lit, no rows, the foundation not given yet (the first visit to the frame gives it). */
+export function createTableState(): TableState {
+  return { bestTier: {}, shownTier: {}, rowsCrafted: [], foundationGiven: false, complete: false, rowFails: {}, rideDay: null, ridesToday: 0 };
+}
+
+/** The closed citadel: no keys, no station open. */
+export function createCitadelState(): CitadelState {
+  return { keys: 0, opened: [], stars: {}, emeraldPaid: {}, recent: {}, dailyFree: {}, arenaBest: 0, seals: {}, scrollsWon: [], families: [] };
+}
+
+export function createMathGatesState(): MathGatesState {
+  return { jump: {}, rematchWon: [], awakened: [] };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

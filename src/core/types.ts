@@ -9,20 +9,23 @@
 
 // ───────────────────────── Content ─────────────────────────
 
-/** Grade band. 5 = "4th grade plus" (stretch content). */
-export type Grade = 2 | 3 | 4 | 5;
+/** Grade band. 5 = "4th grade plus" (stretch content). 6 = "כיתות ה–ו" (advanced: citadel content, ADR-0054). */
+export type Grade = 2 | 3 | 4 | 5 | 6;
 
 export type BiomeId = 'meadow' | 'forest' | 'desert' | 'mountains' | 'caves' | 'fire';
 
 // ───────────────────────── Islands (math island, ADR-0044/0045) ─────────────────────────
 
 export type IslandId = 'word' | 'math';
-export type MathBiomeId = 'quarry' | 'canyon' | 'valley' | 'towers' | 'wells';
+export type MathBiomeId = 'quarry' | 'canyon' | 'valley' | 'towers' | 'wells'
+  /** Phase 2 (plan 2026-12-23 §A.1): fractions 2, area and perimeter, polygons, order of operations and word problems. */
+  | 'falls' | 'farm' | 'temple' | 'village';
 /** Any biome on any island. Word-only code keeps `BiomeId` (content items, recipes). */
 export type AnyBiomeId = BiomeId | MathBiomeId;
 
 export * from './math-types';
-import type { MathTimerKey } from './math-types';
+export * from './citadel-types';
+import type { FactItemId, MathTimerKey } from './math-types';
 
 /** Spelling trap a content item trains. Drives distractors, misspellings, progress reports. */
 export type SpellTag =
@@ -38,7 +41,16 @@ export type SpellTag =
   | 'double-vav-yod' // וו / יי in full spelling
   | 'prefix'         // ו/ה/ב/כ/ל/מ/ש prefixes glued to the word
   | 'plural-suffix'  // ים / ות endings
-  | 'basic';         // no specific trap, general practice
+  | 'basic'          // no specific trap, general practice
+  // advanced spelling (spelling-advanced-pedagogy §2.2, ADR-0054)
+  | 'root'           // the root decides the hard letter (כתב → מכתב)
+  | 'binyan'         // verb-pattern traps (piel/hifil/hitpael/nifal/pual)
+  | 'prefix-merge'   // ב/כ/ל swallow the ה (לים, בגן)
+  | 'smichut'        // ה on the second noun of a compound (בית הספר)
+  | 'possessive'     // inflected prepositions and possessive suffixes (שלכם, חבריו)
+  | 'homophone'      // meaning decides the spelling (עם/אם, עט/את)
+  | 'final-inflect'  // a final letter becomes regular before a suffix (עץ → עצים)
+  | 'mater-edge';    // ו/י edge cases (טיול/טייל, תקווה)
 
 export type ContentSource = 'builtin' | 'parent';
 
@@ -59,6 +71,12 @@ interface ItemBase {
   listId?: string;
   /** Key in the IndexedDB 'audio' store of a parent recording; overrides TTS. */
   audioId?: string;
+  /**
+   * 'citadel': advanced content (grade 6) that only the citadel stations show. ContentRegistry.get() resolves it (a
+   * miss can become a night mob; mastery is recorded), but it is not in all() / byBiome(), so mining rounds, bosses,
+   * events and quests never pick it.
+   */
+  track?: 'citadel';
 }
 
 export interface WordItem extends ItemBase {
@@ -67,12 +85,21 @@ export interface WordItem extends ItemBase {
   hint?: string;
   /** Block/item this word crafts or names, if any. */
   craftId?: CraftId;
+  /** The three root letters in regular form, e.g. 'כתב' (root-forge items; each letter appears once in text). */
+  root?: string;
+  /** Word-family id, e.g. 'f-ktv' (src/content/citadel/roots.ts). */
+  family?: string;
 }
 
 export interface SentenceItem extends ItemBase {
   kind: 'sentence';
   /** Words in the sentence that are the learning target (used by find-the-mob / missing-word). Must appear verbatim in text. */
   focus: string[];
+  /**
+   * Homophone / context slot (the duel station): the word at `index` of text is the answer, and `options` are all
+   * real words that sound the same (the answer included). Only the sentence decides.
+   */
+  choice?: { index: number; options: string[] };
 }
 
 export type ContentItem = WordItem | SentenceItem;
@@ -181,7 +208,9 @@ export type BlockId =
   | 'chest' | 'lantern' | 'fence' | 'bookshelf' | 'crafting-table'
   | MathBlockId;
 /** Math-island blocks (gameplay §3.1). APPEND ONLY in world/blocks-index.ts (byte order of saved worlds). */
-export type MathBlockId = 'number-stone' | 'terracotta' | 'rail' | 'rock-band' | 'beam' | 'slate' | 'well-stone' | 'water-glass';
+export type MathBlockId = 'number-stone' | 'terracotta' | 'rail' | 'rock-band' | 'beam' | 'slate' | 'well-stone' | 'water-glass'
+  /** Phase 2: falls, farm, temple, village; the multiplication-table lamp (a row reward, glows at night). */
+  | 'cascade-stone' | 'hay' | 'crystal' | 'temple-stone' | 'market-stall' | 'number-lamp';
 
 /** Materials that drop from mining and are spent in recipes (not placeable by themselves). */
 export type MaterialId = 'stick' | 'coal' | 'iron' | 'gold' | 'diamond' | 'emerald' | 'string' | 'apple' | 'golden-apple';
@@ -219,15 +248,22 @@ export interface BiomeDef {
 }
 
 export type SkinId = 'classic' | 'explorer' | 'knight' | 'desert-runner' | 'mountain-climber' | 'miner' | 'fire-hero' | 'ninja' | 'astronaut'
-  | MathSkinId;
-/** Math-island boss rewards (quarry, canyon, valley, towers, wells). */
-export type MathSkinId = 'digit-miner' | 'canyon-ranger' | 'rail-rider' | 'tower-builder' | 'well-keeper';
+  | MathSkinId
+  /** The citadel's first scroll win (spelling-advanced-gameplay §3.6). */
+  | 'citadel-knight';
+/** Math-island boss rewards (quarry, canyon, valley, towers, wells; phase 2: falls, farm, temple, village) and the full table. */
+export type MathSkinId = 'digit-miner' | 'canyon-ranger' | 'rail-rider' | 'tower-builder' | 'well-keeper'
+  | 'falls-diver' | 'fence-builder' | 'beam-keeper' | 'village-hero' | 'table-master';
 
 export type AchievementId =
   | 'first-block' | 'first-craft' | 'first-night' | 'first-boss' | 'streak-3' | 'streak-7' | 'streak-30'
   | 'words-50' | 'words-200' | 'words-500' | 'first-diamond' | 'perfect-round' | 'builder-100' | 'builder-1000'
   | 'quest-done' | 'dictation-master' | 'robot-fixer' | 'all-biomes'
-  | 'math-all-biomes';
+  | 'math-all-biomes'
+  // math phase 2: the multiplication-table monument and the village capstone
+  | 'table-first-row' | 'table-complete' | 'table-gold' | 'math-island-complete'
+  // the citadel (word island advanced games)
+  | 'citadel-open' | 'root-shelf' | 'detective-diamond' | 'arena-500' | 'duel-flawless' | 'scroll-master' | 'gold-seal-25';
 
 // ───────────────────────── Special events ─────────────────────────
 
@@ -347,8 +383,95 @@ export interface SaveStateV1 {
   explore: ExploreState;
 }
 
+// ───────────────────────── Save v3 additions (plan 2026-12-23 §A.5, ADR-0055) ─────────────────────────
+
+/**
+ * Look of one multiplication-table cell, from the fact's ItemProgress (core/fact-table.ts tierOf):
+ * 0 empty (unseen), 1 shard (seen, not learned), 2 stone (learned), 3 iron (box ≥ 2), 4 gold (box ≥ 4).
+ */
+export type TableTier = 0 | 1 | 2 | 3 | 4;
+
+/** The multiplication-table monument (math-phase2-gameplay §1). Shared top-level state: the facts are shared progress. */
+export interface TableState {
+  /** Best tier ever reached per fact. Never goes down (a demoted fact shows a crack instead). Missing = 0. */
+  bestTier: Partial<Record<FactItemId, TableTier>>;
+  /** Tier per fact the child has already SEEN land on the table screen (the fly-in shows bestTier above this). */
+  shownTier: Partial<Record<FactItemId, TableTier>>;
+  /** Crafted rows, 1..10 (row 1 is the free foundation, added when foundationGiven turns true). Sorted, unique. */
+  rowsCrafted: number[];
+  /** The 19 cells of row 1 and column 1 were given (first visit to the frame). */
+  foundationGiven: boolean;
+  /** The final window challenge was passed: the frame became the wall. */
+  complete: boolean;
+  /** Row → failed row challenges since the last finished math mining round (2 = the row waits). */
+  rowFails: Partial<Record<number, number>>;
+  /** Row rides: the local day and how many rides gave material drops on it (cap per day). */
+  rideDay: string | null;
+  ridesToday: number;
+}
+
+/** The multiplication-table frame on the math island (math-phase2-gameplay §1.1). 100 cells, row-major from 1×1. */
+export interface TableMonumentView {
+  cells: { r: number; c: number; tier: TableTier; cracked: boolean }[];
+  rowsCrafted: number[];
+  /** The frame became the wall (it lights the island at night). */
+  complete: boolean;
+  /** All 100 cells gold: the beacon beam. */
+  gold: boolean;
+}
+
+export type CitadelStation = 'bridge' | 'duel' | 'detective' | 'forge' | 'arena' | 'scroll';
+export type CitadelTier = 'stone' | 'iron' | 'diamond';
+/** Station order (the citadel opens them in this order; spelling-advanced-gameplay §1.1). */
+export const CITADEL_STATIONS: readonly CitadelStation[] = ['bridge', 'duel', 'detective', 'forge', 'arena', 'scroll'];
+export const CITADEL_TIERS: readonly CitadelTier[] = ['stone', 'iron', 'diamond'];
+
+/** The citadel of the word island (spelling-advanced-gameplay §1–§4). Shared top-level state (word island only uses it). */
+export interface CitadelState {
+  /** 0..CITADEL.maxKeys; +1 per finished word-island mining round. */
+  keys: number;
+  /** Stations opened, in opening order. */
+  opened: CitadelStation[];
+  /** Best stars (0..3) per station and tier [stone, iron, diamond]. Missing station = [0, 0, 0]. */
+  stars: Partial<Record<CitadelStation, [number, number, number]>>;
+  /** Tiers whose one-off "first 3 stars" emerald was paid. */
+  emeraldPaid: Partial<Record<CitadelStation, CitadelTier[]>>;
+  /** The stars of the last (up to) 3 runs per station, newest last: the tier suggestion. */
+  recent: Partial<Record<CitadelStation, number[]>>;
+  /** Local day of the last free (keyless) run per station. */
+  dailyFree: Partial<Record<CitadelStation, string>>;
+  /** Arena personal best (score). */
+  arenaBest: number;
+  /** Gold seal: bank item id → the distinct stations where it was produced correctly (3 = sealed). */
+  seals: Record<string, CitadelStation[]>;
+  /** Scroll ids won at least once. */
+  scrollsWon: string[];
+  /** Root-family ids forged with 3 stars (the trophy shelf). */
+  families: string[];
+}
+
+/** The citadel tower on the word island (spelling-advanced-gameplay §4.3): one layer per star, a crown per full tier. */
+export interface CitadelView {
+  floors: number;
+  crowns: CitadelTier[];
+  opened: CitadelStation[];
+}
+
+/** Math phase 2 gates (math-phase2-gameplay §3.2–§3.3). Shared top-level state (math-island biomes only). */
+export interface MathGatesState {
+  /** The diamond-pickaxe jump challenge, per math biome: the local day of the last try and the math round count at a failed try. */
+  jump: Partial<Record<MathBiomeId, { day: string; failedAtRound: number | null }>>;
+  /** Beaten biomes whose "awakened" (rematch) boss was beaten too, after new levels appeared there. */
+  rematchWon: MathBiomeId[];
+  /** Beaten biomes that showed new levels: the map's ✨ dot, until the rematch is won. */
+  awakened: MathBiomeId[];
+}
+
+/** The v2 save shape (math island phase 1), kept for migration (data/save.ts upgradeV2). */
+export interface SaveStateV2 extends Omit<SaveState, 'version' | 'table' | 'citadel' | 'mathGates'> { version: 2 }
+
 export interface SaveState extends IslandState {
-  version: 2;
+  version: 3;
   createdAt: number;
   /** The island the child is on. Its state is the top-level IslandState fields. */
   currentIsland: IslandId;
@@ -371,6 +494,14 @@ export interface SaveState extends IslandState {
   heartPoints: number;
   /** Per-key fuse adaptation, shared across islands (it is the child's speed). Missing key = defaults. */
   timers: Partial<Record<TimerKey, TimerState>>;
+
+  // new in v3 (all additive; a v2 save gets the defaults)
+  /** The multiplication-table monument. */
+  table: TableState;
+  /** The word island's citadel. */
+  citadel: CitadelState;
+  /** Math phase 2: jump challenges and awakened bosses. */
+  mathGates: MathGatesState;
 }
 
 export const MAX_HEARTS = 5;
@@ -408,7 +539,11 @@ export type SfxName =
   | 'chest-open' | 'tile-flip'
   // math island (sound-designer, SND)
   | 'crack-step' | 'carry-tok' | 'cart-whistle' | 'cart-brake' | 'tower-clunk' | 'well-glug' | 'fountain'
-  | 'fuse-hiss' | 'fuse-pop' | 'portal' | 'high-five';
+  | 'fuse-hiss' | 'fuse-pop' | 'portal' | 'high-five'
+  // math phase 2 (table, fences, beams, merge machine, rounding cart, draining well)
+  | 'block-land' | 'row-fuse' | 'fence-tock' | 'tile-slap' | 'beam-zap' | 'beam-fizzle' | 'merge-chunk' | 'cart-whoosh' | 'drain'
+  // citadel
+  | 'hammer' | 'bridge-block' | 'lava-plop' | 'case-closed' | 'combo' | 'lantern-out';
 
 export interface Audio {
   /** Must be called from a user gesture once (unlocks AudioContext). */

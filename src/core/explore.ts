@@ -69,6 +69,11 @@ export const ORE = {
     valley: { 'coal-ore': 1, 'iron-ore': 2, 'gold-ore': 1 },
     towers: { 'iron-ore': 2, 'gold-ore': 2, 'diamond-ore': 0.5 },
     wells: { 'iron-ore': 1, 'gold-ore': 2, 'diamond-ore': 1 },
+    // phase 2 (C-RULES): falls like wells, farm and temple like towers (temple opens with towers), village like fire
+    falls: { 'iron-ore': 1, 'gold-ore': 2, 'diamond-ore': 1 },
+    farm: { 'iron-ore': 2, 'gold-ore': 2, 'diamond-ore': 0.5 },
+    temple: { 'iron-ore': 2, 'gold-ore': 2, 'diamond-ore': 0.5 },
+    village: { 'iron-ore': 1, 'gold-ore': 2, 'diamond-ore': 1.5 },
   } as const satisfies Record<AnyBiomeId, Partial<Record<OreBlock, number>>>,
   /** Loot per correct answer. Diamond ore: a diamond at `diamondChance`, else gold. */
   lootPerCorrect: { 'coal-ore': ['coal', 2], 'iron-ore': ['iron', 1], 'gold-ore': ['gold', 1], 'diamond-ore': ['diamond', 1] } as const,

@@ -363,10 +363,11 @@ describe('math boss screen', () => {
     expect(h.went.at(-1)!.id).toBe('world');
   });
 
-  it('beating the valley opens BOTH forks, names both, and moves current to the towers', async () => {
+  it('beating the valley opens BOTH forks (and the phase-2 temple), names them, and moves current to the towers', async () => {
     const h = makeHarness({ island: 'math' });
     atBiome(h, 'valley');
-    learn(h.state(), ['m-add.6', 'm-sub.5', 'm-sub.6']);
+    // phase 2 appends add.7, sub.7, add.8, sub.8 to the valley (plan 2026-12-23 §A.6): the boss needs them too
+    learn(h.state(), ['m-add.6', 'm-sub.5', 'm-sub.6', 'm-add.7', 'm-sub.7', 'm-add.8', 'm-sub.8']);
     for (const id of ['f-6x6', 'f-6x7', 'f-6x8', 'f-6x9', 'f-7x7', 'f-7x8']) setProgress(h.state(), id, 2);
     h.state().biomes.unlocked = ['quarry', 'canyon', 'valley'];
     await mount(mathBossScreen, h);
@@ -382,7 +383,9 @@ describe('math boss screen', () => {
     expect(h.world.expandForBiome).toHaveBeenCalledWith('wells');
     const text = q('boss-unlocked')!.textContent!;
     expect(text).toContain('הרי המגדלים');
-    expect(text).toContain('ואחו הבארות');
+    // three names now (plan 2026-12-23 §A.6: the valley also opens the temple): "א, ב וג"
+    expect(text).toContain('אחו הבארות');
+    expect(text).toContain('והיכל הגבישים');
   });
 
   it('a boss that is already beaten stays asleep (no second reward)', async () => {

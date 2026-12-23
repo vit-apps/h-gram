@@ -29,6 +29,15 @@ function spec(a: number, b: number, step: FactStep, seed = 1): FactSpec {
   return genFact({ itemId: it.id, step, seed }, it);
 }
 
+/** A divide spec (the generator draws it at fact-missing, about half the time from the seed). */
+function divideSpec(a: number, b: number, hidden?: 'a' | 'b'): FactSpec {
+  for (let seed = 1; seed < 500; seed += 1) {
+    const s = spec(a, b, 'fact-missing', seed);
+    if (s.form === 'divide' && (hidden === undefined || s.hidden === hidden)) return s;
+  }
+  throw new Error(`no divide spec for ${a}x${b}`);
+}
+
 /** Every fact the game knows: 36 pairs 2..9 and the 8 ×10 anchors. */
 function allPairs(): [number, number][] {
   const out: [number, number][] = [];
@@ -156,6 +165,7 @@ describe('render', () => {
     for (let seed = 1; seed < 40; seed += 1) {
       const r = rig('fact-missing');
       const s = spec(6, 7, 'fact-missing', seed);
+      if (s.form !== 'missing') continue; // the divide form has its own tests below
       start(r, s);
       const eq = q(r, 'cart-eq')!;
       expect(eq.textContent).toContain(String(s.product));
@@ -177,6 +187,7 @@ describe('render', () => {
       for (let seed = 1; seed < 12; seed += 1) {
         const r = rig('fact-missing');
         const s = spec(a, b, 'fact-missing', seed);
+        if (s.form !== 'missing') continue;
         start(r, s);
         const label = q(r, 'cart-eq')!.getAttribute('aria-label')!;
         const hidden = s.hidden === 'a' ? 'a' : 'b';
@@ -253,6 +264,360 @@ describe('render', () => {
           expect(el.getAttribute(name) ?? '').not.toMatch(/[A-Za-z]/);
         }
       }
+    }
+  });
+});
+
+// ───────────────────────── divide (phase 2: product : shown = □) ─────────────────────────
+
+/** The divide form as a choose exercise: the host's step says so (a divide spec itself always carries 3 options). */
+function startDivide(s: FactSpec, mode: 'keypad' | 'choose', clockAt?: number): { r: Rig; ui: MathGameUi } {
+  const r = rig(mode === 'choose' ? 'fact-choose' : 'fact-missing', clockAt);
+  return { r, ui: start(r, s) };
+}
+
+describe('divide: render', () => {
+  it('the generator really draws divide specs with 3 options, answer included', () => {
+    const s = divideSpec(6, 7);
+    expect(s.form).toBe('divide');
+    expect(s.options).toHaveLength(3);
+    expect(s.options).toContain(s.answer);
+  });
+
+  it('shows product : shown = slot, in this reading order, for every fact and both hidden sides', () => {
+    const seen = new Set<string>();
+    for (const [a, b] of allPairs()) {
+      for (const hidden of ['a', 'b'] as const) {
+        const s = divideSpec(a, b, hidden);
+        const { r } = startDivide(s, 'keypad');
+        const eq = q(r, 'cart-eq')!;
+        const parts = [...eq.querySelectorAll('[data-part]')];
+        expect(parts.map((e) => e.getAttribute('data-part'))).toEqual(['product', 'colon', 'shown', 'eq', 'answer']);
+        const shown = hidden === 'a' ? s.b : s.a;
+        expect(parts[0]!.textContent).toBe(String(s.product));
+        expect(parts[1]!.textContent).toBe(':');
+        expect(parts[2]!.textContent).toBe(String(shown));
+        expect(parts[3]!.textContent).toBe('=');
+        expect(q(r, 'cart-answer')!.closest('[data-part]')!.getAttribute('data-part')).toBe('answer');
+        // the answer is NOT on screen, and no multiplication sign either
+        expect(eq.textContent).not.toContain('×');
+        expect(q(r, 'cart-answer')!.textContent).toBe('');
+        seen.add(hidden);
+        r.stage.remove();
+      }
+    }
+    expect(seen).toEqual(new Set(['a', 'b']));
+  });
+
+  it('the answer is the factor that is not shown (product : shown)', () => {
+    for (const [a, b] of allPairs()) {
+      const s = divideSpec(a, b);
+      const shown = s.hidden === 'a' ? s.b : s.a;
+      expect(s.product / shown).toBe(s.answer);
+    }
+  });
+
+  it('keypad mode: keypad on, no blocks; the hint is the divide hint', () => {
+    const { r } = startDivide(divideSpec(6, 7), 'keypad');
+    expect(r.keypad).toHaveBeenLastCalledWith(true);
+    expect(q(r, 'fact-opt-0')).toBeNull();
+    expect(r.stage.querySelector('.cart-game')!.getAttribute('data-mode')).toBe('keypad');
+    expect(r.stage.querySelector('.cart-hint')!.textContent).toBe(MATH_CART.hint.divide);
+  });
+
+  it('choose mode (a choose step): 3 blocks in the spec order, keypad off, slot shows a question mark', () => {
+    const s = divideSpec(7, 8);
+    const { r } = startDivide(s, 'choose');
+    expect(r.keypad).toHaveBeenLastCalledWith(false);
+    expect([0, 1, 2].map((i) => Number(q(r, `fact-opt-${i}`)!.textContent))).toEqual(s.options);
+    expect(q(r, 'fact-opt-3')).toBeNull();
+    expect(q(r, 'cart-answer')!.textContent).toBe('?');
+    expect(r.stage.querySelector('.cart-game')!.getAttribute('data-mode')).toBe('choose');
+    // the equation stays a divide equation
+    expect(q(r, 'cart-eq')!.textContent).toContain(':');
+  });
+
+  it('choose mode also for the golden-apple recovery variant and a spec step of fact-choose', () => {
+    const rec: FactSpec = { ...divideSpec(7, 8), variant: 'recovery' };
+    const r1 = rig('fact-missing');
+    start(r1, rec);
+    expect(q(r1, 'fact-opt-0')).not.toBeNull();
+    const byStep: FactSpec = { ...divideSpec(7, 8), step: 'fact-choose' };
+    const r2 = rig('fact-missing');
+    start(r2, byStep);
+    expect(q(r2, 'fact-opt-0')).not.toBeNull();
+  });
+
+  it('math rows are LTR and isolated, and the colon never leaves its place', () => {
+    const { r } = startDivide(divideSpec(6, 9), 'keypad');
+    const eq = q(r, 'cart-eq')!;
+    expect(eq.getAttribute('dir')).toBe('ltr');
+    expect(readFileSync('src/ui/screens/math/cart.css', 'utf8')).toMatch(/\.cart-eq\s*\{[^}]*unicode-bidi\s*:\s*isolate/);
+    // every sign and number is its own part, never one string with spaces ("42 : 6")
+    for (const p of eq.querySelectorAll('[data-part]')) expect(p.textContent).not.toMatch(/\s/);
+  });
+
+  it('never a focusable input; no Latin letters in text or labels (both modes)', () => {
+    for (const mode of ['keypad', 'choose'] as const) {
+      const { r } = startDivide(divideSpec(8, 9), mode);
+      expect(r.stage.querySelector('input, textarea, select, [contenteditable]')).toBeNull();
+      for (const el of r.stage.querySelectorAll('button')) expect(el.getAttribute('tabindex')).toBe('-1');
+      expect(r.stage.textContent).not.toMatch(/[A-Za-z]/);
+      for (const el of r.stage.querySelectorAll('*')) {
+        for (const name of ['aria-label', 'title', 'alt', 'placeholder']) expect(el.getAttribute(name) ?? '').not.toMatch(/[A-Za-z]/);
+      }
+    }
+  });
+});
+
+describe('divide: screen-reader labels', () => {
+  it('the exact Hebrew sentence', () => {
+    expect(MATH_CART.askDivide(42, 6)).toBe('42 חלקי 6 שווה כמה');
+  });
+
+  it('the spoken equation follows the visual order: product, חלקי, shown, שווה, כמה', () => {
+    for (const [a, b] of allPairs()) {
+      for (const hidden of ['a', 'b'] as const) {
+        const s = divideSpec(a, b, hidden);
+        const { r } = startDivide(s, 'keypad');
+        const shown = hidden === 'a' ? s.b : s.a;
+        const label = q(r, 'cart-eq')!.getAttribute('aria-label')!;
+        expect(label.split(' ')).toEqual([String(s.product), 'חלקי', String(shown), 'שווה', 'כמה']);
+        expect(q(r, 'cart-eq')!.getAttribute('role')).toBe('img');
+        r.stage.remove();
+      }
+    }
+  });
+
+  it('the answer slot and the blocks have labels; the blocks say their number', () => {
+    const s = divideSpec(6, 8);
+    const { r } = startDivide(s, 'choose');
+    expect(q(r, 'cart-answer')!.getAttribute('aria-label')).toBe(MATH_CART.answerSlot);
+    expect(q(r, 'cart-answer')!.getAttribute('role')).toBe('textbox');
+    expect(q(r, 'cart-answer')!.getAttribute('aria-readonly')).toBe('true');
+    s.options!.forEach((v, i) => {
+      expect(q(r, `fact-opt-${i}`)!.getAttribute('aria-label')).toBe(MATH_CART.option(v));
+    });
+  });
+
+  it('the same label in both modes, the decorative parts are hidden from readers', () => {
+    const s = divideSpec(9, 7);
+    const a = startDivide(s, 'keypad').r;
+    const b = startDivide(s, 'choose').r;
+    expect(q(a, 'cart-eq')!.getAttribute('aria-label')).toBe(q(b, 'cart-eq')!.getAttribute('aria-label'));
+    for (const el of a.stage.querySelectorAll('.cart-rails, .cart-wind, .cart-sparks')) expect(el.getAttribute('aria-hidden')).toBe('true');
+  });
+});
+
+describe('divide: keypad mode', () => {
+  it('typing the answer and ✔ finishes correct once, with entry(true)', () => {
+    for (const [a, b] of allPairs()) {
+      const s = divideSpec(a, b);
+      const { r, ui } = startDivide(s, 'keypad');
+      keys(ui, String(s.answer));
+      expect(q(r, 'cart-answer')!.textContent).toBe(String(s.answer));
+      expect(r.finish).not.toHaveBeenCalled();
+      ui.onKey('ok');
+      expect(r.finish).toHaveBeenCalledTimes(1);
+      expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: true, revealed: false });
+      expect(r.entry).toHaveBeenCalledWith(true);
+      r.stage.remove();
+    }
+  });
+
+  it('a wrong value is a miss at once with the expected answer revealed in the slot', () => {
+    const s = divideSpec(7, 8);
+    const { r, ui } = startDivide(s, 'keypad');
+    keys(ui, String(s.answer + 1));
+    ui.onKey('ok');
+    expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: false, revealed: false, expected: String(s.answer) });
+    expect(r.entry).toHaveBeenCalledWith(false);
+    expect(q(r, 'cart-answer')!.textContent).toBe(String(s.answer));
+    expect(q(r, 'cart-answer')!.classList.contains('is-reveal')).toBe(true);
+  });
+
+  it('typing the divisor that is on screen (the classic slip) is a miss', () => {
+    const s = divideSpec(6, 7, 'a');
+    const { r, ui } = startDivide(s, 'keypad');
+    keys(ui, String(s.b));
+    ui.onKey('ok');
+    expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: false });
+  });
+
+  it('⌫, empty ✔, leading zero, three-digit limit and input after the end', () => {
+    const s = divideSpec(6, 7);
+    const { r, ui } = startDivide(s, 'keypad');
+    ui.onKey('ok');
+    expect(r.finish).not.toHaveBeenCalled();
+    keys(ui, '9');
+    ui.onKey('back');
+    expect(q(r, 'cart-answer')!.textContent).toBe('');
+    keys(ui, '1234');
+    expect(q(r, 'cart-answer')!.textContent).toBe('123');
+    ui.onKey('back'); ui.onKey('back'); ui.onKey('back');
+    keys(ui, `0${s.answer}`);
+    ui.onKey('ok');
+    expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: true });
+    keys(ui, '5');
+    expect(q(r, 'cart-answer')!.textContent).toBe(`0${s.answer}`); // typing after the end changes nothing
+  });
+
+  it('real-tap solution: solution() taps finish correct, for every fact and both hidden sides', () => {
+    for (const [a, b] of allPairs()) {
+      for (const hidden of ['a', 'b'] as const) {
+        const s = divideSpec(a, b, hidden);
+        const { r, ui } = startDivide(s, 'keypad');
+        keys(ui, '7'); // junk typed first: the solution clears it
+        const taps = ui.solution();
+        expect(taps.every((t) => /^mkey-/.test(t.testid))).toBe(true);
+        expect(taps[taps.length - 1]).toEqual({ testid: 'mkey-ok' });
+        for (const t of taps) tap(r, ui, t);
+        expect(r.finish, `${a}x${b} ${hidden}`).toHaveBeenCalledTimes(1);
+        expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: true });
+        r.stage.remove();
+      }
+    }
+  });
+
+  it('real-tap wrong: wrongTap() is a wrong digit, then ✔ commits it as a miss', () => {
+    for (const [a, b] of allPairs()) {
+      const s = divideSpec(a, b);
+      const { r, ui } = startDivide(s, 'keypad');
+      let guard = 0;
+      while (r.finish.mock.calls.length === 0 && guard < 6) {
+        const w = ui.wrongTap();
+        expect(w).not.toBeNull();
+        tap(r, ui, w!);
+        guard += 1;
+      }
+      expect(r.finish).toHaveBeenCalledTimes(1);
+      expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: false });
+      expect(ui.wrongTap()).toBeNull();
+      expect(ui.solution()).toEqual([]);
+      r.stage.remove();
+    }
+  });
+
+  it('autoAnswer(true / false) reaches the right and the wrong finish', () => {
+    const s = divideSpec(8, 6);
+    const good = startDivide(s, 'keypad');
+    good.ui.autoAnswer(true);
+    expect(good.r.finish.mock.calls[0]![0]).toMatchObject({ correct: true });
+    const bad = startDivide(s, 'keypad');
+    bad.ui.autoAnswer(false);
+    expect(bad.r.finish.mock.calls[0]![0]).toMatchObject({ correct: false, expected: String(s.answer) });
+  });
+
+  it('uses ctx.math.check for the verdict (a checker that says wrong wins over a matching digit)', () => {
+    const s = divideSpec(6, 7);
+    const { r, ui } = startDivide(s, 'keypad');
+    (r.ctx.math as { check: unknown }).check = () => ({ verdict: 'wrong', expected: String(s.answer), misconception: 'other' });
+    keys(ui, String(s.answer));
+    ui.onKey('ok');
+    expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: false, misconception: 'other' });
+  });
+});
+
+describe('divide: choose mode', () => {
+  it('a right block finishes correct once and fills the slot', () => {
+    for (const [a, b] of allPairs()) {
+      const s = divideSpec(a, b);
+      const { r, ui } = startDivide(s, 'choose');
+      q<HTMLButtonElement>(r, `fact-opt-${s.options!.indexOf(s.answer)}`)!.click();
+      expect(r.finish).toHaveBeenCalledTimes(1);
+      expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: true });
+      expect(q(r, 'cart-answer')!.textContent).toBe(String(s.answer));
+      ui.onKey('ok'); // keypad keys do nothing in the tile form
+      expect(r.finish).toHaveBeenCalledTimes(1);
+      r.stage.remove();
+    }
+  });
+
+  it('every wrong block is a miss at once: it is marked and the right block is shown', () => {
+    for (let seed = 1; seed < 6; seed += 1) {
+      const s = divideSpec(6 + (seed % 3), 7);
+      s.options!.forEach((v, i) => {
+        if (v === s.answer) return;
+        const { r } = startDivide(s, 'choose');
+        const el = q<HTMLButtonElement>(r, `fact-opt-${i}`)!;
+        el.click();
+        expect(r.finish.mock.calls[0]![0]).toMatchObject({ correct: false, expected: String(s.answer) });
+        expect(el.classList.contains('is-wrong')).toBe(true);
+        expect(q(r, `fact-opt-${s.options!.indexOf(s.answer)}`)!.classList.contains('is-answer')).toBe(true);
+        // further taps are ignored
+        q<HTMLButtonElement>(r, `fact-opt-${s.options!.indexOf(s.answer)}`)!.click();
+        expect(r.finish).toHaveBeenCalledTimes(1);
+        r.stage.remove();
+      });
+    }
+  });
+
+  it('real-tap solution and wrongTap are block taps', () => {
+    for (const [a, b] of allPairs()) {
+      const s = divideSpec(a, b);
+      const ok = startDivide(s, 'choose');
+      expect(ok.ui.solution()).toEqual([{ testid: `fact-opt-${s.options!.indexOf(s.answer)}` }]);
+      for (const t of ok.ui.solution()) tap(ok.r, ok.ui, t);
+      expect(ok.r.finish.mock.calls[0]![0]).toMatchObject({ correct: true });
+
+      const bad = startDivide(s, 'choose');
+      const w = bad.ui.wrongTap()!;
+      expect(Number(q(bad.r, w.testid)!.textContent)).not.toBe(s.answer);
+      tap(bad.r, bad.ui, w);
+      expect(bad.r.finish.mock.calls[0]![0]).toMatchObject({ correct: false });
+    }
+  });
+
+  it('autoAnswer picks the right / a wrong block', () => {
+    const s = divideSpec(9, 8);
+    const g = startDivide(s, 'choose');
+    g.ui.autoAnswer(true);
+    expect(g.r.finish.mock.calls[0]![0]).toMatchObject({ correct: true });
+    const b = startDivide(s, 'choose');
+    b.ui.autoAnswer(false);
+    expect(b.r.finish.mock.calls[0]![0]).toMatchObject({ correct: false });
+  });
+});
+
+describe('divide: the cart ride', () => {
+  it('a right divide answer speeds the cart up and lays rails like every other form', () => {
+    const first = startDivide(divideSpec(6, 7), 'keypad');
+    first.ui.autoAnswer(true);
+    expect(q(first.r, 'cart')!.getAttribute('data-speed')).toBe('1.3');
+    expect(q(first.r, 'cart-rails')!.getAttribute('data-rails')).toBe('3');
+    expect(first.r.sfx).toHaveBeenCalledWith('cart-whistle');
+    first.ui.dispose();
+    // the next game, a multiplication fact, continues the ride
+    const r2 = rig('fact-choose', 2000);
+    const ui2 = start(r2, spec(3, 4, 'fact-choose'));
+    expect(q(r2, 'cart')!.getAttribute('data-speed')).toBe('1.3');
+    ui2.autoAnswer(true);
+    expect(q(r2, 'cart')!.getAttribute('data-speed')).toBe('1.6');
+  });
+
+  it('a wrong divide answer brakes the cart', () => {
+    const s = divideSpec(6, 7);
+    const a = startDivide(s, 'keypad');
+    a.ui.autoAnswer(true);
+    a.ui.dispose();
+    const b = rig('fact-missing', 1500);
+    const ui = start(b, divideSpec(7, 8));
+    ui.autoAnswer(false);
+    expect(b.sfx).toHaveBeenCalledWith('cart-brake');
+    expect(q(b, 'cart')!.getAttribute('data-speed')).toBe('1.0');
+    expect(cartRideStreak(1600)).toBe(0);
+  });
+
+  it('dispose() removes the game and leaves no timers', () => {
+    vi.useFakeTimers();
+    try {
+      const { r, ui } = startDivide(divideSpec(6, 7), 'keypad');
+      ui.autoAnswer(true);
+      ui.dispose();
+      expect(r.stage.querySelector('.cart-game')).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

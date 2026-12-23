@@ -22,6 +22,8 @@ const BIOME_LEVELS: Record<MathBiomeId, MathLevelId[]> = {
   valley: ['add.6', 'sub.5', 'sub.6'],
   towers: ['mul.1', 'mul.2', 'mul.3', 'mul.4'],
   wells: ['cmp.1', 'cmp.2', 'cmp.3', 'cmp.4', 'fadd.1', 'fadd.2', 'fadd.3'],
+  // phase 2 biomes: not in the phase-1 fixture catalog
+  falls: [], farm: [], temple: [], village: [],
 };
 
 export const TEST_MATH_BIOMES: MathBiomeDef[] = [
@@ -133,6 +135,7 @@ export function specExpectedMs(ex: ExerciseSpec | MathExerciseSpec): number {
     case 'tower': return 6_000 + 5_000 * ex.digitsWritten + 3_000 * ex.regroupings;
     case 'compare': return 8_000;
     case 'well': return 15_000 + (ex.form === 'mixed' ? 8_000 : 0);
+    default: return 15_000; // phase-2 games (their expected times come with task C-TIMER)
   }
 }
 

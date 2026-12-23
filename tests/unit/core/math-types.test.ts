@@ -10,7 +10,8 @@ import {
 import type {
   AnyBiomeId, BiomeId, BlockId, ColumnSpec, CompareSpec, ExerciseContext, ExerciseOutcome, FactItemId, FactSpec,
   IslandState, MathAnswer, MathBiomeId, MathCheck, MathExerciseSpec, MathGameKind, MathItem, MathItemId,
-  MathLevelId, MathLevelItemId, MathTimerKey, NightState, SaveState, SaveStateV1, Settings, TimerKey, TowerSpec,
+  MathLevelId, MathLevelItemId, MathTimerKey, NightState, SaveState, SaveStateV1, SaveStateV2, Settings, TimerKey, TowerSpec,
+  TableState, CitadelState, MathGatesState,
   VerticalSpec, WellSpec,
 } from '../../../src/core/types';
 import type {
@@ -71,10 +72,14 @@ describe('unions widened for the math island', () => {
   });
 });
 
-describe('save v2 shape', () => {
+describe('save v3 shape', () => {
   it('SaveState is IslandState plus the shared fields', () => {
     expectTypeOf<SaveState>().toExtend<IslandState>();
-    expectTypeOf<SaveState['version']>().toEqualTypeOf<2>();
+    expectTypeOf<SaveState['version']>().toEqualTypeOf<3>();
+    expectTypeOf<SaveStateV2['version']>().toEqualTypeOf<2>();
+    expectTypeOf<SaveState['table']>().toEqualTypeOf<TableState>();
+    expectTypeOf<SaveState['citadel']>().toEqualTypeOf<CitadelState>();
+    expectTypeOf<SaveState['mathGates']>().toEqualTypeOf<MathGatesState>();
     expectTypeOf<SaveStateV1['version']>().toEqualTypeOf<1>();
     expectTypeOf<SaveState['night']>().toEqualTypeOf<NightState>();
     expectTypeOf<NightState['fast']>().toEqualTypeOf<string[]>();
@@ -98,11 +103,11 @@ describe('save v2 shape', () => {
 describe('math exercise specs', () => {
   it('each game narrows to its spec type', () => {
     expectTypeOf<Extract<MathExerciseSpec, { game: 'column' }>>().toEqualTypeOf<ColumnSpec>();
-    expectTypeOf<MathGameKind>().toEqualTypeOf<'column' | 'fact' | 'tower' | 'compare' | 'well'>();
+    expectTypeOf<MathGameKind>().toEqualTypeOf<'column' | 'fact' | 'tower' | 'compare' | 'well' | 'order' | 'table' | 'rect' | 'poly' | 'ops' | 'round' | 'word'>();
     expectTypeOf<VerticalSpec>().toEqualTypeOf<ColumnSpec | TowerSpec>();
-    expectTypeOf<FactSpec['form']>().toEqualTypeOf<'choose' | 'type' | 'missing'>();
+    expectTypeOf<FactSpec['form']>().toEqualTypeOf<'choose' | 'type' | 'missing' | 'divide'>();
     expectTypeOf<CompareSpec['answer']>().toEqualTypeOf<'left' | 'right' | 'equal'>();
-    expectTypeOf<WellSpec['fields']>().toEqualTypeOf<('whole' | 'n' | 'd')[]>();
+    expectTypeOf<WellSpec['fields']>().toEqualTypeOf<('whole' | 'n' | 'd' | 'an' | 'ad' | 'bn' | 'bd')[]>();
   });
 
   it('a hand-written spec of every game satisfies the contract', () => {

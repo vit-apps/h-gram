@@ -7,7 +7,8 @@ import {
 import { createStore } from '../../../src/app/store';
 import { createRng } from '../../../src/core/rng';
 import { createInitialState } from '../../../src/core/state';
-import type { MathExerciseSpec, MathOutcome } from '../../../src/core/types';
+import type { MathExerciseSpec, MathOutcome, Misconception } from '../../../src/core/types';
+import { MATH_FEEDBACK } from '../../../src/i18n/math/feedback';
 import { MATH_OVERLAY } from '../../../src/i18n/math/overlay';
 import { expectedText, mathGameFailed, runMathOverlay } from '../../../src/ui/screens/math/overlay';
 import type { MathGameEnv, MathGameRegistry, MathGameUi, KeypadKey } from '../../../src/ui/screens/math/game-api';
@@ -72,6 +73,18 @@ const SPEC = {
   wellWhole: { ...base, itemId: 'm-fadd.2', game: 'well', timerKey: 'frac-add', a: { n: 3, d: 8 }, b: { n: 5, d: 8 }, sum: { n: 8, d: 8 }, form: 'fraction-or-whole', reduce: true, expected: { whole: 1, n: 0, d: 8 }, fields: ['n', 'd'] },
 } satisfies Record<string, MathExerciseSpec>;
 
+/** Phase 2 specs (just enough for the host: its texts come from each game's meta). */
+const p2 = (s: object): MathExerciseSpec => s as unknown as MathExerciseSpec;
+const NUM = (answer: number) => ({ kind: 'number', key: 'k', answer });
+const SPEC2 = {
+  order: p2({ ...base, itemId: 'm-cmp.8', game: 'order', timerKey: 'frac-order', items: [{ n: 1, d: 2 }, { n: 1, d: 4 }, { n: 3, d: 4 }, { n: 1, d: 8 }], answer: [3, 1, 0, 2] }),
+  rect: p2({ ...base, itemId: 'm-rect.1', game: 'rect', timerKey: 'area-perimeter', shape: 'rect', w: 6, h: 4, unit: 'm', grid: false, labels: [0, 1], given: {}, ask: 'area', parts: [NUM(24)] }),
+  poly: p2({ ...base, itemId: 'm-poly.1', game: 'poly', timerKey: 'polygon', ask: 'diagonals-from', vertices: [], parts: [NUM(3)] }),
+  ops: p2({ ...base, itemId: 'm-ops.1', game: 'ops', timerKey: 'order-ops', tokens: [], nodes: [], root: 0, answer: 14, mode: 'final' }),
+  word: p2({ ...base, itemId: 'm-word.1', game: 'word', timerKey: 'word-problem', story: { template: 'W1', variant: 0, nums: [3, 4], names: [0] }, steps: [], answer: 12, unit: 'cards', parts: [] }),
+  round: p2({ ...base, itemId: 'm-round.1', game: 'round', timerKey: 'rounding', n: 4567, places: [10], parts: [NUM(4570)] }),
+} as const;
+
 interface Fake {
   env: MathGameEnv;
   ui: { [K in keyof MathGameUi]: ReturnType<typeof vi.fn> } & MathGameUi;
@@ -92,7 +105,9 @@ function fakeGames(): { games: MathGameRegistry; made: Fake[]; last(): Fake } {
     made.push({ env, ui: ui as unknown as Fake['ui'], spec });
     return ui;
   };
-  const games = { column: factory, fact: factory, tower: factory, compare: factory, well: factory } as unknown as MathGameRegistry;
+  const games = Object.fromEntries(
+    ['column', 'fact', 'tower', 'compare', 'well', 'order', 'table', 'rect', 'poly', 'ops', 'round', 'word'].map((k) => [k, factory]),
+  ) as unknown as MathGameRegistry;
   return { games, made, last: () => made[made.length - 1]! };
 }
 
@@ -993,5 +1008,162 @@ describe('overlay strings (src/i18n/math/overlay.ts)', () => {
 
   it('never put a spaced number expression in a string (it would render reversed in RTL)', () => {
     for (const s of strings(MATH_OVERLAY)) expect(/\d\s[+×−=/-]\s\d/.test(s)).toBe(false);
+  });
+});
+
+describe('math overlay: the one-line feedback after a miss (U-HOST)', () => {
+  const LINE = 'math-feedback-line';
+  const wrongWith = async (spec: MathExerciseSpec, misconception?: Misconception, opts: Partial<Parameters<typeof runMathOverlay>[3]> = {}) => {
+    const ctx = makeCtx();
+    const run = start(ctx, spec, { context: 'mining', heartsAtStake: true, ...opts });
+    run.fake.last().env.finish({ correct: false, revealed: false, ...(misconception ? { misconception } : {}) });
+    return { ctx, ...run };
+  };
+
+  it('shows the kind line of the misconception after a miss, inside the feedback panel', async () => {
+    await wrongWith(SPEC2.rect, 'area-perimeter-swap');
+    const line = tid(LINE)!;
+    expect(line).not.toBeNull();
+    expect(line.textContent).toBe(MATH_FEEDBACK['area-perimeter-swap']);
+    expect(tid('exercise-feedback')!.contains(line)).toBe(true);
+    expect(tid('exercise-stage')!.contains(line)).toBe(false);
+  });
+
+  it('shows exactly one line, between the right answer and the continue button', async () => {
+    await wrongWith(SPEC.column, 'wrong-operation');
+    expect(root.querySelectorAll(`[data-testid="${LINE}"]`).length).toBe(1);
+    const panel = tid('exercise-feedback')!;
+    const kids = [...panel.children];
+    const iExp = kids.indexOf(tid('exercise-expected')!);
+    const iLine = kids.indexOf(tid(LINE)!);
+    const iBtn = kids.findIndex((k) => k.contains(tid('exercise-continue')));
+    expect(iLine).toBeGreaterThan(iExp);
+    expect(iLine).toBeLessThan(iBtn);
+  });
+
+  it('shows no line after a miss without a misconception', async () => {
+    await wrongWith(SPEC.column);
+    expect(tid('exercise-feedback')).not.toBeNull();
+    expect(tid(LINE)).toBeNull();
+  });
+
+  it('shows no line for a misconception that has no line of its own (the phase 1 tags)', async () => {
+    for (const m of ['forgot-carry', 'smaller-from-larger', 'misaligned', 'forgot-placeholder', 'bigger-denominator-bigger', 'added-denominators', 'other'] as const) {
+      expect(MATH_FEEDBACK[m], m).toBeUndefined();
+      document.body.innerHTML = '';
+      root = document.createElement('div');
+      document.body.appendChild(root);
+      await wrongWith(SPEC.column, m);
+      expect(tid(LINE), m).toBeNull();
+    }
+  });
+
+  it('never shows a line after a right answer', async () => {
+    const ctx = makeCtx();
+    const { fake, p } = start(ctx, SPEC.column, { context: 'mining', heartsAtStake: true });
+    fake.last().env.finish({ correct: true, revealed: false, misconception: 'wrong-operation' });
+    expect(tid(LINE)).toBeNull();
+    expect(tid('exercise-feedback')).toBeNull();
+    await settle();
+    expect((await p).correct).toBe(true);
+  });
+
+  it('never shows a line on a nudge, and a nudge does not end the exercise', async () => {
+    const ctx = makeCtx();
+    const { fake } = start(ctx, SPEC.wellMixed, { context: 'mining', heartsAtStake: true });
+    fake.last().env.nudge('want-mixed');
+    fake.last().env.nudge('want-unit');
+    expect(tid('math-nudge')).not.toBeNull();
+    expect(tid(LINE)).toBeNull();
+    expect(root.textContent).not.toContain(MATH_FEEDBACK['wrong-operation']!);
+    expect(tid('exercise-feedback')).toBeNull();
+    expect(ctx.store.get().hearts).toBe(5);
+  });
+
+  it('a nudge before the miss leaves no trace: the line is the miss\'s own', async () => {
+    const ctx = makeCtx();
+    const { fake } = start(ctx, SPEC.wellMixed, { context: 'mining', heartsAtStake: true });
+    fake.last().env.nudge('want-mixed');
+    fake.last().env.finish({ correct: false, revealed: false });
+    expect(tid(LINE)).toBeNull();
+  });
+
+  it('shows no line after a timeout, even if the game had a misconception in mind', async () => {
+    const ctx = makeCtx();
+    const { fake } = start(ctx, SPEC.fact, { context: 'mining', heartsAtStake: true, timer: { limitMs: 4000, key: 'fact' } as never });
+    fake.last().env.nudge('want-whole');
+    ctx.__clock.advance(4200);
+    await settle(10);
+    expect(tid('exercise-feedback')!.getAttribute('data-reason')).toBe('timeout');
+    expect(tid(LINE)).toBeNull();
+  });
+
+  it('shows the line for a revealed miss too (the child was helped to the end and still missed)', async () => {
+    const ctx = makeCtx();
+    const { fake } = start(ctx, SPEC2.poly, { context: 'mining', heartsAtStake: true });
+    fake.last().env.finish({ correct: false, revealed: true, misconception: 'counted-all' });
+    expect(tid(LINE)!.textContent).toBe(MATH_FEEDBACK['counted-all']);
+  });
+
+  it('only the first finish counts: a later finish cannot change the line', async () => {
+    const ctx = makeCtx();
+    const { fake } = start(ctx, SPEC.column, { context: 'mining', heartsAtStake: true });
+    fake.last().env.finish({ correct: false, revealed: false, misconception: 'wrong-operation' });
+    fake.last().env.finish({ correct: false, revealed: false, misconception: 'zero-times' });
+    expect(tid(LINE)!.textContent).toBe(MATH_FEEDBACK['wrong-operation']);
+  });
+
+  it('works with hearts not at stake, in a boss fight and in the warm-up, next to the other notes', async () => {
+    await wrongWith(SPEC.column, 'zero-times', { context: 'warmup', heartsAtStake: false });
+    expect(tid(LINE)!.textContent).toBe(MATH_FEEDBACK['zero-times']);
+    expect(tid('heart-lost-note')).toBeNull();
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    session.bossFight = { hits: 0, max: 4 };
+    await wrongWith(SPEC.column, 'zero-times', { context: 'boss', heartsAtStake: true, absorbHeartLoss: () => true });
+    expect(tid(LINE)!.textContent).toBe(MATH_FEEDBACK['zero-times']);
+    expect(tid('spark-note')).not.toBeNull();
+  });
+
+  it('the line is plain text: no focus target, no Latin letters, no label', async () => {
+    await wrongWith(SPEC.column, 'wrong-operation');
+    const line = tid(LINE)!;
+    expect(line.querySelector('button, a, input, [tabindex]')).toBeNull();
+    expect(line.hasAttribute('tabindex')).toBe(false);
+    expect(/[A-Za-z]/.test(line.textContent ?? '')).toBe(false);
+  });
+
+  it('does not leak into the next exercise of the round', async () => {
+    const ctx = makeCtx();
+    const a = start(ctx, SPEC.column, { context: 'mining', heartsAtStake: true });
+    a.fake.last().env.finish({ correct: false, revealed: false, misconception: 'wrong-operation' });
+    tid('exercise-continue')!.click();
+    await settle(300);
+    expect(tid('exercise')).toBeNull();
+    const b = start(ctx, SPEC.column, { context: 'mining', heartsAtStake: true });
+    b.fake.last().env.finish({ correct: false, revealed: false });
+    expect(tid(LINE)).toBeNull();
+  });
+
+  it.each(Object.keys(MATH_FEEDBACK) as Misconception[])('renders the line of %s', async (m) => {
+    document.body.innerHTML = '';
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    await wrongWith(SPEC.column, m);
+    expect(tid(LINE)!.textContent).toBe(MATH_FEEDBACK[m]);
+    expect(/[A-Za-z]/.test(root.textContent ?? '')).toBe(false);
+  });
+});
+
+describe('math overlay: the phase 2 games run in the host', () => {
+  it.each(Object.entries(SPEC2))('%s starts, shows a Hebrew instruction and the answer of its own meta after a miss', async (_k, spec) => {
+    const ctx = makeCtx();
+    const { fake } = start(ctx, spec, { context: 'mining', heartsAtStake: true });
+    expect(tid('exercise')!.getAttribute('data-type')).toBe(spec.game);
+    expect(tid('exercise-prompt')!.textContent).toMatch(/[א-ת]/);
+    fake.last().env.finish({ correct: false, revealed: false });
+    expect(tid('exercise-expected')!.getAttribute('data-expected')).toBe(expectedText(spec));
+    expect(/[A-Za-z]/.test(root.textContent ?? '')).toBe(false);
   });
 });

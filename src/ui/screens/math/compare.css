@@ -254,12 +254,135 @@
 .cmp-note:not(:empty) { animation: cmp-note-in 0.3s ease-out both; }
 @keyframes cmp-note-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
 
+/* ───────── phase 2: the ½ line (cmp.6, guided and plain) ───────── */
+
+/* a glowing line across the bar at exactly half its height (the bar's padding is symmetric) */
+.cmp-half {
+  position: absolute;
+  inset-inline: -6px;
+  inset-block-start: 50%;
+  block-size: 4px;
+  margin-block-start: -2px;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--gold-hi);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--edge), 0 0 8px 2px rgba(255, 224, 120, 0.85);
+  animation: cmp-half-glow 1.6s ease-in-out infinite alternate;
+}
+.cmp-half-tag {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 26px;
+  block-size: 24px;
+  padding-inline: 3px;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-clear);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--gold-hi);
+  background: #0b0e14;
+  border: 2px solid var(--gold-hi);
+  border-radius: 3px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+@keyframes cmp-half-glow { from { box-shadow: 0 0 0 1px var(--edge), 0 0 4px 1px rgba(255, 224, 120, 0.5); } to { box-shadow: 0 0 0 1px var(--edge), 0 0 12px 3px rgba(255, 224, 120, 0.95); } }
+
+/* ───────── phase 2: the sign form (cmp.7) ───────── */
+
+/* the whole row is one isolated LTR run: "<" and ">" are mirrored characters, so an RTL run would flip them */
+.cmp-game[data-form="sign"] .cmp-row { direction: ltr; unicode-bidi: isolate; gap: 4px; align-items: center; }
+.cmp-signs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(48px, 52px));
+  gap: 4px;
+  align-self: center;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+/* the fractions are only shown; the child taps the signs */
+.cmp-static { cursor: default; padding-inline: 2px; }
+.cmp-static:active { transform: none; box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge); }
+.cmp-game[data-form="sign"] .cmp-line { inline-size: 40px; }
+.cmp-game[data-form="sign"] .cmp-bar-wrap { inline-size: 48px; }
+
+.cmp-sign-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 64px;
+  min-inline-size: 48px;
+  padding: 0;
+  font-family: var(--font-clear);
+  color: #fff;
+  background-color: var(--stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.12)), var(--stone-tex, none);
+  background-size: auto, 32px 32px;
+  border: 3px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 5px 0 var(--edge);
+  direction: ltr;
+  unicode-bidi: isolate;
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cmp-sign-tile:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 0 2px 0 var(--edge); }
+.cmp-sign-tile:disabled { cursor: default; }
+.cmp-sign-glyph {
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.cmp-sign-tile.is-correct {
+  background-color: var(--green);
+  box-shadow: inset 3px 3px 0 var(--green-hi), inset -3px -3px 0 var(--green-lo), 0 5px 0 var(--edge);
+  animation: cmp-sign-pop 0.45s ease-out both;
+}
+.cmp-sign-tile.is-wrong {
+  background-color: var(--red);
+  box-shadow: inset 3px 3px 0 var(--red-hi), inset -3px -3px 0 var(--red-lo), 0 5px 0 var(--edge);
+  animation: shake 0.5s ease-out;
+}
+/* after a miss the true sign glows gold, the other one rests */
+.cmp-sign-tile.is-truth:not(.is-correct) {
+  box-shadow: inset 3px 3px 0 var(--gold-hi), inset -3px -3px 0 var(--gold-lo), 0 5px 0 var(--edge);
+  animation: cmp-sign-pop 0.45s ease-out both;
+}
+.cmp-sign-tile:disabled:not(.is-truth):not(.is-wrong) { opacity: 0.55; }
+
+/* "3/4 > 5/8": the proof line, one isolated LTR run */
+.cmp-eq-line {
+  min-block-size: 36px;
+  text-align: center;
+  font-family: var(--font-clear);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 36px;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.cmp-eq-line:empty { visibility: hidden; }
+.cmp-eq-line:not(:empty) { animation: cmp-note-in 0.3s ease-out both; }
+
 /* small screens: 360×640 with the header and fuse above must fit without scrolling */
 @media (max-height: 700px) {
   .cmp-game { gap: 6px; --cmp-bar-h: clamp(80px, 15vh, 104px); }
   .cmp-game[data-view="picture"] { --cmp-bar-h: clamp(104px, 20vh, 140px); }
   .cmp-n, .cmp-d { font-size: 40px; }
   .cmp-hint { font-size: 14px; }
+  .cmp-eq-line { font-size: 26px; min-block-size: 30px; line-height: 30px; }
 }
 @media (max-height: 600px) {
   .cmp-game { gap: 4px; --cmp-bar-h: 76px; }

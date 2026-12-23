@@ -14,6 +14,7 @@ import { LEARNED_LEVEL } from './mastery';
 import { isDue } from './scheduler';
 import { BOSS } from './progression';
 import { addInv } from './economy';
+import { cellFact, TABLE } from './fact-table';
 
 /** One slot of a math boss fight: a level of the biome table, or a fact from a group ('any' = any open group). */
 export type MathFightSlot = { level: MathLevelId } | { fact: FactGroup | 'any' };
@@ -28,6 +29,8 @@ export const MATH_BOSS = {
   factGate: { valley: { group: 'C', learned: 6 } } as Partial<Record<MathBiomeId, { group: FactGroup; learned: number }>>,
   /** Fact warm-ups before the fight (minecart charge-up): timed, hearts not at stake, a spark per correct one. */
   warmups: 2,
+  /** Warm-ups once TABLE.bossWarmupRows rows of the multiplication table are crafted (phase 2 §1.8). */
+  warmupsWithTable: 3,
   /** The 6 fight exercises per biome, easy → hard (gameplay §1.4). */
   fight: {
     quarry: [L('add.1'), L('add.2'), F('A'), L('add.3'), L('add.4'), L('add.4')],
@@ -35,6 +38,11 @@ export const MATH_BOSS = {
     valley: [F('C'), L('sub.5'), F('C'), L('add.6'), F('C'), L('sub.6')],
     towers: [F('any'), L('mul.1'), L('mul.2'), L('mul.2'), L('mul.3'), L('mul.4')],
     wells: [L('cmp.2'), L('cmp.3'), L('fadd.1'), L('cmp.4'), L('fadd.2'), L('fadd.3')],
+    // phase 2 (plan 2026-12-23 §A.6, gameplay phase 2 §3.4 translated to the pedagogy ids)
+    falls: [L('fadd.4'), L('fsub.1'), L('cmp.6'), L('fmix.2'), L('fadd.6'), L('cmp.8')],
+    farm: [L('rect.1'), L('rect.2'), L('rect.4'), L('rect.6'), L('rect.7'), L('rect.8')],
+    temple: [L('poly.3'), L('poly.4'), L('poly.5'), L('poly.7'), L('poly.8'), L('poly.9')],
+    village: [L('ops.1'), L('word.1'), L('ops.2'), L('word.3'), L('ops.4'), L('word.5')],
   } as Record<MathBiomeId, readonly MathFightSlot[]>,
   /** The lowest step a fight exercise may have: 'plain' for levels, 'fact-type' for facts (index 1 of each ladder). */
   minFightStep: 1,
@@ -176,9 +184,20 @@ function resolveLevel(def: MathBiomeDef, cat: MathCatalog, wanted: MathLevelId, 
   return own[Math.min(own.length - 1, Math.round((slotIndex * (own.length - 1)) / Math.max(1, slots - 1)))];
 }
 
+/** Rows the child crafted (row 1, the free foundation, never counts). */
+function craftedRows(state: SaveState): number[] {
+  const rows = state.table?.rowsCrafted ?? [];
+  return [...new Set(rows)].filter((r) => Number.isInteger(r) && r >= 2 && r <= 10);
+}
+
+/** Boss warm-up facts: 3 once TABLE.bossWarmupRows rows are crafted (not counting row 1), else 2 (phase 2 §1.8). */
+export function mathWarmupCount(state: SaveState): number {
+  return craftedRows(state).length >= TABLE.bossWarmupRows ? MATH_BOSS.warmupsWithTable : MATH_BOSS.warmups;
+}
+
 /**
- * The math boss: 2 warm-up facts (a due fact first, then the weakest learned fact of any open group) and the
- * biome's 6 fight exercises (§1.4), each at its own step but never easier than plain / fact-type. Fight facts
+ * The math boss: 2 warm-up facts (3 with ≥ 3 crafted table rows; facts of crafted rows first, then a due fact,
+ * then the weakest learned fact of any open group) and the biome's 6 fight exercises (§1.4), each at its own step but never easier than plain / fact-type. Fight facts
  * avoid the warm-up facts and each other. Every ref has its own seed.
  */
 export function mathBossPlan(state: SaveState, cat: MathCatalog, rng: Rng, now: number): { warmups: MathExerciseRef[]; fight: MathExerciseRef[] } {
@@ -188,8 +207,14 @@ export function mathBossPlan(state: SaveState, cat: MathCatalog, rng: Rng, now: 
   const used = new Set<string>();
   const level = (id: string) => state.progress[id]?.level ?? 0;
 
+  // warm-ups: facts of crafted table rows first (any group: a crafted row is known), then the open-group ranking
+  const rowFacts = new Set<string>();
+  for (const r of craftedRows(state)) for (let c = 2; c <= 10; c++) { const f = cellFact(r, c); if (f) rowFacts.add(f); }
+  const ranked = rankedFacts(state, cat, open, now, rng, used);
+  const fromRows = rowFacts.size > 0 ? rankedFacts(state, cat, FACT_GROUPS.order, now, rng, used).filter((f) => rowFacts.has(f.id)) : [];
+  const warmPool = [...fromRows, ...ranked.filter((f) => !rowFacts.has(f.id))];
   const warmups: MathExerciseRef[] = [];
-  for (const f of rankedFacts(state, cat, open, now, rng, used).slice(0, MATH_BOSS.warmups)) {
+  for (const f of warmPool.slice(0, mathWarmupCount(state))) {
     used.add(f.id);
     warmups.push({ itemId: f.id, step: stepAt(f, level(f.id)), seed: newSeed(rng, seeds) });
   }
@@ -212,10 +237,19 @@ export function mathBossPlan(state: SaveState, cat: MathCatalog, rng: Rng, now: 
   return { warmups, fight };
 }
 
+const byOrder = (cat: MathCatalog, ids: readonly MathBiomeId[]): MathBiomeId[] =>
+  [...ids].sort((x, y) => (cat.biomes.find((d) => d.id === x)?.order ?? 0) - (cat.biomes.find((d) => d.id === y)?.order ?? 0));
+
+/** Biomes with `requires` whose every required boss is beaten (the "all of" rule, plan §A.6: village). */
+function requiresMet(cat: MathCatalog, beaten: readonly string[]): MathBiomeId[] {
+  return cat.biomes.filter((d) => (d.requires?.length ?? 0) > 0 && d.requires!.every((r) => beaten.includes(r))).map((d) => d.id);
+}
+
 /**
- * Marks the math island's current boss beaten and opens its `unlocks` (valley → towers AND wells).
- * `current` moves to the first newly opened biome; with nothing new (a fork end) to the other open, unbeaten
- * biome (towers → wells); otherwise it stays. The first win also pays MATH_BOSS.reward; the skin is always ensured.
+ * Marks the math island's current boss beaten and opens its `unlocks` (valley → towers, wells AND temple), plus
+ * every biome whose `requires` are now all beaten (farm + temple → village; the order of the two wins doesn't
+ * matter). `current` moves to the first newly opened biome; with nothing new (a dead end) to an open, unbeaten
+ * biome (first by order); otherwise it stays. The first win also pays MATH_BOSS.reward; the skin is always ensured.
  */
 export function winMathBoss(state: SaveState, cat: MathCatalog): { unlocked: MathBiomeId[]; skin: SkinId } {
   const m = islandOf(state, 'math');
@@ -228,14 +262,13 @@ export function winMathBoss(state: SaveState, cat: MathCatalog): { unlocked: Mat
   const skin: SkinId = def?.rewardSkin ?? 'classic';
   if (!state.skins.includes(skin)) state.skins.push(skin);
 
-  const byOrder = (ids: readonly MathBiomeId[]) =>
-    [...ids].sort((x, y) => (cat.biomes.find((d) => d.id === x)?.order ?? 0) - (cat.biomes.find((d) => d.id === y)?.order ?? 0));
+  const opens = byOrder(cat, [...new Set<MathBiomeId>([...(def?.unlocks ?? []), ...requiresMet(cat, b.bossesBeaten)])]);
   const unlocked: MathBiomeId[] = [];
-  for (const u of byOrder(def?.unlocks ?? [])) {
+  for (const u of opens) {
     if (!b.unlocked.includes(u)) { b.unlocked.push(u); unlocked.push(u); }
   }
-  const next = byOrder(def?.unlocks ?? []).find((u) => !b.bossesBeaten.includes(u))
-    ?? byOrder(b.unlocked as MathBiomeId[]).find((u) => !b.bossesBeaten.includes(u));
+  const next = byOrder(cat, [...unlocked, ...(def?.unlocks ?? [])]).find((u) => !b.bossesBeaten.includes(u))
+    ?? byOrder(cat, b.unlocked as MathBiomeId[]).find((u) => !b.bossesBeaten.includes(u));
   if (next) b.current = next;
 
   if (first) {
@@ -243,6 +276,26 @@ export function winMathBoss(state: SaveState, cat: MathCatalog): { unlocked: Mat
     addInv(state, 'apple', MATH_BOSS.reward.apple);
   }
   return { unlocked, skin };
+}
+
+/**
+ * On load (A2): opens what the beaten bosses open under today's catalog, for saves whose bosses were beaten
+ * before a biome existed (a phase-1 save with valley / wells / towers beaten gets temple / falls / farm, and the
+ * village once farm and temple are beaten). Only adds to `unlocked`: never moves `current`, never pays, never
+ * touches the beaten list. Ids the catalog doesn't know are ignored. Returns the newly opened biomes by order.
+ * Idempotent; works on the parked math island; a never-visited island is left alone.
+ */
+export function reconcileUnlocks(state: SaveState, cat: MathCatalog): MathBiomeId[] {
+  const m = islandOf(state, 'math');
+  if (!m) return [];
+  const b = m.biomes;
+  const known = new Set<string>(cat.biomes.map((d) => d.id));
+  const beaten = b.bossesBeaten.filter((x) => known.has(x));
+  const want = new Set<MathBiomeId>(requiresMet(cat, beaten));
+  for (const id of beaten) for (const u of cat.biomes.find((d) => d.id === id)?.unlocks ?? []) want.add(u);
+  const opened = byOrder(cat, [...want].filter((u) => known.has(u) && !b.unlocked.includes(u)));
+  b.unlocked.push(...opened);
+  return opened;
 }
 
 // ───────────── recovery ─────────────

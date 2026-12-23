@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type {
-  ColumnSpec, CompareSpec, ExerciseContext, ExerciseSpec, ExerciseType, FactSpec, MathExerciseSpec, MathTimerKey,
-  SaveState, TimerKey, TowerSpec, WellSpec,
+  ColumnSpec, CompareSpec, ExerciseContext, ExerciseSpec, ExerciseType, FactSpec, MathExerciseSpec, MathPart, MathTimerKey,
+  OpsSpec, OrderSpec, PolySpec, RectSpec, RoundSpec, SaveState, TableSpec, TimerKey, TowerSpec, WellSpec, WordSpec,
 } from '../../../src/core/types';
 import {
   encounterTimer, expectedMs, initialLimitMs, onTimedWrong, onTimeout, recordTimerSample, TIMER, timedEncounter,
-  limitBaseMs, timerKeyOf, timerLimit, timerStateOf,
+  floorMs, limitBaseMs, pickFastMobs, timerKeyOf, timerLimit, timerStateOf,
 } from '../../../src/core/timer';
 import { state } from './fixtures';
 
@@ -42,6 +42,57 @@ function well(form: WellSpec['form']): WellSpec {
     expected: { whole: 0, n: 5, d: 8 }, fields: form === 'mixed' ? ['whole', 'n', 'd'] : ['n', 'd'],
   };
 }
+// phase-2 specs (math-types.ts shapes)
+const p2 = (itemId: string) => ({ itemId: itemId as never, step: 'plain' as const, seed: 1 });
+function order(n: number): OrderSpec {
+  const items = Array.from({ length: n }, (_, i) => ({ n: i + 1, d: 9 }));
+  return { ...p2('m-cmp.8'), game: 'order', timerKey: 'frac-order', items, answer: items.map((_, i) => i) };
+}
+function convert(): WellSpec {
+  return {
+    ...p2('m-fmix.1'), game: 'well', timerKey: 'frac-convert', op: 'convert', a: { n: 11, d: 4 }, b: { n: 0, d: 4 }, sum: { n: 11, d: 4 },
+    form: 'mixed', reduce: false, expected: { whole: 2, n: 3, d: 4 }, fields: ['whole', 'n', 'd'],
+  };
+}
+function roundEx(places: RoundSpec['places'], product?: [number, number]): RoundSpec {
+  return {
+    ...p2('m-round.1'), game: 'round', timerKey: 'rounding', n: 69794, places, product,
+    parts: places.map((p) => ({ kind: 'number' as const, key: `p${p}`, answer: 1 })),
+  };
+}
+function rect(kinds: ('number' | 'tile')[], grid = false, w = 6, h = 2): RectSpec {
+  return {
+    ...p2('m-rect.4'), game: 'rect', timerKey: 'area-perimeter', shape: 'rect', w, h, unit: 'cm', grid, labels: [0, 1],
+    given: {}, ask: 'both',
+    parts: kinds.map((k, i) => (k === 'number'
+      ? { kind: 'number' as const, key: `n${i}`, answer: 12 }
+      : { kind: 'tile' as const, key: `t${i}`, options: [{ math: '6 × 2' }, { math: '6 + 2' }], answer: 0 })),
+  };
+}
+function poly(parts: MathPart[]): PolySpec {
+  return { ...p2('m-poly.3'), game: 'poly', timerKey: 'polygon', ask: 'is-diagonal', vertices: [[0, 0], [4, 0], [4, 4], [0, 4]], parts };
+}
+function ops(values: number[], mode: OpsSpec['mode'] = 'step'): OpsSpec {
+  return {
+    ...p2('m-ops.1'), game: 'ops', timerKey: 'order-ops', tokens: [], mode, root: values.length - 1,
+    answer: values.at(-1) ?? 0,
+    nodes: values.map((value, id) => ({ id, op: '+' as const, left: { leaf: 0 }, right: { leaf: 2 }, value })),
+  };
+}
+function wordProblem(steps: WordSpec['steps']): WordSpec {
+  return {
+    ...p2('m-word.1'), game: 'word', timerKey: 'word-problem', story: { template: 'W1', variant: 0, nums: [], names: [] },
+    steps, answer: steps.at(-1)?.result ?? 0, unit: 'cards', parts: [{ kind: 'number', key: 'answer', answer: 0 }],
+  };
+}
+function table(blanks: number): TableSpec {
+  return {
+    itemId: 'f-3x7', step: 'fact-type', seed: 1, game: 'table', timerKey: 'table', form: 'row', rows: [3],
+    cols: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], blanks: Array.from({ length: blanks }, (_, i) => [3, i + 2] as [number, number]),
+    answers: Array.from({ length: blanks }, (_, i) => 3 * (i + 2)),
+  };
+}
+
 function wordEx(type: ExerciseType): ExerciseSpec {
   return { type, itemId: 'w-x', answer: 'א', speak: true } as unknown as ExerciseSpec;
 }
@@ -60,6 +111,15 @@ const SAMPLE: Record<TimerKey, ExerciseSpec | MathExerciseSpec> = {
   'vertical-mul': tower(3, 1),
   'frac-compare': compare(),
   'frac-add': well('fraction'),
+  // phase 2 keys: one real spec per game, at a typical size
+  'frac-order': order(4),
+  'frac-convert': convert(),
+  rounding: roundEx([10]),
+  'area-perimeter': rect(['number']),
+  polygon: poly([{ kind: 'tile', key: 'verdict', options: [{ term: 'yes' }, { term: 'no' }], answer: 0 }]),
+  'order-ops': ops([28, 33]),
+  'word-problem': wordProblem([{ op: '-', a: 2265, b: 879, result: 1386 }, { op: '+', a: 1386, b: 687, result: 2073 }]),
+  table: table(3),
 };
 const ALL_KEYS = Object.keys(TIMER.table) as TimerKey[];
 
@@ -68,7 +128,8 @@ const correct = (s: SaveState, ex: ExerciseSpec | MathExerciseSpec, ms: number, 
 
 describe('timer: keys and the §4.2 table', () => {
   it('the table covers every word exercise type and every math key', () => {
-    const math: MathTimerKey[] = ['fact', 'vertical-add', 'vertical-sub', 'vertical-mul', 'frac-compare', 'frac-add'];
+    const math: MathTimerKey[] = ['fact', 'vertical-add', 'vertical-sub', 'vertical-mul', 'frac-compare', 'frac-add',
+      'frac-order', 'frac-convert', 'rounding', 'area-perimeter', 'polygon', 'order-ops', 'word-problem', 'table'];
     expect(new Set(ALL_KEYS)).toEqual(new Set<TimerKey>([...WORD_TYPES, ...math]));
   });
 
@@ -498,5 +559,119 @@ describe('timer: which encounters are timed', () => {
     expect(encounterTimer(s, fact(), 'mob')).toBeNull(); // f-3x7 is not a fast mob
     s.night = { active: true, mobs: ['f-3x7'], lastNightDay: '2026-12-13', pendingMisses: [], fast: ['f-3x7'] };
     expect(encounterTimer(s, fact(), 'mob')).toEqual({ key: 'fact', limitMs: 20 * S });
+  });
+});
+
+// ───────────── phase 2 (C-RULES: gameplay phase 2 §3.4, pedagogy §9 R-GD2) ─────────────
+
+describe('timer: the phase-2 games', () => {
+  const PHASE2: TimerKey[] = ['frac-order', 'frac-convert', 'rounding', 'area-perimeter', 'polygon', 'order-ops', 'word-problem', 'table'];
+
+  it('every key has a real sample that maps to it (no stand-ins left)', () => {
+    for (const k of ALL_KEYS) expect(timerKeyOf(SAMPLE[k]), k).toBe(k);
+  });
+
+  it('the rows: minInitial and floor of gameplay §3.4 (story 90/45, ops 45/25, area 40/15, beams 30/10, rounding 25/8, order 35/12)', () => {
+    const want: Partial<Record<TimerKey, [number, number]>> = {
+      'word-problem': [90, 45], 'order-ops': [45, 25], 'area-perimeter': [40, 15], polygon: [30, 10], rounding: [25, 8],
+      'frac-order': [35, 12], 'frac-convert': [45, 15], table: [60, 20],
+    };
+    for (const k of PHASE2) {
+      const [mi, fl] = want[k]!;
+      expect([TIMER.table[k].minInitialMs, TIMER.table[k].floorMs], k).toEqual([mi * S, fl * S]);
+    }
+  });
+
+  it.each<[string, ExerciseSpec | MathExerciseSpec, number, number]>([
+    // [label, spec, expected s, initial s]
+    ['order of 4 fractions: 4 s + 3 s per item', order(4), 16, 48],
+    ['order of 3 fractions', order(3), 13, 39],
+    ['improper → mixed: the base only', convert(), 12, 45],
+    ['rounding to one place: 2 s + 6 s per field', roundEx([10]), 8, 25],
+    ['the TP table, 4 places', roundEx([10, 100, 1000, 10000]), 26, 78],
+    ['a product estimate adds 6 s', roundEx([100], [676, 83]), 14, 42],
+    ['area from labels: 8 s + 6 s per number', rect(['number']), 14, 42],
+    ['rect.4 both: 2 exercise tiles, 2 numbers, 2 unit tiles', rect(['tile', 'number', 'tile', 'tile', 'number', 'tile']), 32, 96],
+    ['a grid adds 1 s per unit of width + height', rect(['number'], true, 4, 3), 21, 63],
+    ['is it a diagonal: 5 s + 5 s per tile', poly([{ kind: 'tile', key: 'v', options: [], answer: 0 }]), 10, 30],
+    ['all diagonals from a vertex of an octagon: 4 s per beam + the count',
+      poly([{ kind: 'vertex-set', key: 'b', answer: [2, 3, 4, 5, 6] }, { kind: 'number', key: 'n', answer: 5 }]), 30, 90],
+    ['split a hexagon: one vertex pair', poly([{ kind: 'vertex-pair', key: 's', valid: [[0, 2]] }]), 13, 39],
+    ['ops.1, two steps: 4 s + per node 6 s + 1.5 s per digit', ops([28, 33]), 22, 66],
+    ['ops.5, four steps', ops([30, 6, 50, 56]), 4 + 4 * 6 + 7 * 1.5, 115.5],
+    ['W1 give and get: 20 s reading + per step 15 s + 3 s per result digit',
+      wordProblem([{ op: '-', a: 2265, b: 879, result: 1386 }, { op: '+', a: 1386, b: 687, result: 2073 }]), 74, 222],
+    ['W2 rows 84 × 23: + 4 s per digit pair of a 2-digit multiplier',
+      wordProblem([{ op: '×', a: 84, b: 23, result: 1932 }]), 20 + 15 + 12 + 16, 189],
+    ['W5 equal groups 2,800 : 40: + 5 s for a division', wordProblem([{ op: ':', a: 2800, b: 40, result: 70 }]), 20 + 15 + 6 + 5, 138],
+    ['table row: 4 s + 5 s per blank', table(3), 19, 60],
+    ['table window, 4 blanks', table(4), 24, 72],
+  ])('%s', (_label, ex, expSec, initSec) => {
+    expect(expectedMs(ex)).toBeCloseTo(expSec * S, 6);
+    expect(initialLimitMs(ex)).toBe(Math.round(initSec * S));
+  });
+
+  it('extended phase-1 forms: a mixed first operand (fadd.6) and the picture fields (fadd.4) take longer; an estimate adds 5 s', () => {
+    const plainWell = well('fraction');
+    expect(expectedMs({ ...plainWell, aWhole: 2 })).toBe(expectedMs(plainWell) + TIMER.mixedExtraMs);
+    expect(expectedMs({ ...plainWell, ask: 'picture', fields: ['an', 'ad', 'bn', 'bd', 'n', 'd'] })).toBe(expectedMs(plainWell) + 4 * TIMER.perWellFieldMs);
+    expect(expectedMs({ ...well('fraction'), op: '-' })).toBe(expectedMs(plainWell));
+    const t = tower(3, 1);
+    expect(expectedMs({ ...t, estimate: { value: 56000, factors: [700, 80], options: [56000, 5600, 560000] } })).toBe(expectedMs(t) + TIMER.estimateMs);
+    // the phase-1 numbers stay
+    expect(initialLimitMs(well('mixed'))).toBe(69 * S);
+    expect(initialLimitMs(fact('divide'))).toBe(20 * S);
+  });
+
+  it('damaged phase-2 specs never give NaN or a limit below the minimum', () => {
+    const broken: (ExerciseSpec | MathExerciseSpec)[] = [
+      { ...order(4), items: undefined as never },
+      { ...rect(['number']), parts: undefined as never, w: NaN },
+      { ...poly([]), parts: [{ kind: 'vertex-set', key: 'x', answer: undefined as never }] },
+      { ...ops([1]), nodes: undefined as never },
+      { ...wordProblem([]), steps: [{ op: '×', a: NaN, b: -3, result: Infinity }] },
+      { ...table(0), blanks: undefined as never },
+      { ...roundEx([]), parts: undefined as never },
+    ];
+    for (const ex of broken) {
+      const key = timerKeyOf(ex);
+      expect(Number.isFinite(expectedMs(ex)), key).toBe(true);
+      expect(initialLimitMs(ex), key).toBeGreaterThanOrEqual(TIMER.table[key].minInitialMs);
+    }
+  });
+
+  it('property: for every key and any adaptation, the limit stays within [floor (+comfort), initial]', () => {
+    for (const k of ALL_KEYS) {
+      const ex = SAMPLE[k];
+      const s = state();
+      for (let i = 0; i < 30; i++) correct(s, ex, 0.01 * S);
+      const low = timerLimit(s, ex);
+      expect(low, k).toBeGreaterThanOrEqual(TIMER.table[k].floorMs + (TIMER.table[k].floorMs <= 10 * S ? TIMER.comfortMs : 0));
+      expect(low, k).toBeLessThanOrEqual(initialLimitMs(ex));
+      for (let i = 0; i < 5; i++) onTimeout(s, k);
+      expect(timerLimit(s, ex), k).toBe(initialLimitMs(ex));
+    }
+  });
+
+  it('the floors are reachable for a fast child on every phase-2 key except the generous story (it never drops below 45 s)', () => {
+    for (const k of PHASE2) {
+      const ex = SAMPLE[k];
+      expect(floorMs(k), k).toBeLessThan(initialLimitMs(ex));
+    }
+  });
+
+  it('story problems are never fast night creatures (too long for a fuse in the dark)', () => {
+    const s = state();
+    const day = '2026-12-20';
+    s.night = { active: true, mobs: [], lastNightDay: '2026-12-19', pendingMisses: [], fast: [] };
+    const words = Array.from({ length: 6 }, (_, i) => `m-word.${i + 1}`);
+    for (const id of words) s.progress[id] = { level: 2, box: 1, due: 0, streak: 0, seen: 4, correct: 4, wrong: 0, lastSeen: 0 };
+    expect(pickFastMobs(s, words, day)).toEqual([]);
+    for (let d = 1; d <= 28; d++) {
+      const dd = `2026-12-${String(d).padStart(2, '0')}`;
+      expect(pickFastMobs(s, words, dd), dd).toEqual([]);
+    }
+    s.progress['m-ops.1'] = { level: 1, box: 0, due: 0, streak: 0, seen: 1, correct: 1, wrong: 0, lastSeen: 0 };
+    expect(pickFastMobs(s, [...words, 'm-ops.1'], day)).toEqual(['m-ops.1']);
   });
 });

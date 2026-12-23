@@ -71,9 +71,9 @@ describe('genFact: every fact × every step × 500 seeds', () => {
     });
   });
 
-  it('form follows the step', () => {
-    const want: Record<FactStep, FactSpec['form']> = { 'fact-choose': 'choose', 'fact-type': 'type', 'fact-missing': 'missing' };
-    forAll((spec, _item, step) => expect(spec.form).toBe(want[step]));
+  it('form follows the step (fact-missing also draws the phase-2 divide form, plan 2026-12-23 decision 11)', () => {
+    const want: Record<FactStep, FactSpec['form'][]> = { 'fact-choose': ['choose'], 'fact-type': ['type'], 'fact-missing': ['missing', 'divide'] };
+    forAll((spec, _item, step) => expect(want[step]).toContain(spec.form));
   });
 
   it('the display order is randomized: both orders appear for every non-square fact', () => {
@@ -204,7 +204,7 @@ describe('genFact: every fact × every step × 500 seeds', () => {
 
   it('missing: the hidden factor is the answer and it is the unique solution of visible × ? = product', () => {
     forAll((spec, _item, step) => {
-      if (step !== 'fact-missing') return;
+      if (step !== 'fact-missing' || spec.form === 'divide') return; // divide (with options) is covered by facts-p2
       expect(spec.hidden === 'a' || spec.hidden === 'b').toBe(true);
       expect(spec.options).toBeUndefined();
       const hidden = spec.hidden === 'a' ? spec.a : spec.b;

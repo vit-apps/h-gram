@@ -11,14 +11,17 @@
  *  - a timeout is exactly a regular miss (the answer is shown, one heart, timedOut = true, time = limit);
  *  - a nudge (right value, wrong form) uses no try and costs nothing;
  *  - the fuse pauses 600 ms on a wrong entry, while the page is hidden, and never during help;
- *  - the game never sees a key or a tap after the exercise ended.
+ *  - the game never sees a key or a tap after the exercise ended;
+ *  - after a miss (never a nudge, a timeout or a right answer) the panel shows the one kind line of the
+ *    misconception the game's live check reported (MATH_FEEDBACK), at most one.
  */
 import type { AppCtx, ExerciseRunOptions } from '../../../app/contracts';
 import { exerciseClosed, exerciseShown } from '../../../app/exercise-bridge';
-import type { Fraction, MathExerciseSpec, MathOutcome, MixedNumber, NudgeReason } from '../../../core/types';
+import type { Fraction, MathExerciseSpec, MathOutcome, Misconception, MixedNumber, NudgeReason } from '../../../core/types';
 import { bgPatternCss, bossPortraitSvg } from '../../../art/ui';
 import { BOSS_NAMES, G } from '../../../i18n/he-game';
 import { MATH_COMMON } from '../../../i18n/math/common';
+import { MATH_FEEDBACK } from '../../../i18n/math/feedback';
 import { MATH_OVERLAY } from '../../../i18n/math/overlay';
 import { h, markup, prefersReducedMotion, pulse, sleep } from '../../dom';
 import { BOSS_BY_BIOME, loseHeartNow } from '../../flow';
@@ -35,9 +38,9 @@ import type { FuseView } from '../../components/fuse';
 import { createHearts } from '../../components/hearts';
 import { flushToasts } from '../../components/toast';
 import { BOSS } from '../../../core/progression';
-import { startMathGame } from './game-api';
-import type { KeypadKey, MathGameEnv, MathGameRegistry, MathGameUi } from './game-api';
-import { MATH_GAMES } from './games';
+import { phase2Meta, startMathGame } from './game-api';
+import type { KeypadKey, MathGameEnv, MathGameRegistry, MathGameUi, MathScene } from './game-api';
+import { MATH_GAMES, PHASE2_META } from './games';
 import './overlay.css';
 
 /** How long a wrong entry holds the fuse (the shake of the wrong digit). */
@@ -84,11 +87,18 @@ export function expectedText(spec: MathExerciseSpec): string {
   switch (spec.game) {
     case 'column': return `${spec.operands[0]} ${spec.op === '+' ? '+' : MINUS} ${spec.operands[1]} = ${spec.answer}`;
     case 'tower': return `${spec.a} ${TIMES} ${spec.b} = ${spec.answer}`;
-    case 'fact': return `${spec.a} ${TIMES} ${spec.b} = ${spec.product}`;
+    case 'fact':
+      if (spec.form === 'divide') return `${spec.product} : ${spec.hidden === 'a' ? spec.b : spec.a} = ${spec.answer}`;
+      return `${spec.a} ${TIMES} ${spec.b} = ${spec.product}`;
     case 'compare':
+      if (spec.form === 'sign') {
+        const sign = spec.answer === 'left' ? '>' : spec.answer === 'right' ? '<' : '=';
+        return `${fraction(spec.left)} ${sign} ${fraction(spec.right)}`;
+      }
       if (spec.answer === 'equal') return MATH_OVERLAY.equalFractions;
       return fraction(spec.answer === 'left' ? spec.left : spec.right);
     case 'well': return mixed(spec.expected);
+    default: return phase2Meta(PHASE2_META, spec)!.expected(spec);
   }
 }
 
@@ -97,23 +107,46 @@ export function expectedText(spec: MathExerciseSpec): string {
  * "מלאה!"). The generic praise would land on top of it, so it stays out: one celebration at a time.
  */
 export function skipsGenericPraise(spec: MathExerciseSpec): boolean {
-  return spec.game === 'well' && spec.sum.n >= spec.sum.d;
+  const meta = phase2Meta(PHASE2_META, spec);
+  if (meta) return meta.ownCelebration?.(spec) ?? false;
+  // a well that fills up celebrates itself; a draining well (subtraction, conversion) does not overflow
+  return spec.game === 'well' && (spec.op ?? '+') === '+' && spec.sum.n >= spec.sum.d;
 }
 
 /** The scene strip above the board: which place it is. The minecart facts draw their own landscape (the track). */
-function sceneOf(spec: MathExerciseSpec): 'column' | 'tower' | 'compare' | 'well' | null {
-  return spec.game === 'fact' ? null : spec.game;
+function sceneOf(spec: MathExerciseSpec): MathScene {
+  switch (spec.game) {
+    case 'fact': return null;
+    case 'column': case 'tower': case 'compare': case 'well': return spec.game;
+    default: return phase2Meta(PHASE2_META, spec)!.scene;
+  }
 }
 
-function promptFor(spec: MathExerciseSpec): string {
+/** The instruction line. Exported for the unit tests of the phase-2 forms. */
+export function promptFor(spec: MathExerciseSpec): string {
   const p = MATH_OVERLAY.prompt;
   switch (spec.game) {
-    case 'column': return spec.op === '+' ? p.add : p.sub;
-    case 'tower': return p.mul;
+    case 'column':
+      if (spec.blanks && spec.blanks.length > 0) return spec.op === '+' ? p['add-blanks'] : p['sub-blanks'];
+      return spec.op === '+' ? p.add : p.sub;
+    case 'tower': return spec.estimate ? p['mul-estimate'] : p.mul;
     case 'fact': return p[`fact-${spec.form}`];
-    case 'compare': return p.compare;
-    case 'well': return p.well;
+    case 'compare': return spec.form === 'sign' ? p['compare-sign'] : p.compare;
+    case 'well':
+      if (spec.op === 'convert') return p['well-convert'];
+      if (spec.ask === 'picture') return p['well-picture'];
+      return spec.op === '-' ? p['well-sub'] : p.well;
+    default: return phase2Meta(PHASE2_META, spec)!.prompt(spec);
   }
+}
+
+/**
+ * The one-line help after a miss: the line of the misconception the game reported, or null when there is none
+ * (no tag, a phase 1 tag whose caption the game shows itself, or a tag without a line).
+ */
+export function feedbackLineFor(misconception: Misconception | undefined): string | null {
+  if (!misconception || !Object.hasOwn(MATH_FEEDBACK, misconception)) return null;
+  return MATH_FEEDBACK[misconception] ?? null;
 }
 
 type Phase = 'answering' | 'feedback' | 'celebrate' | 'closed';
@@ -133,6 +166,8 @@ export function runMathOverlay(
     let phase: Phase = 'answering';
     let wrongEntries = 0;
     let helpUsed = false;
+    let replayed = false;
+    let partResults: boolean[] | undefined;
     let result: MathOutcome | null = null;
     let ui: MathGameUi | null = null;
     let fuse: FuseView | null = null;
@@ -151,7 +186,8 @@ export function runMathOverlay(
       wrongEntries,
       revealed: o.revealed,
       helpUsed,
-      replayed: false,
+      replayed,
+      ...(partResults ? { partResults } : {}),
     });
 
     // ── chrome ──
@@ -291,7 +327,11 @@ export function runMathOverlay(
       },
       finish(r) {
         if (phase !== 'answering') return;
-        end({ correct: r.correct, revealed: r.revealed, timedOut: false }, r.expected);
+        if (r.partResults) partResults = [...r.partResults];
+        end({ correct: r.correct, revealed: r.revealed, timedOut: false }, r.expected, r.misconception);
+      },
+      replayed() {
+        if (phase === 'answering') replayed = true;
       },
     };
 
@@ -327,13 +367,13 @@ export function runMathOverlay(
       end({ correct: false, revealed: false, timedOut: true });
     }
 
-    function end(o: { correct: boolean; revealed: boolean; timedOut: boolean }, expected?: string): void {
+    function end(o: { correct: boolean; revealed: boolean; timedOut: boolean }, expected?: string, misconception?: Misconception): void {
       fuse?.stop();
       stageHost.classList.add('is-locked');
       digitKeypadSetDisabled(keypad, true);
       result = outcome(o);
       if (o.correct) void celebrate();
-      else void showWrong(o.timedOut, expected);
+      else void showWrong(o.timedOut, expected, misconception);
     }
 
     /** The board collapses into a few drops that fly to the bag on the top bar; the count bumps when they arrive. */
@@ -417,7 +457,7 @@ export function runMathOverlay(
       }
     }
 
-    async function showWrong(timedOut: boolean, expectedFromGame?: string): Promise<void> {
+    async function showWrong(timedOut: boolean, expectedFromGame?: string, misconception?: Misconception): Promise<void> {
       phase = 'feedback';
       if (!timedOut) ctx.audio.sfx('wrong');
       overlay.classList.add('is-wrong', 'has-feedback');
@@ -445,12 +485,15 @@ export function runMathOverlay(
           : heartLost
             ? h('div', { class: 'chip chip-bad', testid: 'heart-lost-note' }, '💔 ', G.exercise.heartLost)
             : null;
+      // the rule behind the miss, in one line (a timeout is a plain miss: no tag, no line)
+      const line = timedOut ? null : feedbackLineFor(misconception);
       const panel = h('div', { class: 'feedback mx-feedback', testid: 'exercise-feedback', 'data-reason': timedOut ? 'timeout' : 'miss' },
         h('h2', { class: 'feedback-title pixel' }, timedOut ? MATH_OVERLAY.timeout.title : pick(G.exercise.gentle)),
         timedOut ? h('div', { class: 'chip chip-long', testid: 'timeout-note' }, '🧨 ', MATH_OVERLAY.timeout.body) : null,
         note,
         h('div', { class: 'feedback-label' }, MATH_OVERLAY.correctIs),
         h('div', { class: 'mx-expected', dir: 'ltr', testid: 'exercise-expected', 'data-expected': expected }, expected),
+        line ? h('p', { class: 'mx-hint', testid: 'math-feedback-line', role: 'note' }, line) : null,
         h('div', { class: 'feedback-actions' },
           stoneButton({ label: G.common.continue, variant: 'green', big: true, testid: 'exercise-continue', onClick: () => close() }),
         ),

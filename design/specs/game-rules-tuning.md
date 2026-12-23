@@ -297,13 +297,13 @@ Rules from `design/specs/math-island-gameplay.md`, as built. Everything reads th
 | ready | every level of the current biome at level ≥ 2 **and** `correct ≥ 2` (`minCorrect`); no mobs on the math island; hearts ≥ 3 (`BOSS.minHearts`); not beaten | A fast-track makes a level learned on one answer; `correct ≥ 2` makes sure the boss doesn't wake on a single lucky exercise. Word-island mobs don't block a math boss (each island has its own night). |
 | `factGate` | valley only: 6 of the 10 group-C facts learned | Valley is the facts biome. Facts don't gate quarry and canyon: at about one fact per round, 70% of group A would take about 70 rounds (gameplay §1.3). |
 | progress | `ready / needed` counts the levels plus the valley's facts gate | The goal chip and the boss screen show one honest number; otherwise valley would read "3 / 3" with the boss still asleep. |
-| `warmups` | 2 facts: a due fact first (most overdue), then the weakest learned fact (lowest level, box, least recent), then seen, then new; open groups only; at the fact's own step | Facts matter in the most exciting moment without deciding it (a spark per correct warm-up absorbs one fight heart, U7). |
+| `warmups` | 2 facts (3 with ≥ 3 crafted table rows, phase 2 below): a due fact first (most overdue), then the weakest learned fact (lowest level, box, least recent), then seen, then new; open groups only; at the fact's own step | Facts matter in the most exciting moment without deciding it (a spark per correct warm-up absorbs one fight heart, U7). |
 | `fight` | quarry add.1 add.2 fact-A add.3 add.4 add.4 · canyon sub.1 add.4 sub.2 sub.3 sub.4 add.5 · valley fact-C sub.5 fact-C add.6 fact-C sub.6 · towers fact (any open group) mul.1 mul.2 mul.2 mul.3 mul.4 · wells cmp.2 cmp.3 fadd.1 cmp.4 fadd.2 fadd.3 | Easy → hard so the fight builds to a climax, as on the word island. |
 | `minFightStep` | 1: never easier than `plain` (levels) / `fact-type` (facts) | The boss tests knowing it, not recognising it; a 3-option fact in a boss would be a coin toss. |
 | fight facts | avoid the warm-up facts and each other (valley: three different C facts) | Variety, and a warm-up miss doesn't become an instant boss miss. |
 | missing ladder level | the slot maps onto the biome's own levels, easy → hard | `math-ladders.md` may change level counts; the fight still has 6 real exercises. |
 | `reward` | first win: the biome's skin + 2 emeralds + 1 apple (`winMathBoss` applies it) | The biggest win on the island pays like a skin-week (gameplay §3.4). A repeat call pays nothing. |
-| unlock | quarry → canyon → valley → **towers and wells** (the fork); `current` → the first new biome (towers), and after a fork end → the other open, unbeaten fork | A child stuck on 2-digit multiplication still reaches fractions; there is always a live boss target until both forks are beaten. |
+| unlock | quarry → canyon → valley → **towers, wells and temple**; towers → farm; wells → falls; village needs farm **and** temple (`requires`, phase 2 below); `current` → the first new biome, and after a dead end → the first open, unbeaten biome by order | A child stuck on 2-digit multiplication still reaches fractions and geometry; there is always a live boss target until every biome is beaten. |
 
 ### Recovery (`mathRecoveryRef`)
 
@@ -360,3 +360,91 @@ Events stay on the word island in phase 1: `eventsVisible` is false on the math 
 rest → night (this island's mobs) → **mine until the island's first completed math round** → boss ready → ore (the minecart ride) → the builder's order → a new affordable recipe (word recipes, optional 4th argument) → boss progress → mine. Boss progress shows whenever the current boss isn't beaten, not only when close: the math pool is small (4–7 levels per biome), and a named goal on screen from the first round ("גולם הספרות מתעורר: 1 / 4") is what pulls a child through §7.6's first five minutes. No events or list quests on the math island. The builder's order uses the existing `{ kind: 'quest' }` (on the math island the UI routes it to `math-order`), so no `Goal` kind was added and the exhaustive goal-chip switch keeps compiling.
 
 **First-round gate (math review, 2026-12-22).** While the math island's `explore.miningRoundsDone === 0`, `nextMathGoal` returns `{ kind: 'mine' }` (shown as "כורים במ…" with the quarry's name) after rest and night, before everything else. Reason: the welcome gift includes wood, so a word recipe became affordable and the chip said "let's craft planks" and pulsed the craft button: the child's first tap on the new island led away from the new game (§7.6 0:05 "⛏ כורים במחצבה"). A ready boss, an ore or a recipe can wait one round; in practice none of them can be ready before the first round anyway, except the welcome gift's recipe. Word-island rounds don't open the gate (each island has its own `explore`).
+
+## Math phase 2 (C-RULES; plan 2026-12-23 §A.6, `math-phase2-gameplay.md` §1.8, §3.4, §3.5)
+
+The phase-1 numbers above stay unless a row here says otherwise. Level ids are the pedagogy's (plan §0 row 1); the gameplay spec's working names map as `ap→rect`, `dg→poly`, `rnd→round`, `wp→word`, `fconv→fmix`.
+
+### Unlocks (`winMathBoss`, `reconcileUnlocks`)
+
+| Rule | Value | Reason |
+|---|---|---|
+| fork | valley → towers, wells, temple; towers → farm; wells → falls | Diagonals need no arithmetic, so the gentlest geometry opens as early as the other forks (plan §0 row 5). Area is multiplication, so farm waits for towers. |
+| all-of | a biome with `requires` opens when every listed boss is beaten, in any order (village: farm + temple), checked after every win | Village is the capstone: word problems combine area, multiplication and reading. Two separate wins make the last fight feel earned. |
+| current after a win | the first newly opened biome, else the first open unbeaten one by order | The child always lands on a live boss. The map still lets them pick. |
+| `reconcileUnlocks` | on load: every beaten boss opens what it opens under today's catalog, plus every satisfied `requires`. Adds to `unlocked` only; never moves `current`, never pays, never touches `bossesBeaten`; unknown ids ignored; idempotent; works on the parked island | A phase-1 child with valley / wells / towers beaten must find temple / falls / farm open, and nothing they won may be lost or paid twice. |
+
+### Boss (`MATH_BOSS`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `fight.falls` | fadd.4, fsub.1, cmp.6, fmix.2, fadd.6, cmp.8 | Easy → hard through the biome's four skills, ending on ordering four fractions, the worksheet's hardest fraction item. |
+| `fight.farm` | rect.1, rect.2, rect.4, rect.6, rect.7, rect.8 | Counting squares, then edges, then both from labels, then the reverse problems; ends on the "פי" item of the worksheet. |
+| `fight.temple` | poly.3, poly.4, poly.5, poly.7, poly.8, poly.9 | Diagonals only (poly.1–2 are warm-up vocabulary); ends on naming a quadrilateral from its diagonals. |
+| `fight.village` | ops.1, word.1, ops.2, word.3, ops.4, word.5 | Alternates the merge machine with stories so no two long problems come in a row; word.5 (W6, three steps) is the finisher. |
+| `warmupsWithTable` | 3 warm-ups once `TABLE.bossWarmupRows` (3) rows are crafted; row 1, the free foundation, does not count | The table should matter in the exciting moment. A spark only absorbs a heart, never a miss for the win rule, so a third spark can't decide a fight. |
+| warm-up order | facts of crafted rows first (any group), then the phase-1 ranking; never tonight's mobs | A crafted row is known, so its facts are confident sparks and a visible link between the monument and the fight. |
+
+### Drops (`MATH_DROP`, `mathDrop`)
+
+| Constant | Value | Reason |
+|---|---|---|
+| `tierBySkill` add/sub | 0 0 1 1 2 2 **2 3** (add.7/sub.7 6 digits 2, add.8/sub.8 missing digits 3) | Six digits are already paid by the long-exercise common ×4; the missing-digit levels are reasoning, so one tier up. |
+| mul | 2 3 4 4 **4 4** | mul.5 (zero tens) and mul.6 (estimate first) are as long as mul.3–4. |
+| round | 1 2 3 3 | Rounding is quick; the TP table (4 fields) and the estimate are worth more. |
+| cmp | 2 2 3 3 **3 3 3 3** | Falls comes after wells and must never pay less than wells' later levels (gameplay had cmp.5–6 at 2; raised, because a new biome that pays less feels like a step back). |
+| fadd | 3 3 4 **3 4 4** | fadd.4 reads a picture (easier), fadd.5 has big denominators, fadd.6 a mixed operand. |
+| fsub, fmix | 2 3 · 3 3 | As gameplay §3.4 (fsub.1 2, fsub.2 and fconv 3). |
+| rect | 1 1 2 2 3 3 3 3 | Grid counting 1; labels and units 2; big sides, reverse and "פי" 3. |
+| poly | 1 1 1 2 2 2 3 3 3 | Vocabulary 1; all diagonals from a vertex and the rule 2; split, convex, quadrilateral names 3. |
+| ops | 3 3 4 4 4 | As gameplay (ops.1–2 3, parentheses and longer chains 4). |
+| word | 4 × 6; diamonds (tier 5) at solo through the step bonus | Word problems are the capstone and take 1–3 minutes. |
+| every row | covers every level of its skill (a test checks), so no level relies on the past-the-end clamp | The clamp is a safety net for later ladders, not a tuning tool. |
+| `wordCommon` | a common ×5 **on top of** the tier drop | A word problem takes 2–3 exercises' time; without it the village would pay one gold per three minutes and building would starve. |
+| ops | no extra stack | An ops chain is about a minute, like a mul.3 tower, which has none either. |
+| table game | a fact item, so `factCommon` 2; the row ride's cap is `TABLE.rideDropsPerDay` (fact-table.ts) | Anti-farming: the table is earned by knowing facts, not by grinding materials. |
+
+### XP (`MATH_XP`, `MATH_XP_SKILL`, `mathXp`, `mathXpForId`)
+
+Word problems +4, ops +3, mul.3–6 +3, every other level +2, facts +1. `mathXpForId` gives the same number from the id alone, for `recordMathExercise` (math-outcome.ts, which today still uses its own `mul.3|4` regex: request to the lead in the C-RULES report).
+
+### Common blocks and ores (`COMMON_DROPS`, `ORE.weights`)
+
+| Biome | Common table | Ores | Reason |
+|---|---|---|---|
+| falls | cascade-stone 3, water-glass 2, flower 1, grass 1, wood 2 | iron 1, gold 2, diamond 1 (as wells) | The waterfall stones drop where they are built; a later fraction biome is as rich as wells. |
+| farm | hay 3, fence 2, grass 2, wood 3, flower 1 | iron 2, gold 2, diamond 0.5 (as towers) | Fences and hay build the farm; extra wood because fences and planks are what a farm needs. |
+| temple | temple-stone 3, crystal 1, stone 2, wood 2 | iron 2, gold 2, diamond 0.5 (as towers) | Temple opens with towers, so it pays like towers. Crystal stays rare (1) because it glows. Glass was removed from the stand-in: it is a villager trade block. |
+| village | market-stall 3, wool-red 1, wool-yellow 1, dirt 1, wood 3 | iron 1, gold 2, diamond 1.5 (as fire) | Market awnings are coloured wool. The capstone ores equal the word island's last biome, never richer. Brick and planks were removed from the stand-in (a trade block and a crafted block). |
+| every table | wood in every table; the signature block is the heaviest; never `number-lamp` (a row reward only); no rare trade block in the new tables | Same rules as phase 1, plus the table's anti-farming rule. |
+
+### Timers (`TIMER.table`, `TIMER.p2`, `expectedMs`)
+
+`expectedMs` is the row's base plus the additions below; the limit rule is unchanged (initial = max(minInitial, 3 × expected), adapting down to the floor).
+
+| Key (game) | minInitial / floor | expected | Example (initial) | Reason |
+|---|---|---|---|---|
+| `frac-order` (order) | 35 / 12 s | 4 s + 3 s per fraction | 4 fractions: 16 s (48 s) | Each fraction is a separate judgement; gameplay's flat 12 s was tight for four different denominators. |
+| `frac-convert` (well, convert) | 45 / 15 s | 12 s flat (no mixed extra) | 45 s | One operand: "how many full buckets", shorter than an addition. |
+| `frac-add` extended | unchanged | + 8 s for a mixed first operand (fadd.6), + 3 s per picture field read (fadd.4) | fadd.4 with 4 fields: + 12 s | Reading a picture and carrying a whole take time; phase-1 forms are unchanged. |
+| `vertical-mul` extended | unchanged | + 5 s when the estimate tile comes first (mul.6) | | The estimate is a separate step. |
+| `rounding` (round) | 25 / 8 s | 2 s + 6 s per field, + 6 s for a product estimate | 1 field 8 s (25 s); the TP table 26 s (78 s) | Pedagogy R-GD2: about 8 s per field. |
+| `area-perimeter` (rect) | 40 / 15 s | 8 s + 6 s per number box + 3 s per tile, + 1 s per grid unit of width + height | rect.4 (6 parts): 32 s (96 s); 4 × 3 grid area: 21 s (63 s) | Tiles are taps, numbers are sums or products; on a grid the child counts. |
+| `polygon` (poly) | 30 / 10 s | 5 s + 5 s per tile or number, 4 s per beam, 8 s per vertex pair, 6 s per side pair or shape | diagonal or not: 10 s (30 s); octagon all diagonals + count: 30 s (90 s) | Gameplay §3.4: 4 s per required beam. |
+| `order-ops` (ops) | 45 / 25 s | 4 s + per operation 6 s + 1.5 s per digit of its value | ops.1: 22 s (66 s); ops.5: 38.5 s (115.5 s) | Gameplay: 8 s per operator plus digits; tuned down a little because ops numbers stay ≤ 100. |
+| `word-problem` (word) | 90 / 45 s | 20 s reading + per step 15 s + 3 s per result digit, + 4 s per digit pair of a product with two multi-digit factors, + 5 s per division | W1: 74 s (222 s); 84 × 23: 63 s (189 s) | Gameplay: read-aloud + 15 s per step + the column time. Only the village boss times it. |
+| `table` (table) | 60 / 20 s | 4 s + 5 s per blank | row 3 blanks: 60 s; window 4 blanks: 72 s | Never timed in play (crafting context); the row exists so the key is total. |
+| fast creatures | story problems (`m-word.*`, `NEVER_FAST_PREFIXES`) are never picked as fast night creatures | | | Gameplay §3.4: too long for a fuse in the dark. |
+| fast-track | the table game never fast-tracks (`isMathFastTrack`) | | | The table is earned fact by fact; a row challenge must not be a +2-level shortcut. |
+
+### Pacing (`tests/unit/core/math-pacing.test.ts`, real catalog)
+
+A session is 6 activities of about 2.5 minutes, one session a day. The strong profile takes the jump challenge whenever offered and rides 2 table rows per session (in the valley the ×6–×9 row the fact gate needs). Average and struggling play rounds and bosses only. Measured (seeds 1–5, sessions):
+
+| Profile | valley (first phase-2 levels) | temple | village | Guard |
+|---|---|---|---|---|
+| strong | 1–2 | 3–6 | 4–7 | village ≤ 10 every seed; valley ≤ 2; temple ≤ 7 |
+| average | 3–6 | 41–52 | 61–72 | valley ≤ 14 on average |
+| struggling | 7–12 | never in 80 | never in 80 | none yet |
+
+**Open problem (the valley wall).** The valley boss needs 6 group-C facts learned (`factGate`). The round introduces new facts from the lowest open group first (math-round.ts `pickNew`), and due reviews come first, so group C appears only after almost all of A and B: an average child waits about 40 sessions in the valley with every level done, and a struggling child never leaves. Without the jump and the rides, a strong child also waits about 12 sessions. Fix requested from C-ROUND: in a biome with a `factGroup`, new facts come from that group first while it is open (valley → C). The guards above will then be tightened to the §3.5 targets (average: first new biome boss in about 1 week).

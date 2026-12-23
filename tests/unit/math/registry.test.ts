@@ -8,16 +8,23 @@ import { FACT_LADDER, MATH_LADDER } from '../../../src/core/types';
 import type { MathExerciseRef, MathExerciseSpec, MathItem, MathItemId } from '../../../src/core/types';
 
 const reg = createMathRegistry();
-const GAME_OF_SKILL = { add: 'column', sub: 'column', mul: 'tower', cmp: 'compare', fadd: 'well' } as const;
-const gameOf = (i: MathItem) => (i.kind === 'math-fact' ? 'fact' : GAME_OF_SKILL[i.skill]);
+const GAME_OF_SKILL = {
+  add: 'column', sub: 'column', mul: 'tower', cmp: 'compare', fadd: 'well',
+  // phase 2 (plan 2026-12-23 §A.6); cmp.8 is the order game (plan §0 #13)
+  fsub: 'well', fmix: 'well', round: 'round', rect: 'rect', poly: 'poly', ops: 'ops', word: 'word',
+} as const;
+const gameOf = (i: MathItem) => (i.kind === 'math-fact' ? 'fact' : i.level === 'cmp.8' ? 'order' : GAME_OF_SKILL[i.skill]);
 const stepsOf = (i: MathItem) => (i.kind === 'math-fact' ? FACT_LADDER : MATH_LADDER);
 
-/** Generators of other tasks (M2, M3) may still be stubs while M1 lands; only that is tolerated. */
+/**
+ * Phase-2 generators of other wave-1 tasks may still be signature stubs while M-LADDER lands; only a stub throw
+ * (marker 'PLACEHOLDER(p2)', plan §A.8) is tolerated, and only until wave 2 removes the markers.
+ */
 function tryGen(ref: MathExerciseRef): MathExerciseSpec | 'stub' {
   try {
     return reg.generate(ref);
   } catch (e) {
-    if (String((e as Error).message).includes('PLACEHOLDER(math)')) return 'stub';
+    if (String((e as Error).message).includes('PLACEHOLDER(p2)')) return 'stub';
     throw e;
   }
 }
@@ -30,7 +37,13 @@ describe('createMathRegistry', () => {
 
   it('get() finds every catalog item and nothing else', () => {
     for (const i of reg.catalog().items) expect(reg.get(i.id)).toBe(i);
-    for (const id of ['w-שלום', 'm-add.0', 'm-add.7', 'f-1x2', 'f-7x3', 'add.1', '', 'm-mul.5']) expect(reg.get(id), id).toBeUndefined();
+    for (const id of ['w-שלום', 'm-add.0', 'm-add.9', 'f-1x2', 'f-7x3', 'f-10x11', 'f-11x10', 'add.1', '', 'm-mul.7', 'm-word.7', 'm-poly.10']) {
+      expect(reg.get(id), id).toBeUndefined();
+    }
+    // phase 2 (M-LADDER): the new level items and the 10 × 10 fact are findable
+    for (const id of ['m-add.7', 'm-sub.8', 'm-mul.6', 'm-round.4', 'm-cmp.8', 'm-fsub.2', 'm-fmix.2', 'm-rect.8', 'm-poly.9', 'm-ops.5', 'm-word.6', 'f-10x10']) {
+      expect(reg.get(id)?.id, id).toBe(id);
+    }
   });
 
   it('generate() refuses an unknown item', () => {
@@ -68,7 +81,7 @@ describe('generate()', () => {
         }
       }
     }
-    // M1's own games never stub
+    // the phase-1 games never stub
     expect(stubs).toBeLessThan(reg.catalog().items.length * 3 * 20);
   });
 

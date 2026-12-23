@@ -1,0 +1,258 @@
+/*
+ * דו־קרב המילים: styles of the citadel station duel (spelling-advanced-gameplay §3.2). Everything is scoped under
+ * .ct-duel and uses logical properties only. The ring is a stone floor with two fighters: the child on the inline
+ * start, the grey mirror knight who is knocked back one block per hit (--kpos 0..2) and out of the ring at the 3rd.
+ * Layout budget at 360x640 with the keyboard up (diamond): ring 104 + status 28 + prompt 24 + sentence ~64 +
+ * banner 40 + actions 48 + gaps, inside what the host leaves above the keyboard. Motion is CSS-only and silenced by
+ * the block at the end.
+ */
+
+.ct-duel, .ct-duel *, .ct-duel *::before, .ct-duel *::after { box-sizing: border-box; }
+.ct-duel {
+  --cd-stone: #8b8d93;
+  --cd-stone-hi: #bcbec4;
+  --cd-stone-lo: #55575d;
+  --cd-gold: #ffd24a;
+  --cd-edge: #0e0b08;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  max-inline-size: 440px;
+  margin-inline: auto;
+  font-family: var(--font-clear);
+  color: var(--ink, #f6eedc);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ───────── the ring ───────── */
+
+.cd-ring {
+  position: relative;
+  inline-size: 100%;
+  block-size: 104px;
+  overflow: hidden;
+  border: 3px solid var(--cd-edge);
+  border-radius: 6px;
+  background: linear-gradient(#2b2540 0%, #3b3358 62%, #1d1830 100%);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.1), 0 3px 0 rgba(0, 0, 0, 0.5);
+  --kpos: 0;
+}
+.cd-lane { position: absolute; inset: 0; }
+.cd-floor {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 22px;
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0 3px, transparent 3px 44px),
+    linear-gradient(var(--cd-stone-hi) 0 4px, var(--cd-stone) 4px 100%);
+  border-block-start: 3px solid var(--cd-edge);
+  image-rendering: pixelated;
+}
+.cd-fighter {
+  position: absolute;
+  inset-block-end: 17px;
+  inline-size: 62px;
+  block-size: 62px;
+}
+.cd-avatar { display: block; inline-size: 100%; block-size: 100%; }
+.cd-you { inset-inline-start: 6%; }
+.cd-knight {
+  /* three blocks of ring in front of the child, a block (14%) per hit */
+  inset-inline-start: calc(36% + var(--kpos) * 15%);
+  transition: inset-inline-start 0.5s cubic-bezier(0.2, 1.7, 0.4, 1), transform 0.5s ease, opacity 0.4s ease;
+}
+.cd-knight .cd-avatar {
+  transform: scaleX(-1);
+  filter: grayscale(1) brightness(0.78) contrast(1.15);
+}
+.cd-ring[data-knight='out'] .cd-knight {
+  inset-inline-start: 118%;
+  transform: translateY(-34px) rotate(-200deg);
+  opacity: 0;
+  transition: inset-inline-start 0.7s cubic-bezier(0.3, 0.6, 0.5, 1), transform 0.7s ease-in, opacity 0.7s ease-in 0.2s;
+}
+.cd-ring.cd-slowmo[data-knight='out'] .cd-knight {
+  transition: inset-inline-start 2.2s cubic-bezier(0.25, 0.5, 0.45, 1), transform 2.2s ease-in, opacity 2.2s ease-in 0.6s;
+}
+.cd-ring.cd-slowmo { animation: cd-zoom 2.4s ease-in-out both; }
+.cd-name {
+  position: absolute;
+  inset-block-start: 4px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-dim, #c1b8a2);
+  background: rgba(0, 0, 0, 0.4);
+  border-radius: 999px;
+}
+.cd-name-you { inset-inline-start: 6px; }
+.cd-name-knight { inset-inline-end: 6px; }
+.cd-knight-wins .cd-knight { animation: cd-taunt 0.5s ease-in-out infinite alternate; }
+.cd-knight-wins .cd-you { filter: grayscale(0.8) brightness(0.8); transform: rotate(-8deg); }
+
+.cd-lunge { animation: cd-lunge 0.45s ease-out; }
+.cd-hit { animation: cd-flash 0.6s ease-out; }
+.cd-lunge-knight { animation: cd-lunge-knight 0.5s ease-out; }
+.cd-hurt { animation: cd-hurt 0.5s ease-out; }
+
+/* ───────── status: round, pips, score ───────── */
+
+.cd-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 28px;
+  padding: 2px 10px;
+  font-size: 15px;
+  font-weight: 700;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border: 3px solid var(--cd-edge);
+  border-radius: 6px;
+}
+.cd-pips { display: flex; gap: 6px; }
+.cd-pip {
+  inline-size: 16px;
+  block-size: 16px;
+  border: 2px solid var(--cd-edge);
+  background: #3a362f;
+  transform: rotate(45deg);
+}
+.cd-pip[data-state='now'] { background: #bcbec4; animation: cd-now 0.9s ease-in-out infinite alternate; }
+.cd-pip[data-state='hit'] { background: var(--cd-gold); box-shadow: 0 0 8px rgba(255, 210, 74, 0.8); }
+.cd-pip[data-state='miss'] { background: #78271a; }
+.cd-score { min-inline-size: 44px; text-align: end; direction: ltr; unicode-bidi: isolate; }
+
+/* ───────── the sentence ───────── */
+
+.cd-prompt { margin: 0; font-size: 16px; font-weight: 700; color: var(--ink-dim, #c1b8a2); text-align: center; }
+.cd-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  inline-size: 100%;
+  min-block-size: 64px;
+  padding: 10px 12px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.35;
+  background: var(--panel, rgba(26, 21, 16, 0.94));
+  border: 3px solid var(--cd-edge);
+  border-radius: 6px;
+  box-shadow: inset 2px 2px 0 var(--panel-hi, rgba(255, 255, 255, 0.1));
+}
+.cd-gap {
+  display: inline-block;
+  min-inline-size: 76px;
+  min-block-size: 40px;
+  padding-inline: 8px;
+  text-align: center;
+  line-height: 38px;
+  font-size: 34px;
+  border-block-end: 4px solid var(--cd-gold);
+  background: rgba(255, 210, 74, 0.12);
+  border-radius: 4px 4px 0 0;
+}
+.cd-gap[data-state='open'] { animation: cd-gap-glow 1s ease-in-out infinite alternate; }
+.cd-gap[data-state='wait'] { border-color: #6b6b6b; background: rgba(255, 255, 255, 0.05); }
+.cd-gap[data-state='right'] { color: var(--good, #7fe05a); border-color: var(--good, #7fe05a); background: rgba(127, 224, 90, 0.14); animation: cd-pop 0.4s ease-out; }
+.cd-gap[data-state='wrong'] { color: var(--bad, #ff7a64); border-color: var(--bad, #ff7a64); background: rgba(255, 122, 100, 0.14); animation: cd-shake 0.45s ease-out; }
+
+/* ───────── the swords ───────── */
+
+.cd-swords { display: flex; gap: 12px; inline-size: 100%; min-block-size: 96px; }
+.cd-sword {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-block-size: 96px;
+  min-inline-size: var(--tap, 48px);
+  padding: 6px 8px;
+  font-family: var(--font-clear);
+  color: #17140f;
+  background: var(--cd-stone);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.1));
+  border: 3px solid var(--cd-edge);
+  border-radius: 6px;
+  box-shadow: inset 3px 3px 0 var(--cd-stone-hi), inset -3px -3px 0 var(--cd-stone-lo), 0 4px 0 var(--cd-edge);
+  cursor: pointer;
+  touch-action: manipulation;
+  animation: cd-sword-in 0.35s ease-out both;
+}
+.cd-sword:nth-child(2) { animation-delay: 0.07s; }
+.cd-sword:active { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--cd-stone-lo), inset -3px -3px 0 var(--cd-stone-hi), 0 1px 0 var(--cd-edge); }
+.cd-sword-ico { inline-size: 26px; block-size: 26px; transform: rotate(-45deg); }
+.cd-sword-word { font-size: 40px; font-weight: 800; line-height: 1.1; }
+.cd-sword-long .cd-sword-word { font-size: 34px; }
+
+/* ───────── banner, buttons ───────── */
+
+.cd-banner {
+  min-block-size: 30px;
+  padding: 2px 12px;
+  font-size: 19px;
+  font-weight: 800;
+  text-align: center;
+}
+.cd-banner-pop { animation: cd-pop 0.5s ease-out; }
+.cd-banner-good { color: var(--good, #7fe05a); }
+.cd-banner-bad { color: var(--bad, #ff7a64); }
+.cd-banner-info { color: var(--ink, #f6eedc); }
+.cd-banner-gold { color: var(--cd-gold); font-size: 26px; text-shadow: 0 2px 0 #6b4a00, 0 0 14px rgba(255, 210, 74, 0.7); }
+.cd-actions { display: flex; gap: 10px; min-block-size: 48px; }
+.cd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-block-size: var(--tap, 48px);
+  min-inline-size: var(--tap, 48px);
+  padding: 6px 18px;
+  font-family: var(--font-clear);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink, #f6eedc);
+  background: #3a362f;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.1));
+  border: 3px solid var(--cd-edge);
+  border-radius: 6px;
+  box-shadow: inset 3px 3px 0 #5a554b, inset -3px -3px 0 #221f1a, 0 4px 0 var(--cd-edge);
+  cursor: pointer;
+}
+.cd-btn:active { transform: translateY(3px); box-shadow: inset 3px 3px 0 #221f1a, inset -3px -3px 0 #5a554b, 0 1px 0 var(--cd-edge); }
+.cd-btn[hidden] { display: none; }
+.cd-next { color: #2b1d00; background: var(--gold, #e8b93a); box-shadow: inset 3px 3px 0 var(--gold-hi, #ffe27a), inset -3px -3px 0 var(--gold-lo, #a06f10), 0 4px 0 var(--cd-edge); }
+.ct-duel[data-tier='diamond'] .cd-ring { block-size: 92px; }
+.ct-duel[data-tier='diamond'] .cd-fighter { inline-size: 54px; block-size: 54px; }
+
+.cd-float { z-index: 3; }
+
+/* ───────── motion ───────── */
+
+@keyframes cd-lunge { 0% { transform: none; } 40% { transform: translateX(-26px) rotate(-6deg) scale(1.08); } 100% { transform: none; } }
+@keyframes cd-lunge-knight { 0% { transform: none; } 40% { transform: translateX(26px) rotate(6deg) scale(1.08); } 100% { transform: none; } }
+@keyframes cd-hurt { 0%, 100% { transform: none; filter: none; } 30% { transform: translateX(8px) rotate(6deg); filter: brightness(1.8) sepia(1) hue-rotate(-30deg); } 60% { transform: translateX(-5px); } }
+@keyframes cd-flash { 0% { filter: none; } 20% { filter: brightness(2.6) saturate(0.4); } 100% { filter: none; } }
+@keyframes cd-now { from { transform: rotate(45deg) scale(1); } to { transform: rotate(45deg) scale(1.25); } }
+@keyframes cd-gap-glow { from { box-shadow: 0 0 0 rgba(255, 210, 74, 0); } to { box-shadow: 0 0 12px rgba(255, 210, 74, 0.7); } }
+@keyframes cd-pop { 0% { transform: scale(0.7); } 55% { transform: scale(1.18); } 100% { transform: none; } }
+@keyframes cd-shake { 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+@keyframes cd-sword-in { from { opacity: 0; transform: translateY(14px) scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes cd-taunt { from { transform: translateY(0); } to { transform: translateY(-8px); } }
+@keyframes cd-zoom { 0% { transform: none; } 20%, 70% { transform: scale(1.04); } 100% { transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-duel *, .ct-duel *::before, .ct-duel *::after { animation: none !important; transition-duration: 0.01s !important; transition-delay: 0s !important; }
+}
