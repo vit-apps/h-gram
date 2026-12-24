@@ -29,17 +29,17 @@
  * data-skin), ct-stars, ct-headline, ct-words, ct-score, ct-new-best, ct-skin, ct-scroll-won, ct-retry, ct-chest,
  * ct-chest-open, ct-chest-opened, drop-row + drop-<item>, ct-to-hub, ct-to-world.
  */
-import { citadelClosed, citadelShown } from '../../app/exercise-bridge';
+import { citadelClosed, citadelSettled, citadelShown } from '../../app/exercise-bridge';
 import type { CitadelStepInfo } from '../../app/exercise-bridge';
 import { chestSvg, lanternSvg } from '../../art';
 import { CITADEL, recordCitadelWord, settleRun } from '../../core/citadel';
 import { CITADEL_STATIONS, CITADEL_TIERS } from '../../core/types';
 import type {
-  CitadelReward, CitadelRunResult, CitadelStation, CitadelTier, CitadelWordOutcome, ContentItem, InventoryId, TimerKey,
+  AchievementId, CitadelReward, CitadelRunResult, CitadelStation, CitadelTier, CitadelWordOutcome, ContentItem, InventoryId, TimerKey,
 } from '../../core/types';
 import { CITADEL_COMMON as C } from '../../i18n/citadel/common';
 import { CITADEL_HOST as T } from '../../i18n/citadel/host';
-import { G, SKIN_NAMES } from '../../i18n/he-game';
+import { ACHIEVEMENTS, G, SKIN_NAMES } from '../../i18n/he-game';
 import { stoneButton } from '../components/button';
 import { showDialog } from '../components/dialog';
 import { burstFrom, confettiRain, PARTICLE_PALETTES } from '../components/feedback';
@@ -49,7 +49,8 @@ import type { FuseView } from '../components/fuse';
 import { createHebrewKeyboard } from '../components/keyboard';
 import { screenHeader } from '../components/panel';
 import { h, markup, pulse } from '../dom';
-import { announceLevelUp, awardAchievements } from '../flow';
+import { checkAchievements } from '../../core/progression';
+import { announceLevelUp } from '../flow';
 import { mergeDrops } from '../format';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
@@ -76,20 +77,44 @@ export function stepLabelOf(stage: HTMLElement, recorded: number): string {
   return marked?.getAttribute('data-step') || `step-${recorded}`;
 }
 
+/** One star pops every STAR_STEP_MS; the pop itself lasts STAR_POP_MS (host.css ct-star-pop). */
+const STAR_STEP_MS = 280;
+const STAR_POP_MS = 550;
+/** Each new achievement stays this long in its banner (a tap skips to the next). */
+export const ACHIEVEMENT_MS = 1200;
+/** How long the stars play alone before the chest shows (a tap on the summary skips it). */
+export const starsPhaseMs = (stars: number): number => Math.max(0, stars - 1) * STAR_STEP_MS + STAR_POP_MS + 250;
+
+/** Always 3 slots (an empty slot is a grey star), so a perfect run never reads as "1 of 3". */
 const starsRow = (n: number): HTMLElement =>
   h('div', { class: 'ct-sum-stars', testid: 'ct-stars', 'data-stars': n, role: 'img', 'aria-label': T.chest.starsAria(n) },
     [0, 1, 2].map((i) => h('span', {
       class: ['ct-sum-star', i < n && 'is-on'], style: { '--i': i }, 'aria-hidden': 'true',
-    }, i < n ? '★' : '☆')));
+    }, '★')));
 
 // ───────────────────────── the summary (stars, chest, drops) ─────────────────────────
 
-function showSummary(env: ScreenEnv, run: CitadelRunResult, reward: CitadelReward, hostRoot: HTMLElement): void {
+/**
+ * The summary plays in sequence, so nothing ever covers the chest or the buttons (data-phase on ct-summary):
+ * 'stars' (the stars alone; the chest waits, hidden) → 'chest' (the closed chest and its button) → after the tap,
+ * the loot flies out of the chest into the drop row, then 'achievements' (each new one in its own banner slot between
+ * the drops and the buttons, ACHIEVEMENT_MS each, a tap skips) → 'done'. Achievements are never toasts here.
+ */
+function showSummary(
+  env: ScreenEnv, run: CitadelRunResult, reward: CitadelReward, hostRoot: HTMLElement, earned: readonly AchievementId[],
+): void {
   const { ctx, el } = env;
   hostRoot.hidden = true;
   const art = h('div', { class: 'ct-sum-art is-closed', testid: 'ct-chest' }, markup(chestSvg(false), 'ct-sum-ico'));
   const openBtn = stoneButton({ label: T.chest.open, icon: '🗝️', variant: 'gold', big: true, testid: 'ct-chest-open' });
   const body = h('div', { class: 'ct-sum-body' }, openBtn);
+  art.hidden = true;
+  body.hidden = true;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const later = (ms: number, fn: () => void): void => {
+    timers.push(setTimeout(() => { if (env.alive()) fn(); }, ms));
+  };
+  env.onCleanup(() => timers.forEach(clearTimeout));
 
   const chips: HTMLElement[] = [
     h('div', { class: 'chip', testid: 'ct-words' }, T.chest.words(run.correctWords)),
@@ -113,6 +138,49 @@ function showSummary(env: ScreenEnv, run: CitadelRunResult, reward: CitadelRewar
     body,
   );
   el.append(sum);
+  sum.setAttribute('data-phase', 'stars');
+
+  const showChest = (): void => {
+    if (sum.getAttribute('data-phase') !== 'stars') return;
+    sum.setAttribute('data-phase', 'chest');
+    sum.classList.add('is-stars-done');
+    art.hidden = false;
+    body.hidden = false;
+  };
+  later(starsPhaseMs(reward.stars), showChest);
+  sum.addEventListener('click', showChest);
+
+  /** The achievements, one at a time, in a slot of their own (a tap skips to the next). */
+  const playAchievements = (): HTMLElement | null => {
+    if (earned.length === 0) {
+      sum.setAttribute('data-phase', 'done');
+      return null;
+    }
+    sum.setAttribute('data-phase', 'achievements');
+    const slot = h('button', { type: 'button', class: 'ct-sum-ach', testid: 'ct-ach', 'aria-live': 'polite' });
+    let index = -1;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const next = (): void => {
+      if (timer) clearTimeout(timer);
+      index += 1;
+      const id = earned[index];
+      if (id === undefined) {
+        slot.remove();
+        sum.setAttribute('data-phase', 'done');
+        return;
+      }
+      const a = ACHIEVEMENTS[id];
+      ctx.audio.sfx('unlock');
+      slot.setAttribute('data-index', String(index));
+      slot.replaceChildren(h('span', { class: 'ct-sum-ach-item', testid: `ct-ach-item-${id}` },
+        h('span', { class: 'ct-sum-ach-ico', 'aria-hidden': 'true' }, a.icon), ` ${G.achievements.unlocked} ${a.name}`));
+      timer = setTimeout(() => { if (env.alive()) next(); }, ACHIEVEMENT_MS);
+      timers.push(timer);
+    };
+    slot.addEventListener('click', (e) => { e.stopPropagation(); next(); });
+    next();
+    return slot;
+  };
 
   if (reward.stars >= 2 || reward.skin || reward.newBest) {
     confettiRain(sum, reward.stars === 3 ? 56 : 32);
@@ -123,7 +191,9 @@ function showSummary(env: ScreenEnv, run: CitadelRunResult, reward: CitadelRewar
   if (reward.skin) ctx.audio.sfx('unlock');
   if (reward.newBest) ctx.audio.sfx('combo');
 
-  openBtn.addEventListener('click', () => {
+  openBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    showChest();
     openBtn.disabled = true;
     ctx.audio.sfx('chest-open');
     art.classList.remove('is-closed');
@@ -134,9 +204,11 @@ function showSummary(env: ScreenEnv, run: CitadelRunResult, reward: CitadelRewar
       ...Object.entries(reward.items).map(([id, count]) => ({ id: id as InventoryId, count: count as number })),
       ...(reward.emeralds > 0 ? [{ id: 'emerald' as InventoryId, count: reward.emeralds }] : []),
     ]);
+    const loot = dropRow(drops);
+    loot.classList.add('ct-sum-loot');
     body.replaceChildren(
       h('div', { class: 'ct-sum-opened pixel', testid: 'ct-chest-opened' }, T.chest.opened),
-      dropRow(drops),
+      ...[loot, playAchievements()].filter((n): n is HTMLElement => n !== null),
       h('div', { class: 'ct-sum-actions' },
         stoneButton({
           label: T.chest.toHub, variant: 'green', big: true, testid: 'ct-to-hub',
@@ -269,8 +341,11 @@ export const citadelStationScreen = defineScreen({
       };
       let reward: CitadelReward = { stars: 0, items: {}, emeralds: 0, newBest: false, skin: null };
       ctx.store.update((s) => { reward = settleRun(s, run, ctx.rng, ctx.now(), { free }); });
-      awardAchievements(ctx);
-      if (env.alive()) showSummary(env, run, reward, root);
+      // checked now, but announced inside the summary after the chest (never as toasts stacked over it)
+      let earned: AchievementId[] = [];
+      ctx.store.update((s) => { earned = checkAchievements(s, ctx.now(), {}); });
+      citadelSettled(reward);
+      if (env.alive()) showSummary(env, run, reward, root, earned);
     };
 
     const stationEnv: StationEnv = {

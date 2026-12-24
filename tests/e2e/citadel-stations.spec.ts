@@ -11,13 +11,27 @@ import { test, expect, tid, SHOT } from './p2-setup';
 import { p2, P2_TID, CITADEL_STATIONS, type StationRun } from './p2-helpers';
 import type { Game } from './fixtures';
 import { trackErrors } from './fixtures';
+import { REGISTRY, knownProgress } from './helpers';
 import type { CitadelStation, CitadelTier } from '../../src/core/types';
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** The local day (core todayKey), not the UTC one. */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const ALL5 = ['bridge', 'duel', 'detective', 'forge', 'arena'] as const;
 
-async function setup(game: Game, o: { tiers?: boolean; hearts?: number; timers?: boolean } = {}): Promise<void> {
-  await game.open();
+/**
+ * Known words: the arena opens at 40 words at level 5 with 2 correct (gameplay §1.1) and plays only words the child
+ * knows; without them it shows its empty state.
+ */
+const KNOWN_WORDS = REGISTRY.all().filter((c) => c.kind === 'word' && c.source !== 'parent').slice(0, 40).map((c) => c.id);
+
+async function setup(game: Game, o: { tiers?: boolean; hearts?: number; timers?: boolean; fakeclock?: boolean } = {}): Promise<void> {
+  await game.open({ fakeclock: o.fakeclock });
+  await game.page.evaluate(([ids, p]) => {
+    const hg = (window as any).__hgram;
+    const progress = { ...hg.state().progress };
+    for (const id of ids as string[]) progress[id] = p;
+    hg.setState({ progress });
+  }, [KNOWN_WORDS, knownProgress(5)] as const);
   await game.page.evaluate(([o2, tiers, hearts]) => {
     const hg = (window as any).__hgram;
     const st = hg.state();
@@ -30,6 +44,15 @@ async function setup(game: Game, o: { tiers?: boolean; hearts?: number; timers?:
   if (o.timers === false) await p2(game).setTimers(false);
 }
 
+/**
+ * The arena is a 3-minute run (ARENA.maxMs on the host's clock; gameplay §3.5): a clean run ends when the time is up.
+ * Its clean-run setups use the manual clock, run fast (5 s per 200 ms), with the timers off (no fuse to burn meanwhile).
+ */
+async function arenaSetup(game: Game): Promise<void> {
+  await setup(game, { fakeclock: true, timers: false });
+  await game.page.evaluate(() => { setInterval(() => (window as any).__hgram.clock.advance(5000), 200); });
+}
+
 const run = (game: Game, s: CitadelStation, tier: CitadelTier = 'stone', o: Parameters<ReturnType<typeof p2>['playStationByTaps']>[2] = {}): Promise<StationRun> =>
   p2(game).playStationByTaps(s, tier, o);
 
@@ -37,7 +60,8 @@ test.describe('every station: clean by real taps, clean by the hook, out of lant
   for (const station of CITADEL_STATIONS) {
     test(`${station}: a clean stone run with real taps gives 3 stars and a chest`, async ({ game, page }) => {
       const t = trackErrors(page);
-      await setup(game);
+      if (station === 'arena') await arenaSetup(game);
+      else await setup(game);
       const r = await run(game, station, 'stone', {
         onStep: async (info) => { if (info.step === 'intro' || r0.shot++ === 0) await page.screenshot({ path: `${SHOT}/e1p2-station-${station}-step.png` }); },
       });
@@ -50,7 +74,8 @@ test.describe('every station: clean by real taps, clean by the hook, out of lant
     });
 
     test(`${station}: the same run by the hooks resolves with the chest`, async ({ game }) => {
-      await setup(game);
+      if (station === 'arena') await arenaSetup(game);
+      else await setup(game);
       const r = await p2(game).playStationByHook(station, 'stone');
       expect(r.steps.length).toBeGreaterThan(0);
       expect(r.reward, 'the hook resolves with the chest').not.toBeNull();
@@ -60,7 +85,13 @@ test.describe('every station: clean by real taps, clean by the hook, out of lant
       await setup(game);
       const hearts = (await game.state()).hearts;
       const r = await run(game, station, 'stone', { mode: 3, openChest: false });
-      expect(r.lanterns).toBe(0);
+      if (station === 'scroll') {
+        // the scroll's stakes are hearts, not lanterns (scroll.ts, gameplay §3.6): the 3rd wrong word ends the run
+        expect(r.summaryShown, 'the dragon keeps the scroll: the run is over').toBe(true);
+        expect(r.stars).toBe(0);
+      } else {
+        expect(r.lanterns).toBe(0);
+      }
       if (station !== 'scroll') expect((await game.state()).hearts).toBe(hearts);
     });
   }
@@ -116,7 +147,7 @@ test.describe('forge', () => {
 
 test.describe('arena', () => {
   test('waves, combo and a new best: the fireworks; the personal best is saved', async ({ game, page }) => {
-    await setup(game);
+    await arenaSetup(game);
     const r = await run(game, 'arena', 'stone');
     expect(r.summaryShown).toBe(true);
     expect((await game.state()).citadel.arenaBest).toBeGreaterThan(0);

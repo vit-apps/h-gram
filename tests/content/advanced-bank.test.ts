@@ -233,3 +233,11 @@ describe('step-A bank content (pedagogy §13)', () => {
 function normalizeCompound(text: string): string {
   return words(text).map((w) => w.replace(/^(?:ב|ל|מ|ו|ש|כש)(?=(?:בית|גן|יום|ארון|חוף|חדר|שם)$)/, '')).join(' ');
 }
+
+describe('review fixes 2026-12-24 (hebrew-expert): audible ה-merge examples', () => {
+  it('no prefix-merge word puts its prefix before a chataf letter (bare ל/ב reads the same there)', () => {
+    const bad = WORDS_FIRE_STEP_A.filter((i) => i.tags.includes('prefix-merge') && /^[וש]?[בכל]ַ?[א-ת]ּ?[ֱֲֳ]/.test(i.speak ?? ''))
+      .map((i) => `${i.id}: ${i.speak}`);
+    expect(bad).toEqual([]);
+  });
+});

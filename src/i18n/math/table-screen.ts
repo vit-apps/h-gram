@@ -95,7 +95,11 @@ export const MATH_TABLE_SCREEN = {
   rideScore: (n: N, total: N): string => `${n} מתוך ${total} נכון`,
   rideStones: (n: number): string => plural(n, 'אבן אחת חדשה ללוח', (k) => `${k} אבנים חדשות ללוח`),
   rideDrops: 'מצאתם בדרך',
-  rideNoDrops: 'היום כבר אספתם חומרים משלוש רכיבות. ההתקדמות בלוח נשמרת',
+  rideNoDrops: 'הלוח התחזק! עוד חומרים - מחר',
+  rideReviewed: (n: number): string => plural(n, 'חיזקתם משבצת אחת בלוח!', (k) => `חיזקתם ${k} משבצות בלוח!`),
+  ridesLeft: (n: number): string => (n === 0
+    ? 'חומרים - מחר. רכיבה עדיין מחזקת את הלוח'
+    : plural(n, 'עוד רכיבה אחת עם חומרים היום', (k) => `עוד ${k} רכיבות עם חומרים היום`)),
   rideEmpty: 'אין עכשיו תרגילים בשורה הזאת',
   rideAgain: 'עוד רכיבה',
   rideDone: 'סיום',

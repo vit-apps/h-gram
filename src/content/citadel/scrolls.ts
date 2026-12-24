@@ -23,7 +23,7 @@ export const SCROLL_SPECS: readonly ScrollSpec[] = [
   ] },
   { slug: 'notebook', tier: 'stone', picture: 'notebook', rows: [
     ['בבוקר איבדתי את המחברת שלי', 'בַּבּוֹקֶר אִיבַּדְתִּי אֶת הַמַּחְבֶּרֶת שֶׁלִּי', ['איבדתי', 'המחברת'], ['root', 'binyan', 'het-chaf']],
-    ['חיפשתי בכל מקום ולא מצאתי', 'חִיפַּשְׂתִּי בְּכָל מָקוֹם וְלֹא מָצָאתִי', ['חיפשתי', 'מצאתי'], ['binyan', 'homophone', 'samech-sin']],
+    ['חיפשתי בכל מקום ולא מצאתי', 'חִיפַּשְׁתִּי בְּכָל מָקוֹם וְלֹא מָצָאתִי', ['חיפשתי', 'מצאתי'], ['binyan', 'homophone', 'male-haser']],
     ['בסוף חבר שלי מצא אותה בכיתה', 'בַּסּוֹף חָבֵר שֶׁלִּי מָצָא אוֹתָהּ בַּכִּיתָּה', ['מצא', 'בכיתה'], ['prefix-merge', 'he-alef-end', 'het-chaf']],
   ] },
   { slug: 'puppy', tier: 'stone', picture: 'puppy', rows: [
@@ -55,7 +55,7 @@ export const SCROLL_SPECS: readonly ScrollSpec[] = [
   { slug: 'rain', tier: 'iron', picture: 'umbrella', rows: [
     ['בבוקר ירד גשם חזק על הגג', 'בַּבּוֹקֶר יָרַד גֶּשֶׁם חָזָק עַל הַגַּג', ['גשם', 'חזק'], ['prefix-merge', 'kaf-kuf', 'final-letters']],
     ['לבשנו מעילים ונעלנו מגפיים גבוהים', 'לָבַשְׁנוּ מְעִילִים וְנָעַלְנוּ מַגָּפַיִים גְּבוֹהִים', ['מגפיים', 'ונעלנו'], ['mater-edge', 'double-vav-yod', 'alef-ayin']],
-    ['בדרך קפצנו בשלוליות וצחקנו בקול', 'בַּדֶּרֶךְ קָפַצְנוּ בִּשְׁלוּלִיּוֹת וְצָחַקְנוּ בְּקוֹל', ['בשלוליות', 'וצחקנו'], ['prefix-merge', 'kaf-kuf', 'plural-suffix']],
+    ['בדרך קפצנו בשלוליות וצחקנו בקול', 'בַּדֶּרֶךְ קָפַצְנוּ בִּשְׁלוּלִיּוֹת וְצָחַקְנוּ בְּקוֹל', ['בדרך', 'בשלוליות', 'וצחקנו'], ['prefix-merge', 'kaf-kuf', 'plural-suffix']],
   ] },
   // ── diamond ──
   { slug: 'play', tier: 'diamond', picture: 'stage', rows: [

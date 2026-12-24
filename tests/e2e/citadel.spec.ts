@@ -85,7 +85,7 @@ test.describe('keys', () => {
     await page.locator(tid(P2_TID.citadelStation('bridge'))).tap();
     await expect(page.locator(tid('citadel-cost'))).toHaveAttribute('data-free', 'true');
     await page.screenshot({ path: `${SHOT}/e1p2-citadel-hub.png` });
-    await game.setState((s) => { s.citadel.dailyFree.bridge = new Date().toISOString().slice(0, 10); });
+    await game.setState((s) => { s.citadel.dailyFree.bridge = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(); });
     await game.go('citadel');
     await page.locator(tid(P2_TID.citadelStation('bridge'))).tap();
     await expect(page.locator(tid('citadel-cost'))).toHaveAttribute('data-free', 'false');
@@ -93,7 +93,7 @@ test.describe('keys', () => {
 
   test('no key and no free run: the start is refused with the reason "no key"', async ({ game, page }) => {
     await wordWithCitadel(game, ['bridge'], 0);
-    await game.setState((s) => { s.citadel.dailyFree.bridge = new Date().toISOString().slice(0, 10); });
+    await game.setState((s) => { s.citadel.dailyFree.bridge = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(); });
     await hub(game);
     await page.locator(tid(P2_TID.citadelStation('bridge'))).tap();
     await expect(page.locator(tid('citadel-reason'))).toHaveAttribute('data-block', 'no-key');
@@ -151,7 +151,7 @@ test.describe('tiers', () => {
 test.describe('runs (need the phase-2 station hooks)', () => {
   test('a clean 3-star run at the bridge by real taps: the chest pays, the stars are saved, a key was spent', async ({ game, page }) => {
     await wordWithCitadel(game, ['bridge'], 2);
-    await game.setState((s) => { s.citadel.dailyFree.bridge = new Date().toISOString().slice(0, 10); });
+    await game.setState((s) => { s.citadel.dailyFree.bridge = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(); });
     const P = p2(game);
     const run = await P.playStationByTaps('bridge', 'stone');
     expect(run.summaryShown).toBe(true);
@@ -164,7 +164,7 @@ test.describe('runs (need the phase-2 station hooks)', () => {
 
   test('a run that runs out of lanterns ends with 0 stars and still spends the key', async ({ game }) => {
     await wordWithCitadel(game, ['bridge'], 2);
-    await game.setState((s) => { s.citadel.dailyFree.bridge = new Date().toISOString().slice(0, 10); });
+    await game.setState((s) => { s.citadel.dailyFree.bridge = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(); });
     const run = await p2(game).playStationByTaps('bridge', 'stone', { mode: 3 });
     expect(run.stars).toBe(0);
     expect((await game.state()).citadel.keys).toBe(1);
@@ -180,14 +180,18 @@ test.describe('runs (need the phase-2 station hooks)', () => {
   });
 
   test('a citadel miss becomes a night mob and is not pruned by a world mount', async ({ game }) => {
-    await wordWithCitadel(game, ['bridge'], 2);
+    // the duel: a wrong pick is a wrong spelling (gameplay §2.3). The bridge at stone trains word order only, so its
+    // wrong blocks cost lanterns but are no misses (bridge.ts mistake(), gameplay §3.1).
+    await wordWithCitadel(game, ['bridge', 'duel'], 2);
     const P = p2(game);
-    await P.playStationByHook('bridge', 'stone', { correct: false });
+    await P.playStationByHook('duel', 'stone', { correct: false });
     const before = (await game.state()).night.pendingMisses;
     expect(before.length, 'misses wait for the night').toBeGreaterThan(0);
     await game.go('world');
     await game.page.waitForTimeout(500);
-    expect((await game.state()).night.pendingMisses, 'a world mount does not prune them').toEqual(expect.arrayContaining(before));
+    // the world mount may start the night: the misses then are tonight's mobs (still not pruned)
+    const night = (await game.state()).night;
+    expect([...night.pendingMisses, ...night.mobs], 'a world mount does not prune them').toEqual(expect.arrayContaining(before));
   });
 });
 

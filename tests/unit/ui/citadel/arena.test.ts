@@ -11,7 +11,7 @@ import type {
   CitadelTier, CitadelWordOutcome, ContentItem, ExerciseOutcome, ExerciseSpec, ExerciseType,
 } from '../../../../src/core/types';
 import { CITADEL_ARENA as T } from '../../../../src/i18n/citadel/arena';
-import { ARENA_BEAT, ARENA_CONTEXT, arenaTaps, comboOf, createArenaStation } from '../../../../src/ui/screens/citadel/arena';
+import { ARENA_BEAT, ARENA_CONTEXT, arenaTaps, arenaWrongTap, comboOf, createArenaStation } from '../../../../src/ui/screens/citadel/arena';
 import type { StationEnv, StationUi } from '../../../../src/ui/screens/citadel/station-api';
 import { runExerciseOverlay } from '../../../../src/ui/screens/exercise';
 import { makeHarness, NOW, setProgress } from '../math-harness';
@@ -649,15 +649,20 @@ describe('arena station: test bridge', () => {
     expect(rig.runs.length).toBe(3);
   });
 
-  it('solution() is empty between words and the taps of the open exercise during one; wrongTap is null', async () => {
+  it('solution() is empty between words and the taps of the open exercise during one; wrongTap starts a wrong answer', async () => {
     const rig = mount();
     expect(rig.ui.solution()).toEqual([]);
+    expect(rig.ui.wrongTap()).toBeNull();
     await begin(rig);
     expect(rig.ui.solution()).toEqual(arenaTaps(last(rig).spec));
     expect(rig.ui.solution().length).toBeGreaterThan(2);
-    expect(rig.ui.wrongTap()).toBeNull();
+    // nothing placed yet: the first tile of the reversed (wrong) order
+    const wrong = rig.ui.wrongTap();
+    expect(wrong?.testid).toMatch(/^tile-\d+$/);
+    expect(wrong).toEqual(arenaWrongTap(last(rig).spec));
     await answer(rig, 'right', { next: false });
     expect(rig.ui.solution()).toEqual([]);
+    expect(rig.ui.wrongTap()).toBeNull();
   });
 
   it('exposes a step label per word for the host', async () => {

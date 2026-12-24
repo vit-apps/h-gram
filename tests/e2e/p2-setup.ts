@@ -182,6 +182,20 @@ export const tap = (page: Page, testid: string) => page.locator(tid(testid)).fir
 /** A short wait for a CSS transition or a float to settle. */
 export const settle = (page: Page, ms = 160) => page.waitForTimeout(ms);
 
+/** Screenshot at rest: waits until the one exercise overlay is fully opaque and no finite animation runs (not mid-crossfade with the world). */
+export async function shotAtRest(page: Page, path: string): Promise<void> {
+  await page.waitForFunction(() => {
+    const ex = Array.from(document.querySelectorAll('[data-testid="exercise"]'));
+    if (ex.length !== 1 || ex[0]!.classList.contains('ex-out')) return false;
+    return Number(getComputedStyle(ex[0]!).opacity) >= 0.99 && document.getAnimations().every((a) => {
+      const t = a.effect?.getComputedTiming();
+      return a.playState !== 'running' || !t || t.iterations === Infinity;
+    });
+  }, null, { timeout: 5000, polling: 50 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path });
+}
+
 /** The one exercise on screen; scoped locators so the table screen under an overlay never answers a query. */
 export const ex = (page: Page, testid: string) => page.locator(`[data-testid="exercise"] ${tid(testid)}`);
 

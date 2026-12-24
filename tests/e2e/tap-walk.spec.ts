@@ -176,7 +176,8 @@ test.describe('walking over drops', () => {
     await tapCell(page, NEAR.x, GRASS_TOP, NEAR.z);
     await page.locator(tid('ring-break')).click();
     expect(await invCount(game, 'grass')).toBe(0);
-    await tapCell(page, CENTER - 4, GRASS_TOP, CENTER);
+    // walk away to the south, not west (the citadel tower stands west and a tap there walks into it) and not east (over the drop)
+    await tapCell(page, CENTER, GRASS_TOP, CENTER + 4);
     await waitIdle(page);
     expect(await invCount(game, 'grass')).toBe(0);
     await tapCell(page, NEAR.x, 0, NEAR.z); // the drop sits in the pit at x+1: tapping it (or the pit) walks there

@@ -60,7 +60,7 @@ export const CITADEL_SCROLL = {
   /** Write step. */
   promptWrite: 'הקשיבו וכתבו את המשפט',
   /** Fix step: one try per marked word. */
-  promptFix: 'תקנו את המילים המסומנות: נסיון אחד לכל מילה',
+  promptFix: 'תקנו את המילים המסומנות: ניסיון אחד לכל מילה',
   /** The sentence line, for screen readers. */
   lineLabel: 'מה שכתבתם',
   wordsLabel: 'מילות המשפט',
@@ -92,7 +92,7 @@ export const CITADEL_SCROLL = {
   /** Said when the fuse burns out while writing: what was typed so far is checked. */
   fuseBurnt: 'הפתיל נשרף! בודקים מה שכתבתם',
   /** Right words after the check. */
-  allRight: ['מושלם! אין אף כתם!', 'כתבתם בול!', 'איזה כתיבה יפה!', 'המגילה נפתחת!'],
+  allRight: ['מושלם! אין אף כתם!', 'כתבתם בול!', 'איזו כתיבה יפה!', 'המגילה נפתחת!'],
   /** Some words are marked. */
   someMarked: 'כמעט! המילים האדומות מחכות לתיקון',
   /** A fixed word. */

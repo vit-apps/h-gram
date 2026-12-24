@@ -256,6 +256,8 @@ export function runMathOverlay(
     const scene = sceneKind
       ? h('div', { class: 'mx-scene', testid: 'exercise-scene', 'data-scene': sceneKind, 'aria-hidden': 'true' },
           h('i', { class: 'sc-a' }), h('i', { class: 'sc-b' }), h('i', { class: 'sc-c' }), h('i', { class: 'sc-d' }),
+          // a little builder keeps the child company in the quarry and on the meadow (decoration only)
+          sceneKind === 'column' || sceneKind === 'well' || sceneKind === 'compare' ? h('i', { class: 'sc-hero' }) : null,
           // the tower's roof waits in the sky and drops onto the top of the finished tower, flag unfurling on it
           sceneKind === 'tower' ? h('i', { class: 'sc-crown', testid: 'tower-crown' }, h('i', { class: 'sc-flag', testid: 'tower-flag', 'data-state': 'down' })) : null)
       : null;

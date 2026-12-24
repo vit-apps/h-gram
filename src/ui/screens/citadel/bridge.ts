@@ -1,8 +1,8 @@
 /**
  * גשר המשפטים: the citadel station bridge (spelling-advanced-gameplay §3.1; plan 2026-12-23 §C, task U-BRIDGE).
  *
- * Fiction: a lava river and a bridge of word blocks. Each correct block slides into its slot and the avatar hops one
- * step; a wrong block falls into the lava with a plop and blows out a lantern (the block comes back, nothing is lost).
+ * Fiction: a lava river in a tall cave and a bridge of word blocks. Each correct block slides into its slot and the
+ * avatar walks onto it; a wrong block falls into the lava with a plop and blows out a lantern (the block comes back, nothing is lost).
  * A run is 3 sentences (3 bridges, core buildBridge). The sentence is read aloud.
  *
  *  - stone: tap the shuffled word blocks in sentence order (prefixes already glued).
@@ -161,6 +161,7 @@ export const createBridgeStation: StationFactory = (env): StationUi => {
     const standEnd = h('div', { class: 'ct-bridge-stand' });
     stands = [standStart, ...stands, standEnd];
     const scene = h('div', { class: 'ct-bridge-scene', testid: 'bridge-scene' },
+      h('div', { class: 'ct-bridge-cave', testid: 'bridge-cave', 'aria-hidden': 'true' }),
       h('div', { class: 'ct-bridge-lava', testid: 'bridge-lava', 'aria-hidden': 'true' }),
       h('div', { class: 'ct-bridge-bank is-start', testid: 'bridge-bank-start' }, standStart),
       cells,
@@ -236,13 +237,21 @@ export const createBridgeStation: StationFactory = (env): StationUi => {
     placeAvatar();
   }
 
+  /** The hero walks from the stand it was on to the new one (FLIP: the old offset in --walk-x/y, animated to 0). */
   function placeAvatar(): void {
     const at = locked && pos >= puzzle.words.length ? stands.length - 1 : pos;
     const stand = stands[at];
-    if (stand && avatar.parentElement !== stand) {
-      stand.appendChild(avatar);
-      avatar.classList.remove('is-hop');
-      void avatar.offsetWidth;
+    if (!stand || avatar.parentElement === stand) return;
+    const from = avatar.isConnected ? avatar.getBoundingClientRect() : null;
+    stand.appendChild(avatar);
+    avatar.classList.remove('is-hop', 'is-walk');
+    void avatar.offsetWidth;
+    if (from) {
+      const to = avatar.getBoundingClientRect();
+      avatar.style.setProperty('--walk-x', `${Math.round(from.left - to.left)}px`);
+      avatar.style.setProperty('--walk-y', `${Math.round(from.top - to.top)}px`);
+      avatar.classList.add('is-walk');
+    } else {
       avatar.classList.add('is-hop');
     }
   }

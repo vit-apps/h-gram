@@ -311,7 +311,7 @@
   .wd-eq { font-size: 20px; }
   .wd-tag { font-size: 14px; padding-inline: 6px; }
   .wd-box { inline-size: calc(var(--len, 3) * 17px + 24px); min-block-size: 44px; font-size: 28px; }
-  .wd-work { padding: 4px; gap: 3px; }
+  .wd-work { padding: 2px 4px; gap: 2px; }
   .wd-opt { min-block-size: 48px; font-size: 22px; }
   .wd-icons { font-size: 22px; }
 }

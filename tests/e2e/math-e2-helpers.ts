@@ -220,6 +220,10 @@ export function ltrProblems(page: Page, spec: MathExerciseSpec, o: { operands?: 
       for (let i = 1; i < xs.length; i++) if (!(xs[i]! < xs[i - 1]!)) out.push(`${what}: ${ids[i]} (x=${Math.round(xs[i]!)}) is not left of ${ids[i - 1]} (x=${Math.round(xs[i - 1]!)})`);
     };
     const readDigits = (ids: string[]) => ids.map(q).filter(Boolean).sort((a, b) => left(a!) - left(b!)).map((e) => (e!.textContent ?? '').replace(/\D/g, '')).join('');
+    // a cell that is on screen (the phase-2 steps keep the parts of a later step hidden, at x = 0)
+    const shown = (id: string) => { const e = q(id); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    // phase 2 games (table, rect, poly, ops, round, word, order) are not number rows: they have their own layout specs
+    if (!['column', 'tower', 'fact', 'compare', 'well'].includes(sp.game)) return out;
     if (sp.game === 'column') {
       const n = sp.cols.length;
       const idx = Array.from({ length: n }, (_, i) => i);
@@ -227,14 +231,33 @@ export function ltrProblems(page: Page, spec: MathExerciseSpec, o: { operands?: 
       descending(idx.map((i) => `col-top-${i}`), 'top row');
       // after a borrow the top row shows the crumbled digits (0 -> 9), so the operands are compared only on request
       if (opts.operands) {
-        const top = readDigits(idx.map((i) => `col-top-${i}`)).replace(/^0+(?=\d)/, '');
-        if (top !== String(sp.operands[0])) out.push(`top row reads "${top}" left to right, expected ${sp.operands[0]}`);
-        const bot = readDigits(idx.map((i) => `col-bottom-${i}`)).replace(/^0+(?=\d)/, '');
-        if (bot !== String(sp.operands[1])) out.push(`bottom row reads "${bot}" left to right, expected ${sp.operands[1]}`);
+        // missing digits (add.8, sub.8): the blank cells are drawn empty, so the row reads the operand without them
+        const blanked = (row: 'top' | 'bottom') => new Set<number>((sp.blanks ?? []).filter((b: any) => b.row === row).map((b: any) => b.col));
+        const expectRow = (row: 'top' | 'bottom', operand: number) => {
+          const gone = blanked(row);
+          const digits = String(operand).padStart(n, '0').split('').reverse(); // ones first = column 0
+          return digits.map((d, c) => (gone.has(c) ? '' : d)).reverse().join('').replace(/^0+(?=\d)/, '');
+        };
+        for (const [row, operand] of [['top', sp.operands[0]], ['bottom', sp.operands[1]]] as Array<['top' | 'bottom', number]>) {
+          const got = readDigits(idx.map((i) => `col-${row}-${i}`)).replace(/^0+(?=\d)/, '');
+          if (got !== expectRow(row, operand)) out.push(`${row} row reads "${got}" left to right, expected ${expectRow(row, operand)}${(sp.blanks ?? []).length ? ' (with its blanks)' : ''}`);
+        }
+        // every missing digit is really drawn as an empty, visible cell the child can see and fill
+        for (const b of sp.blanks ?? []) {
+          const id = `col-${b.row}-${b.col}`;
+          const el = q(id);
+          if (!el) out.push(`missing digit cell ${id} is not on screen`);
+          else {
+            const r = el.getBoundingClientRect();
+            if (r.width < 20 || r.height < 20) out.push(`missing digit cell ${id} is only ${Math.round(r.width)}x${Math.round(r.height)}`);
+            if ((el.textContent ?? '').replace(/\D/g, '') !== '') out.push(`missing digit cell ${id} shows "${el.textContent}" (the answer) instead of a blank`);
+          }
+        }
       }
     } else if (sp.game === 'tower') {
-      sp.floors.forEach((f: any, fi: number) => descending(f.cols.map((_: unknown, c: number) => `tower-cell-${fi}-${c}`).filter((id: string) => !!q(id)), `floor ${fi}`));
-      if (sp.roof) descending(sp.roof.map((_: unknown, c: number) => `roof-cell-${c}`).filter((id: string) => !!q(id)), 'roof');
+      // mul.6 opens with the estimate step: the floors are not drawn yet (hidden cells have no box)
+      sp.floors.forEach((f: any, fi: number) => descending(f.cols.map((_: unknown, c: number) => `tower-cell-${fi}-${c}`).filter((id: string) => shown(id)), `floor ${fi}`));
+      if (sp.roof) descending(sp.roof.map((_: unknown, c: number) => `roof-cell-${c}`).filter((id: string) => shown(id)), 'roof');
       const a = q('tower-row-a');
       const b = q('tower-row-b');
       if (a && (a.textContent ?? '').replace(/\D/g, '') !== String(sp.a)) out.push(`first factor reads "${(a.textContent ?? '').replace(/\D/g, '')}", expected ${sp.a}`);

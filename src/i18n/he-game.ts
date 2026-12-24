@@ -4,7 +4,7 @@
  */
 import type {
   AchievementId, AnyBiomeId, BlockId, CraftId, ExerciseContext, ExerciseType, InventoryId, MaterialId,
-  SkinId, SpellTag,
+  SkinId, SpellMisconception, SpellTag,
 } from '../core/types';
 import type { BossKind, MobKind, ScreenId } from '../app/contracts';
 import { MATH_COMMON } from './math/common';
@@ -156,6 +156,7 @@ export const G = {
     correctIs: 'ככה כותבים',
     shieldSaved: 'המגן שמר עליכם! הלב נשאר',
     heartLost: 'ירד לב אחד. אפשר להחזיר אותו!',
+    heartRecoverAria: 'תפוח זהב מחזיר את הלב',
     noHeartLoss: 'בלי לאבד לבבות',
     reveal: 'הנה התשובה',
     tapTile: 'לחצו על האות המתאימה',
@@ -221,6 +222,33 @@ export const G = {
       'final-inflect': 'אות סופית או רגילה',
       'mater-edge': 'ו או י: מקרה מיוחד',
     } satisfies Record<SpellTag, string>,
+    /**
+     * The rule line after the second miss on an item (spelling-advanced-pedagogy §1.4, testid `spell-rule`).
+     * One per named misconception. Only correct spellings in the examples, never the mistake; no nikud.
+     */
+    spellRule: {
+      'merge-he': 'אחרי ב, כ או ל, ה׳ הידיעה נבלעת בפנים: לים, בגן',
+      'split-prefix': 'ו, ב, כ, ל, מ, ש ו־ה נצמדות למילה, בלי רווח: ובבית',
+      'smichut-he': 'בצירוף של שתי מילים, ה׳ הידיעה באה על המילה השנייה: בית הספר',
+      'final-mid': 'אות סופית באה רק בסוף המילה. כשהמילה ממשיכה, חוזרים לאות רגילה: עץ, עצים',
+      'final-missing': 'בסוף כל מילה כותבים אות סופית, גם כשבאה אחריה עוד מילה: גן חיות',
+      'hifil-yod': 'בפעלים כמו הדליק, כשמוסיפים ־תי או ־נו, ה־י׳ נעלמת: הדלקתי, הדלקנו',
+      'piel-no-yod': 'בפעלים כמו טיפס ודיבר יש י׳ אחרי האות הראשונה: טיפסנו, דיברתי',
+      'piel-extra-yod': 'בהווה של פעלים כמו דיבר וסיפר אין י׳: מדבר, מספרת',
+      'lamed-he-alef': 'בודקים איך הפועל נגמר: קרא עם א׳, קנה עם ה׳. קראתי, קנתה',
+      'hitpael-unswap': 'כשהשורש מתחיל בס, ש, צ או ז, ה־ת׳ עוברת אחרי האות הזאת: הסתכלתי, הצטערתי',
+      'hitpael-unassimilate': 'אחרי צ׳ ה־ת׳ הופכת ל־ט׳, ואחרי ז׳ היא הופכת ל־ד׳: הצטרפו, הזדרזנו',
+      'nifal-haser': 'בפעלים כמו להיכנס ולהיפגש יש י׳ אחרי ה־ה׳, וגם בעתיד: תיכנסו',
+      'pual-haser': 'בפעלים כמו תוקן יש ו׳ אחרי האות הראשונה: תוקן, תוקנו',
+      'plural-gender': 'יש מילים שהרבים שלהן מפתיע: שולחן, שולחנות. נמלה, נמלים',
+      'plural-stem': 'ברבים יש מילים שמשתנות מבפנים: בית, בתים. יום, ימים',
+      'vav-single': 'באמצע מילה, את הצליל ו כותבים בדרך כלל בשתי ו׳: תקווה, קווים',
+      'yod-double-wrong': 'את הצליל י באמצע מילה כותבים בשתי י׳, אבל ליד ו׳ רק באחת: טייל, טיול',
+      'holam-extra-vav': 'יש מילים שהצליל או נכתב בהן בלי ו׳: זאת, ראש, לא',
+      'hiriq-extra-yod': 'לא כל צליל אי נכתב עם י׳: מכתב, עם, אם',
+      'kubuts-no-vav': 'בכתיב מלא, הצליל או כמו בקופסה נכתב תמיד עם ו׳: קופסה, כולם, שולחן',
+      'poss-yod': 'בסוף ־יו יש י׳ שלא שומעים, ובסוף ־יים כותבים שתי י׳: חבריו, ידיים',
+    } satisfies Record<SpellMisconception, string>,
   },
 
   mining: {

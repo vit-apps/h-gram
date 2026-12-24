@@ -5,6 +5,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 8px 10px 10px;
+  flex: 1 1 auto;
   min-block-size: 0;
   font-family: var(--font-clear, "Noto Sans Hebrew", Arial, sans-serif);
   color: var(--ink, #f6eedc);
@@ -31,19 +32,35 @@
 .ct-bridge-prompt { text-align: center; font-size: 16px; font-weight: 700; color: var(--ink-dim, #c1b8a2); }
 .ct-bridge-hint { text-align: center; font-size: 22px; font-weight: 700; padding: 6px 10px; background: rgba(0, 0, 0, 0.35); border-radius: 8px; }
 
-/* the river and the bridge */
+/* the river and the bridge: a tall cave (rock ceiling above, the lava river below the planks); it takes the free height */
 .ct-bridge-scene {
   position: relative;
-  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center;
+  display: flex; flex-wrap: wrap; align-items: flex-end; align-content: center; justify-content: center;
   gap: 38px 6px;
   padding: 44px 8px 12px;
-  min-block-size: 120px;
+  flex: 1 1 auto;
+  min-block-size: 200px;
+  max-block-size: 440px;
   border: 3px solid var(--edge, #0e0b08); border-radius: 10px;
   overflow: hidden;
   isolation: isolate;
 }
+.ct-bridge-cave {
+  position: absolute; inset: 0; z-index: -2;
+  background:
+    /* stalactites hanging from the ceiling */
+    conic-gradient(from 160deg at 50% 0, #2a1f18 0 40deg, transparent 40deg) 0 0 / 46px 34px repeat-x,
+    /* the lava glow on the rock */
+    radial-gradient(120% 60% at 50% 100%, rgba(255, 122, 26, 0.55), transparent 70%),
+    /* rock blocks */
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 3px, transparent 3px 24px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 3px, transparent 3px 32px),
+    linear-gradient(#3b2f26, #4a3a2c 55%, #6a3a1c);
+}
 .ct-bridge-lava {
-  position: absolute; inset: 0; z-index: -1;
+  position: absolute; inset-inline: 0; inset-block-start: 55%; inset-block-end: 0; z-index: -1;
+  border-block-start: 3px solid #ffd24a;
+  box-shadow: 0 -8px 18px rgba(255, 160, 40, 0.55);
   background:
     radial-gradient(circle at 20% 70%, rgba(255, 226, 122, 0.55) 0 6px, transparent 7px),
     radial-gradient(circle at 70% 40%, rgba(255, 226, 122, 0.45) 0 5px, transparent 6px),
@@ -91,6 +108,9 @@
 .ct-av-body { inset-block-start: 13px; block-size: 13px; background: #3f6fd0; }
 .ct-av-legs { inset-block-start: 25px; block-size: 9px; background: #2b3a66; }
 .ct-bridge-avatar.is-hop { animation: ct-bridge-hop 0.45s ease-out; }
+/* the hero walks from the last stand onto the new plank (the start offset is set by the station) */
+.ct-bridge-avatar.is-walk { animation: ct-bridge-walk 0.55s ease-in-out; }
+.ct-bridge-avatar.is-walk .ct-av-legs { animation: ct-bridge-legs 0.14s steps(2) 4; }
 
 .ct-bridge-feedback { min-block-size: 24px; text-align: center; font-size: 16px; font-weight: 700; }
 .ct-bridge-feedback[data-kind="good"] { color: var(--good, #7fe05a); }
@@ -161,9 +181,29 @@
 @keyframes ct-bridge-land { 0% { transform: translateY(-26px) scale(0.8); opacity: 0.3; } 70% { transform: translateY(3px) scale(1.06); opacity: 1; } 100% { transform: none; } }
 @keyframes ct-bridge-glow { 50% { filter: brightness(1.35); } }
 @keyframes ct-bridge-shake { 0%, 100% { transform: none; } 20% { transform: translateX(-7px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(4px); } }
+@keyframes ct-bridge-walk {
+  0% { transform: translate(var(--walk-x, 0), var(--walk-y, 0)); }
+  25% { transform: translate(calc(var(--walk-x, 0) * 0.75), calc(var(--walk-y, 0) * 0.75 - 5px)); }
+  50% { transform: translate(calc(var(--walk-x, 0) * 0.5), calc(var(--walk-y, 0) * 0.5)); }
+  75% { transform: translate(calc(var(--walk-x, 0) * 0.25), calc(var(--walk-y, 0) * 0.25 - 5px)); }
+  100% { transform: none; }
+}
+@keyframes ct-bridge-legs { to { transform: scaleX(0.55); } }
 @keyframes ct-bridge-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-12px); } 100% { transform: translateY(0); } }
 @keyframes ct-bridge-plop { 0% { transform: none; opacity: 1; } 25% { transform: translateX(-5px) rotate(-4deg); } 50% { transform: translateX(5px) rotate(4deg); } 100% { transform: translateY(70px) scale(0.6); opacity: 0; } }
 @keyframes ct-bridge-fall { to { transform: translateY(70px) rotate(40deg); opacity: 0; } }
+
+/* short and narrow phones (360 x 640): the keyboard leaves about 300 px, the bridge (banks, typed slots) must stay on one row */
+@media (max-height: 700px) {
+  .ct-bridge { gap: 6px; padding: 4px 8px 6px; }
+  .ct-bridge-scene { padding-block: 36px 8px; gap: 36px 4px; min-block-size: 120px; }
+}
+@media (max-width: 400px) {
+  .ct-bridge-scene { padding-inline: 6px; }
+  .ct-bridge-bank { min-inline-size: 24px; flex-basis: 24px; }
+  .ct-bridge-slot { padding-inline: 6px; }
+  .ct-bridge-slot.is-typed { min-inline-size: 72px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ct-bridge * { animation: none !important; }

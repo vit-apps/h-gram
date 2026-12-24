@@ -265,6 +265,7 @@ test('perf (phase 2): the math island with a full table frame (all rows crafted,
     st.table.rowsCrafted = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     st.table.complete = true;
   });
+  await page.evaluate(() => (window as any).__hgram.flush()); // the save is debounced: write it before the reload
   await game.reopen();
   await page.waitForTimeout(3000);
   const w = await game.world();
@@ -309,6 +310,7 @@ test('perf (phase 2): the word island with the full citadel tower (3 stars on ev
     for (const s of st.citadel.opened) stars[s] = [3, 3, 3];
     st.citadel.stars = stars;
   });
+  await page.evaluate(() => (window as any).__hgram.flush()); // the save is debounced: write it before the reload
   await game.reopen();
   await page.waitForTimeout(3000);
   const w = await game.world();

@@ -239,3 +239,23 @@ describe('decision records: math phase 2 and the citadel (ADR-0054 to ADR-0058)'
     expect(readme).toContain('design/plans/2026-12-23-math2-spelling-advanced-plan.md');
   });
 });
+
+describe('decision records: the 2026-12-24 fixes (ADR-0059, ADR-0060)', () => {
+  const t = (n: number): string => read(files.find((f) => num(f) === n)!);
+
+  it('ADR-0059 pins the soft ride cap and ADR-0057 points at it', () => {
+    expect(t(59)).toMatch(/cappedRideStone/);
+    expect(t(59)).toMatch(/ridesLeftToday/);
+    expect(t(57)).toMatch(/amended by ADR-0059/);
+  });
+
+  it('ADR-0060 pins the biome fact group first', () => {
+    expect(t(60)).toMatch(/\[biome\.factGroup, \.\.\.GROUP_ORDER\]/);
+    expect(t(60)).toMatch(/the valley C/);
+  });
+
+  it('both are in the README index', () => {
+    expect(readme).toContain('[ADR-0059]');
+    expect(readme).toContain('[ADR-0060]');
+  });
+});

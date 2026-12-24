@@ -14,10 +14,12 @@ import type { AppCtx, ExerciseRunOptions } from '../../app/contracts';
 import { exerciseClosed, exerciseShown } from '../../app/exercise-bridge';
 import { checkAnswer } from '../../core/exercises/check';
 import type {
-  CheckResult, ContentItem, ExerciseAnswer, ExerciseOutcome, ExerciseSpec, ExerciseType,
+  BlockId, CheckResult, ContentItem, ExerciseAnswer, ExerciseOutcome, ExerciseSpec, ExerciseType,
 } from '../../core/types';
+import { iconSvg } from '../../art/icons';
 import { bgPatternCss, robotSvg } from '../../art/ui';
 import { G } from '../../i18n/he-game';
+import { spellRuleFor } from '../../content/misconceptions';
 import { MATH_COMMON } from '../../i18n/math/common';
 import { MATH_OVERLAY } from '../../i18n/math/overlay';
 import { h, markup, pulse, sleep } from '../dom';
@@ -27,6 +29,7 @@ import { mobKindFor } from '../format';
 import { session } from '../session';
 import { ensureTheme } from '../theme';
 import { stoneButton } from '../components/button';
+import { itemIcon } from '../components/icons';
 import { burstFrom, floatWord, pick, PARTICLE_PALETTES } from '../components/feedback';
 import { createFoe } from '../components/foe';
 import type { FoeView } from '../components/foe';
@@ -75,6 +78,15 @@ const SENTENCE_MAX_CHARS = 160;
 function setBuffer(buffer: TextBuffer, value: string): void {
   buffer.clear();
   for (const ch of Array.from(value)) buffer.insert(ch);
+}
+
+/** Exercise types whose options leave a free band in the middle: it shows the foe large, or a block to break. */
+const SCENE_BAND_TYPES: ReadonlySet<ExerciseSpec['type']> = new Set(['pick-correct']);
+/** The block of the band: richer ore deeper in the round (the last of five is the diamond); crafting shows the table. */
+const SCENE_ORES = ['coal-ore', 'iron-ore', 'gold-ore', 'iron-ore', 'diamond-ore'] as const;
+export function sceneBlockFor(context: ExerciseRunOptions['context'], index = 0): BlockId {
+  if (context === 'crafting') return 'crafting-table';
+  return SCENE_ORES[Math.max(0, index) % SCENE_ORES.length] as BlockId;
 }
 
 function fallbackItem(spec: ExerciseSpec): ContentItem {
@@ -478,18 +490,29 @@ export function runExerciseOverlay(
       h('span', { class: 'chip chip-context', testid: 'exercise-context' }, G.exercise.context[opts.context]),
     );
 
-    // mob / boss fights show the creature (the boss with its health) so the child knows who they face
+    // mob / boss fights show the creature (the boss with its health) so the child knows who they face.
+    // The spelling choice leaves a free band above its options: the foe is shown large there, or a block to break.
+    const band = SCENE_BAND_TYPES.has(spec.type);
     const foe = makeFoe();
     function makeFoe(): FoeView | null {
-      if (opts.context === 'mob') return createFoe({ mob: mobKindFor(spec.itemId) }, { size: 'sm' });
+      const size = band ? 'lg' : 'sm';
+      if (opts.context === 'mob') return createFoe({ mob: mobKindFor(spec.itemId) }, { size });
       if (opts.context === 'boss') {
         const fight = session.bossFight;
         return createFoe({ boss: BOSS_BY_BIOME[ctx.store.get().biomes.current] }, {
-          size: 'sm', hp: fight ? { left: Math.max(0, fight.max - fight.hits), max: fight.max } : undefined,
+          size, hp: fight ? { left: Math.max(0, fight.max - fight.hits), max: fight.max } : undefined,
         });
       }
       return null;
     }
+    const sceneBlock = band && !foe
+      ? markup(iconSvg(sceneBlockFor(opts.context, opts.progress?.index)), 'scene-block')
+      : null;
+    sceneBlock?.setAttribute('data-testid', 'scene-block');
+    const scene = !band ? null
+      : foe
+        ? h('div', { class: 'ex-scene', testid: 'exercise-scene', 'data-kind': 'foe' }, foe.el)
+        : h('div', { class: 'ex-scene', testid: 'exercise-scene', 'data-kind': 'block', 'aria-hidden': 'true' }, sceneBlock);
     const fastBadge = timer && opts.context === 'mob'
       ? h('span', { class: 'fast-badge', testid: 'fast-mob-badge', role: 'img', 'aria-label': MATH_COMMON.fastLabel }, '🧨')
       : null;
@@ -587,6 +610,7 @@ export function runExerciseOverlay(
       holdFuse: (reason, on) => { if (on) fuse?.pause(reason); else releaseFuse(reason); },
     };
     const ui = buildType(env);
+    if (scene) stageHost.appendChild(scene);
     stageHost.appendChild(ui.stage);
     if (ui.controls) controlsHost.appendChild(ui.controls);
 
@@ -630,7 +654,7 @@ export function runExerciseOverlay(
     },
       topbar,
       fuse ? h('div', { class: 'ex-fuse' }, fuse.el) : null,
-      foe || fastBadge ? h('div', { class: 'ex-foe' }, foe?.el, fastBadge) : null,
+      (foe && !band) || fastBadge ? h('div', { class: 'ex-foe' }, band ? null : foe?.el, fastBadge) : null,
       promptEl,
       hearBtn,
       hint,
@@ -694,6 +718,10 @@ export function runExerciseOverlay(
         ? PARTICLE_PALETTES.grass.concat(PARTICLE_PALETTES.stone)
         : PARTICLE_PALETTES.stone.concat(PARTICLE_PALETTES.dirt, PARTICLE_PALETTES.grass);
       void burstFrom(overlay, stageHost, { count: 22, palette });
+      if (sceneBlock) {
+        ctx.audio.sfx('break');
+        sceneBlock.classList.add('is-broken');
+      }
       if (foe && opts.context === 'boss') {
         setTimeout(() => ctx.audio.sfx('break'), 140);
         foe.hit(overlay);
@@ -707,6 +735,7 @@ export function runExerciseOverlay(
       close();
     }
 
+    let readingRule = false;
     async function showWrong(answer: ExerciseAnswer, checked: CheckResult, timedOut = false): Promise<void> {
       phase = 'feedback';
       if (!timedOut) ctx.audio.sfx('wrong');
@@ -740,8 +769,20 @@ export function runExerciseOverlay(
         : shieldSaved
         ? h('div', { class: 'chip chip-good', testid: 'shield-note' }, '🛡 ', G.exercise.shieldSaved)
         : heartLost
-          ? h('div', { class: 'chip chip-bad', testid: 'heart-lost-note' }, '💔 ', G.exercise.heartLost)
+          ? h('div', { class: 'chip chip-bad heart-lost-note', testid: 'heart-lost-note' }, '💔 ', G.exercise.heartLost,
+            // show, not tell, how the heart comes back: golden apple → heart
+            h('span', { class: 'heart-recover', testid: 'heart-recover-hint', role: 'img', 'aria-label': G.exercise.heartRecoverAria },
+              itemIcon('golden-apple', 'heart-recover-apple'), h('span', { class: 'heart-recover-heart', 'aria-hidden': 'true' }, '❤')))
           : null;
+      // spelling-advanced-pedagogy §1.4: name the rule from the second miss on the same item, never the first
+      const missKey = 'itemId' in spec ? spec.itemId : '';
+      const missCount = missKey ? (session.itemMisses.get(missKey) ?? 0) + 1 : 0;
+      if (missKey) session.itemMisses.set(missKey, missCount);
+      const ruleItem = missCount >= 2 ? ctx.content.get(missKey) : undefined;
+      const ruleId = ruleItem ? spellRuleFor(ruleItem, wrote) : null;
+      const ruleLine = ruleId
+        ? h('div', { class: 'spell-rule', testid: 'spell-rule' }, h('span', { class: 'spell-rule-icon', 'aria-hidden': 'true' }, '💡'), h('span', { class: 'spell-rule-text' }, G.exercise.spellRule[ruleId]))
+        : null;
       const panel = h('div', { class: 'feedback', testid: 'exercise-feedback' },
         h('h2', { class: 'feedback-title pixel' }, timedOut ? MATH_OVERLAY.timeout.title : pick(G.exercise.gentle)),
         timedOut ? h('div', { class: 'chip chip-long', testid: 'timeout-note' }, '🧨 ', MATH_OVERLAY.timeout.body) : null,
@@ -751,6 +792,7 @@ export function runExerciseOverlay(
         wrote && wrote !== expected
           ? h('div', { class: 'wrote', testid: 'exercise-wrote' }, h('span', { class: 'feedback-label' }, `${G.exercise.youWrote}: `), h('span', { class: 'wrote-text' }, wrote))
           : null,
+        ruleLine,
         h('div', { class: 'feedback-actions' },
           canSpeak ? feedbackHear() : null,
           stoneButton({ label: G.common.continue, variant: 'green', big: true, testid: 'exercise-continue', onClick: () => close() }),
@@ -759,7 +801,16 @@ export function runExerciseOverlay(
       controlsHost.replaceChildren(panel);
       submitBar.hidden = true;
       // read the right spelling aloud once, so the ear learns it too
-      if (canSpeak) { await sleep(500); void speak(); }
+      if (canSpeak) { await sleep(500); await speak(); }
+      // then read the rule, so the child doesn't have to read three lines after a miss
+      if (ruleId && phase === 'feedback' && ctx.tts.available()) {
+        if (!canSpeak) await sleep(500);
+        if (phase === 'feedback') {
+          readingRule = true;
+          try { await ctx.tts.say(G.exercise.spellRule[ruleId]); } catch { /* a failing voice never blocks */ }
+          readingRule = false;
+        }
+      }
     }
 
     function feedbackHear(): HTMLButtonElement {
@@ -773,6 +824,7 @@ export function runExerciseOverlay(
     function close(): void {
       if (phase === 'closed') return;
       phase = 'closed';
+      if (readingRule) ctx.tts.cancel(); // "continue" stops a long rule mid-sentence
       fuse?.stop();
       ui.dispose?.();
       overlay.classList.add('ex-out');

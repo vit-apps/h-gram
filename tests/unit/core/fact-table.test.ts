@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TABLE, cellFact, closestRow, closestRowFacts, giveFoundation, markTableSeen, noteRide, onMathRoundDone, rideDropsAllowed,
+  TABLE, cellFact, closestRow, closestRowFacts, giveFoundation, markTableSeen, noteRide, onMathRoundDone, rideDropsAllowed, cappedRideDrops, ridesLeftToday,
   rowChallengeReq, rowRidePlan, settleRowChallenge, settleWindowChallenge, syncBestTiers, tableView, tierOf,
   windowChallengeReq,
 } from '../../../src/core/fact-table';
@@ -554,6 +554,25 @@ describe('the row ride', () => {
     noteRide(s, next);
     expect(s.table.rideDay).toBe('2026-12-24');
     expect(s.table.ridesToday).toBe(1);
+  });
+});
+
+describe('the ride cap stays soft', () => {
+  it('ridesLeftToday counts down from the daily cap and resets on a new local day', () => {
+    const s = fresh();
+    const morning = new Date(2026, 11, 23, 8, 0).getTime();
+    expect(ridesLeftToday(s, morning)).toBe(TABLE.rideDropsPerDay);
+    for (let i = 1; i <= TABLE.rideDropsPerDay + 1; i++) {
+      noteRide(s, morning + i * 60_000);
+      expect(ridesLeftToday(s, morning + i * 60_000)).toBe(Math.max(0, TABLE.rideDropsPerDay - i));
+    }
+    expect(ridesLeftToday(s, new Date(2026, 11, 24, 0, 1).getTime())).toBe(TABLE.rideDropsPerDay);
+  });
+
+  it('a capped ride with a right answer still pays one stone unit, a ride with none pays nothing', () => {
+    expect(cappedRideDrops(6)).toEqual([{ id: 'stone', count: TABLE.cappedRideStone }]);
+    expect(cappedRideDrops(1)).toEqual([{ id: 'stone', count: 1 }]);
+    expect(cappedRideDrops(0)).toEqual([]);
   });
 });
 

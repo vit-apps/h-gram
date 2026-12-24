@@ -6,7 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **אי הבונים** (h-gram; until 2026-12-22 "בונים מילים") is a Minecraft-inspired 3D block game that teaches correct Hebrew spelling and 4th-grade math to children at a 2nd–4th grade level. It is a client-only PWA for Chrome on Android, served by GitHub Pages from `/docs` of `vit-apps/h-gram`.
 
-It has two islands: **אי המילים** (spelling, the original game) and **אי המספרים** (4th-grade math, phase 1: vertical add/sub up to 100,000, multiplication facts 2–9, vertical multiplication, fraction comparison and same-denominator fraction addition). The child switches islands on the map screen.
+It has two islands: **אי המילים** (spelling, the original game) and **אי המספרים** (4th-grade math at the level of the school worksheets). The child switches islands on the map screen.
+- Math phase 1: vertical add/sub up to 100,000, multiplication facts 2–9, vertical multiplication, fraction comparison and same-denominator fraction addition.
+- Math phase 2 (2026-12-23): seven more skills and games (fraction ordering, the multiplication-table row, area and perimeter, polygons and diagonals, order of operations, rounding and estimates, word problems), four new biomes (`falls`, `farm`, `temple`, `village`), the multiplication-table monument **חומת הכפל** and the jump challenge **קפיצת יהלום** with awakened bosses.
+- Advanced spelling (2026-12-23): **מצודת האתגרים** (the citadel) on the word island, six optional stations for grades 5–6 that run outside the word pools and the word ladders.
 
 Fun is requirement #1. The failure the user named is "the kids won't like it".
 
@@ -16,6 +19,9 @@ Read these before any non-trivial change:
 - `design/decisions/`: ADRs. Every decision gets one; the README there is the index.
 - `design/specs/game-rules-tuning.md`: the current numbers and why
 - Math island: `design/specs/2026-12-21-math-island-design.md` (approved concept), `design/specs/math-island-gameplay.md` (rules, numbers, timers), `design/specs/math-ladders.md` (difficulty ladders), `design/plans/2026-12-21-math-island-plan.md` (contracts, ownership, Review Focus). ADR-0044…0052.
+- Math phase 2 and the citadel: `design/specs/math-phase2-pedagogy.md`, `design/specs/math-phase2-gameplay.md`, `design/specs/spelling-advanced-pedagogy.md`, `design/specs/spelling-advanced-gameplay.md`, and the merged plan `design/plans/2026-12-23-math2-spelling-advanced-plan.md` (its §0 reconciliation table is binding). ADR-0054…0060.
+- `design/STATUS.md`: the current release state (live, preview, work in progress).
+- `input/` holds private school material. It is gitignored and must never be committed: the repo is public.
 
 ## Hard rules (from the user)
 
@@ -61,6 +67,7 @@ Dev harness pages (not in the production build):
 E2E notes:
 - Run e2e with `--workers=1`. Parallel runs from several agents share `test-results/` and stall the GPU; use `--output=<tmp>` if you must.
 - Tests drive the game via `?testhooks=1&seed=7` and `window.__hgram`. `answerCurrent(correct)` goes through the real UI path via `src/app/exercise-bridge.ts` (for math games too, via `MathGameUi.autoAnswer`).
+- Phase-2 hooks: `table.*` (view, craft, window, ride, giveFoundation), `jump.*`, `citadel.*` (state, open, keys, play), `citadelTaps()` / `citadelWrongTap()`. The driver `p2(game)` and the v2 save fixture live in `tests/e2e/p2-helpers.ts`.
 - Math/island hooks (plan §D): `island()`, `islandState(id)`, `switchIsland(id)`, `forceNight(mobs, fast)`, `math.catalog/generate/play/learn`, `mathTaps()` / `mathWrongTap()` (real-tap sequences for the keypad and tiles), `fuse()`, `expireFuse()`, `timers()`. Helpers live in `tests/e2e/math-helpers.ts`.
 - `?fakeclock=1` swaps `ctx.clock` for a manual clock (`src/app/clock.ts`); advance it with `__hgram.clock.advance(ms)`. Fuse/timeout specs use it instead of real waits.
 - Speech APIs are stubbed in `tests/e2e/fixtures.ts`.
@@ -73,7 +80,7 @@ Git push: the user's global git config rewrites `https://github.com/` to SSH. Th
 
 There are four layers. Each depends only on the shared contracts below it:
 
-1. **Shared contracts** (lead-owned; changes need an ADR): `src/core/types.ts` (content, exercises, progress, save state, timers, service interfaces), `src/core/math-types.ts` (math items, levels, `MathExerciseRef`/`Spec`/`Answer`/`Outcome`), `src/app/contracts.ts` (WorldView, Screen, Router, AppCtx, ContentRegistry, MathRegistry, GameClock), `src/ui/screens/math/game-api.ts` (`MathGameFactory`, the plug-in contract for the five math games) and `src/art/types.ts` (Pattern, VoxelModel, ArtLibrary).
+1. **Shared contracts** (lead-owned; changes need an ADR): `src/core/types.ts` (content, exercises, progress, save state, timers, service interfaces), `src/core/math-types.ts` (math items, levels, `MathExerciseRef`/`Spec`/`Answer`/`Outcome`, the parts shape `MathPart[]` → `PartValue[]` for the parts-based games), `src/core/citadel-types.ts`, `src/app/contracts.ts` (WorldView, Screen, Router, AppCtx, ContentRegistry, MathRegistry, GameClock), `src/ui/screens/math/game-api.ts` (`MathGameFactory`, the plug-in contract for the twelve math games, plus each phase-2 game's `MathGameMeta`), `src/ui/screens/citadel/station-api.ts` (`StationFactory`, the citadel twin) and `src/art/types.ts` (Pattern, VoxelModel, ArtLibrary).
 2. **Pure logic, DOM-free, heavily unit-tested:**
    - `src/core/`:
      - `mastery.ts`: the ladder (WORD_LADDER / SENTENCE_LADDER) plus Leitner boxes
@@ -87,13 +94,14 @@ There are four layers. Each depends only on the shared contracts below it:
      - recipes, biomes, registry
      - `parse.ts` + `full-spelling.ts`: parent text → items, converting vocalized defective spelling to כתיב מלא
    - Math on the core side: `islands.ts` (island state, `islandOf`, `switchIsland`, item-id prefixes `w/s/p` vs `m/f`), `math-mastery.ts` (per-level ladder and per-fact Leitner), `math-round.ts` (rounds with ~1 sporadic fact), `math-progression.ts` (math bosses/biomes), `math-economy.ts`, `math-outcome.ts`, `math-order.ts` (the builder's daily order), `timer.ts` (adaptive fuse limits, fast mobs; pure, times as numbers).
-   - `src/math/` (math-expert): generated, not banked. `index.ts` is the `MathRegistry` (`ctx.math`); `catalog.ts`, `ladders.ts`, and one generator + checker per skill (`column`, `facts`, `tower`, `compare`, `well`, with `fractions.ts` and `hash.ts`). An exercise is a pure function of `(itemId, step, seed, variant)`.
+   - Phase 2 on the core side: `fact-table.ts` (the table monument: tiers from on-time mastery, cracks, row crafting, the soft ride cap of ADR-0059), `math-gates.ts` (the jump challenge, awakened bosses and rematches), `math-progression.ts` `reconcileUnlocks` (biomes with `requires`), and `math-round.ts` introducing new facts from the current biome's `factGroup` first (ADR-0060). The citadel is `citadel.ts` plus one pure puzzle builder per station in `src/core/citadel/` (arena, bridge, detective, duel, forge, scroll), fed by `src/content/citadel/`; citadel items are reachable by `get()` and `citadel()` but are never in `all()` or `byBiome()`.
+   - `src/math/` (math-expert): generated, not banked. `index.ts` is the `MathRegistry` (`ctx.math`); `catalog.ts`, `ladders.ts`, and one generator + checker per skill (phase 1: `column`, `facts`, `tower`, `compare`, `well`; phase 2: `table`, `rect`, `poly` with `polygons.ts`, `ops`, `round`, `word`; plus `fractions.ts` and `hash.ts`). The parts-based games are checked live by `ctx.math.checkPart`. An exercise is a pure function of `(itemId, step, seed, variant)`.
    - Core functions take content, biomes, recipes and the math catalog as parameters and never import `src/content` or `src/math`.
 3. **Adapters:**
    - `src/world/` (three.js island behind `WorldView`; pure parts: `gen`, `dda` raycast, `mesher`, `gesture`; the view never mutates game state, screens call `setBlock`/`burst`)
    - `src/art/` (code-generated textures, voxel models, SVG icons)
    - `src/audio/` (Web Audio synth; the context is created on the first gesture)
-   - `src/data/` (IndexedDB `hgram-<channel>`, save validate/migrate with corrupt copies, backup JSON including recordings). The save is v2: a v1 save migrates to the word island with nothing lost, and a one-time `backup-v1` copy is kept and never overwritten.
+   - `src/data/` (IndexedDB `hgram-<channel>`, save validate/migrate with corrupt copies, backup JSON including recordings). The save is v3 (ADR-0055): v3 adds the shared sections `table`, `citadel` and `mathGates`. A v1 save migrates to the word island with nothing lost; a v2 save gets a one-time `backup-v2` copy (as v1 got `backup-v1`), never overwritten. Version 4 or higher is refused and never written.
    - `src/platform/`:
      - channel detection (`/preview/` → preview storage namespace)
      - TTS, STT, on-device OCR via self-hosted tesseract in `public/ocr/`
@@ -105,14 +113,16 @@ There are four layers. Each depends only on the shared contracts below it:
    - `src/app/clock.ts`: `GameClock` (real rAF clock, or the manual clock under `?fakeclock=1`). The UI fuse (`src/ui/components/fuse.ts`, `src/ui/fuse-model.ts`) reads only `ctx.clock`.
    - `src/ui/screens/*` are the game screens and `src/ui/screens/parents/*` the parents' area (gated by a sum question; the entry is a long-press on the gear).
    - `src/ui/flow.ts` holds shared game flows (play an item, settle the outcome, golden apple, recovery).
-   - The exercise overlay is `src/ui/screens/exercise.ts`. Math exercises run in their own host, `ctx.runMath` → `src/ui/screens/math/overlay.ts`, which mounts one of five games from `games.ts`: `column` (מכרה העמודות), `cart` (מסילת הקרונות), `tower` (בניית המגדל), `compare` (מי גדול יותר?), `well` (מילוי הבאר). Input: `src/ui/components/digit-keypad.ts`.
+   - The exercise overlay is `src/ui/screens/exercise.ts`. Math exercises run in their own host, `ctx.runMath` → `src/ui/screens/math/overlay.ts`, which mounts one of twelve games from `games.ts`: phase 1 `column` (מכרה העמודות), `cart` (מסילת הקרונות), `tower` (בניית המגדל), `compare` (מי גדול יותר?), `well` (מילוי הבאר); phase 2 `order`, `table`, `rect`, `poly`, `ops`, `round`, `word`. Comparison signs inside LTR rows use `unicode-bidi: isolate` so they never mirror (ADR-0056). Input: `src/ui/components/digit-keypad.ts`.
    - Math screens: `math-mining`, `math-boss`, `math-ride` (minecart ride for a glowing rock), `math-order` (builder's order). `src/ui/math-flow.ts` is the math twin of `flow.ts`; `src/ui/island-nav.ts` decides where the world's buttons and the goal chip lead on each island. Parents: `parents/math.ts` + `heatmap.ts` (per-skill progress, the 2–9 fact heat map, the timer switch). Math strings are in `src/i18n/math/`. The math world is `src/world/math-gen.ts`.
+   - Phase-2 screens: `math-table` (חומת הכפל; `?readOnly=1` from the parents' screen) and `math-jump`. The citadel: `citadel.ts` (the hub) and `citadel-station.ts`, which mounts one of the six stations from `src/ui/screens/citadel/stations.ts`; citadel strings are in `src/i18n/citadel/`.
+   - `src/app/phase2-sync.ts`: on load and after an island switch, `reconcileMath` opens what beaten bosses now open, marks awakened bosses, opens earned citadel stations and lifts the table's best tiers; `createStructureSync` pushes the table frame (math island) or the citadel tower (word island) into the world view.
 
 Game flow in one line: mining rounds (5 items, types planned by `planRound`) → drops → crafting (hear-and-write the recipe word) → survival-style building on the island. Misses become night mobs (spaced repetition), and the biome boss unlocks the next biome. Parent lists become villager quests.
 
 On the math island the loop is the same with math as the material: math rounds (`planMathRound`) → drops → crafting → building; misses become math night mobs (about 1 in 3 fast and timed, reloading to the same exercise via `seed = hashSeed(itemId + nightDay)`); each math biome's boss mixes its skills and is timed. A first visit gets the welcome chest and the goal "⛏ כורים במחצבה" until the first round is done.
 
-`tests/unit/app/no-placeholders.test.ts` fails if any `PLACEHOLDER(math)` marker is left in `src/` (the parallel-build stub marker).
+`tests/unit/app/no-placeholders.test.ts` fails if any `PLACEHOLDER(math)` or `PLACEHOLDER(p2)` marker is left in `src/` (the parallel-build stub markers). Both guards are on.
 
 Builds: `dist/` is staged and `scripts/publish-preview.mjs` copies it into `docs/preview/`. `docs/guide/` is the static Hebrew parents' guide; keep it in sync with `src/ui/screens/parents/guide-content.ts`. `docs/index.html` is the live placeholder until the first promotion.
 

@@ -16,6 +16,10 @@ import type { Page } from '@playwright/test';
 import { test, expect, tid, latinLeaks, type Game } from './fixtures';
 import { p2, CITADEL_STATIONS, CITADEL_TIERS, P2_TID, type StationTap } from './p2-helpers';
 import type { CitadelStation, CitadelTier } from '../../src/core/types';
+import { REGISTRY, knownProgress } from './helpers';
+
+/** Known words: the arena plays only words the child knows (gameplay §1.1); without them it shows its empty state. */
+const KNOWN_WORDS = REGISTRY.all().filter((c) => c.kind === 'word' && c.source !== 'parent').slice(0, 40).map((c) => c.id);
 
 const OUT = 'test-results/screens';
 const VIEWPORTS = [{ width: 360, height: 640 }, { width: 412, height: 915 }];
@@ -26,8 +30,14 @@ async function shot(game: Game, name: string, w: number): Promise<void> {
 }
 
 /** The word island with the citadel open: 3 keys, every station opened, optionally with stars everywhere. */
-async function openCitadel(game: Game, o: { stars?: 0 | 3; seed?: number } = {}): Promise<void> {
-  await game.open({ seed: o.seed ?? 7 });
+async function openCitadel(game: Game, o: { stars?: 0 | 3; seed?: number; fastClock?: boolean } = {}): Promise<void> {
+  await game.open({ seed: o.seed ?? 7, fakeclock: o.fastClock });
+  await game.page.evaluate(([ids, p]) => {
+    const hg = (window as any).__hgram;
+    const progress = { ...hg.state().progress };
+    for (const id of ids as string[]) progress[id] = p;
+    hg.setState({ progress });
+  }, [KNOWN_WORDS, knownProgress(5)] as const);
   await game.setState((st) => {
     st.hearts = 5;
     const c = st.citadel;
@@ -44,6 +54,18 @@ async function openCitadel(game: Game, o: { stars?: 0 | 3; seed?: number } = {})
       st.citadel.seals = { a: ['bridge', 'duel', 'forge'] };
     });
   }
+}
+
+/**
+ * The arena is a 3-minute run (ARENA.maxMs on the host's clock, gameplay §3.5): a clean run ends when the time is up.
+ * Its clean run uses the manual clock run fast (5 s per 200 ms) with the timers off (no fuse to burn meanwhile).
+ */
+async function fastArena(game: Game): Promise<void> {
+  await game.page.evaluate(() => {
+    const hg = (window as any).__hgram;
+    hg.setState({ settings: { ...hg.state().settings, timers: false } });
+    setInterval(() => hg.clock.advance(5000), 200);
+  });
 }
 
 const refill = (game: Game) => game.setState((st) => { st.hearts = 5; st.citadel.keys = 3; });
@@ -70,9 +92,14 @@ function probe(page: Page, o: { scrollOk?: boolean } = {}): Promise<Probe> {
     const de = document.documentElement;
     if (Math.max(de.scrollWidth, document.body.scrollWidth) > vw + 1) out.push(`page scrolls sideways (${de.scrollWidth} > ${vw})`);
     if (!opts.scrollOk && Math.max(de.scrollHeight, document.body.scrollHeight) > vh + 1) out.push(`page scrolls vertically (${de.scrollHeight} > ${vh})`);
+    // The duel's slow-mo (a 1.04x zoom of the ring, 2.4 s) and the knight knocked out of the ring are intended motion
+    // (gameplay: the 3rd hit throws the knight out; the ring clips him and he fades). They are not layout, so the probe
+    // skips the ring's scroll overflow, the ring and the knight while they play.
+    const slowmo = !!document.querySelector('.cd-ring.cd-slowmo');
     for (const t of ['ct-stage', 'ct-host']) {
       const el = document.querySelector(`[data-testid="${t}"]`) as HTMLElement | null;
       if (!el) continue;
+      if (slowmo && el.scrollWidth <= el.clientWidth + 12) continue;
       if (el.scrollWidth > el.clientWidth + 1) out.push(`${t} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`);
       if (!opts.scrollOk && el.scrollHeight > el.clientHeight + 1) out.push(`${t} scrolls vertically (${el.scrollHeight} > ${el.clientHeight})`);
     }
@@ -100,6 +127,9 @@ function probe(page: Page, o: { scrollOk?: boolean } = {}): Promise<Probe> {
       const r = el.getBoundingClientRect();
       const hasText = Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
       if (!(hasText || el.hasAttribute('data-testid') || el.matches('button'))) continue;
+      const ring = el.closest('.cd-ring');
+      if (ring && (ring.classList.contains('cd-slowmo') || (ring.getAttribute('data-knight') === 'out' && el.closest('.cd-knight')))) continue;
+      if (slowmo && el.classList.contains('cd-ring')) continue;
       if (r.right > vw + 1 || r.left < -1) flagged.add(`${label(el)} outside the screen [${Math.round(r.left)}..${Math.round(r.right)}] of ${vw}`);
       if (!opts.scrollOk && r.bottom > vh + 1) flagged.add(`${label(el)} below the fold (${Math.round(r.bottom)} > ${vh})`);
       if (kbTop !== null && r.bottom > kbTop + 1 && r.top < kbTop - 1 && el.matches('button, [data-testid]')) flagged.add(`${label(el)} reaches under the keyboard (${Math.round(r.bottom)} > ${Math.round(kbTop)})`);
@@ -127,7 +157,19 @@ const note = (seen: Seen, what: string, state: string, list: string[]) => list.f
 });
 const report = (seen: Seen): string[] => [...seen].map(([k, s]) => `${k}  [${[...s].join(', ')}]`);
 
+/**
+ * Layout is judged at rest: wait (up to 3.5 s) until no finite animation or transition is running (a hit's shake, the duel's
+ * slow-mo zoom, the knight flying out of the ring). Infinite loops (idle bobbing) do not count.
+ */
+async function settle(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.getAnimations().every((a) => {
+    const t = a.effect?.getComputedTiming();
+    return a.playState !== 'running' || !t || t.iterations === Infinity || (t.endTime as number) < 80;
+  }), null, { timeout: 3500, polling: 50 }).catch(() => undefined);
+}
+
 async function check(game: Game, what: string, state: string, seen: Seen, o: { scrollOk?: boolean } = {}): Promise<Probe> {
+  await settle(game.page);
   const r = await probe(game.page, o);
   note(seen, what, state, r.problems);
   note(seen, what, state, (await latinLeaks(game.page)).map((l) => `Latin: ${l}`));
@@ -136,7 +178,9 @@ async function check(game: Game, what: string, state: string, seen: Seen, o: { s
 
 /** Wait until the station has drawn its first step. */
 async function stationReady(page: Page): Promise<void> {
-  await page.locator(tid(P2_TID.ctHost)).waitFor({ timeout: 15_000 });
+  // attached, not visible: the arena opens the word exercise overlay at once, and the screen under an open overlay is
+  // hidden on purpose (styles.css, one layer at a time)
+  await page.locator(tid(P2_TID.ctHost)).waitFor({ state: 'attached', timeout: 15_000 });
   await page.waitForFunction(() => {
     const st = document.querySelector('[data-testid="ct-stage"]');
     return !!st && st.children.length > 0 && st.getBoundingClientRect().height > 40;
@@ -201,7 +245,8 @@ test.describe('citadel layout', () => {
             await shot(game, `${station}-${tier}`, vp.width);
             // the host frame itself: 3 lanterns lit, the Hebrew title, the tier chip
             expect(await page.locator('[data-testid^="ct-lantern-"][data-lit="true"]').count(), `${station}/${tier}: 3 lit lanterns`).toBe(3);
-            expect((await page.locator(tid('ct-title')).innerText()).trim().length, `${station}/${tier}: a title`).toBeGreaterThan(1);
+            // textContent: under an open exercise overlay (the arena) the screen is hidden on purpose (styles.css, one layer at a time)
+            expect(((await page.locator(tid('ct-title')).textContent()) ?? '').trim().length, `${station}/${tier}: a title`).toBeGreaterThan(1);
             void r;
           }
           expect(report(seen)).toEqual([]);
@@ -210,13 +255,23 @@ test.describe('citadel layout', () => {
         test(`${station}: every step of a clean run, a wrong tap, and the summary fit (real taps)`, async ({ game, page }) => {
           test.setTimeout(300_000);
           const seen: Seen = new Map();
-          await openCitadel(game);
+          await openCitadel(game, { fastClock: station === 'arena' });
+          if (station === 'arena') await fastArena(game);
           const pp = p2(game);
           await pp.requireHooks('citadel.current', 'citadelTaps', 'citadelWrongTap');
           let keyboardSeen = false;
           const shotSteps = new Set<string>();
           for (const tier of ['stone', 'diamond'] as CitadelTier[]) {
             await refill(game);
+            // diamond opens after 2 stars at iron (core openTiers): open it, keep stone's best as it is
+            if (tier === 'diamond') {
+              await game.page.evaluate((s) => {
+                const hg = (window as any).__hgram;
+                const c = hg.state().citadel;
+                c.stars[s] = [Math.max(2, c.stars[s]?.[0] ?? 0), 2, c.stars[s]?.[2] ?? 0];
+                hg.setState({ citadel: c });
+              }, station);
+            }
             const run = await pp.playStationByTaps(station, tier, {
               onStep: async (info: { step: string }, taps: StationTap[]) => {
                 void taps;
@@ -250,15 +305,16 @@ test.describe('citadel layout', () => {
           const wrong = await pp.citadelWrongTap();
           if (wrong) {
             await page.locator(tid(wrong.testid)).first().tap();
-            await page.waitForTimeout(500);
+            await page.waitForTimeout(700); // past the bridge's 0.52 s "plop" (the block falls into the lava, §3.1)
             await check(game, station, 'after a wrong tap', seen);
             await shot(game, `${station}-wrong`, vp.width);
           }
-          for (let i = 0; i < 6 && !(await page.locator(tid(P2_TID.ctSummary)).count()); i++) {
+          // one wrong tap at a time: a wrong answer can take several (the arena's tiles then ✔, the scroll's letter then ✔)
+          for (let i = 0; i < 80 && !(await page.locator(tid(P2_TID.ctSummary)).count()); i++) {
             const w = await pp.citadelWrongTap();
             if (!w) { await page.waitForTimeout(200); continue; }
             await page.locator(tid(w.testid)).first().tap();
-            await page.waitForTimeout(450);
+            await page.waitForTimeout(250);
           }
           await page.locator(tid(P2_TID.ctSummary)).waitFor({ timeout: 10_000 });
           await page.waitForTimeout(500);

@@ -479,6 +479,15 @@ export interface StationRun {
   summaryShown: boolean;
 }
 
+/** What a tap changes on a station screen (its text and the overlay's tiles, typed line and feedback), page side. */
+function stationSignature(): string {
+  const host = document.querySelector('[data-testid="ct-host"]')?.textContent ?? '';
+  const overlay = document.getElementById('overlay')?.textContent ?? '';
+  const placed = document.querySelectorAll('[data-testid^="placed-"]').length;
+  const fb = document.querySelector('[data-testid="exercise-continue"]') ? 'fb' : '';
+  return `${host.length}|${host}|${overlay}|${placed}|${fb}`;
+}
+
 /** Wraps a Game with the phase-2 hooks, the v2 loader and the real-tap runners. */
 export class P2 {
   constructor(readonly game: Game) {}
@@ -550,7 +559,20 @@ export class P2 {
   citadelKeys(n: number): Promise<void> { return this.call('citadel.keys', n); }
   citadelCurrent(): Promise<CitadelStepInfo | null> { return this.call('citadel.current'); }
   citadelTaps(): Promise<StationTap[] | null> { return this.call('citadelTaps'); }
-  citadelWrongTap(): Promise<StationTap | null> { return this.call('citadelWrongTap'); }
+  /**
+   * One tap of a wrong answer. The stations with tiles/cards answer it themselves; the typed ones (the forge's iron and
+   * diamond words, the root) have none, so the keyboard stands in: a wrong letter tapped on the in-game keyboard (a word of
+   * the wrong length or letters is judged once it has the right length, and every extra letter is another miss).
+   */
+  async citadelWrongTap(): Promise<StationTap | null> {
+    const hook = await this.call<StationTap | null>('citadelWrongTap');
+    if (hook) return hook;
+    const taps = (await this.citadelTaps()) ?? [];
+    const letter = taps.find((t) => t.testid.startsWith('key-') && t.testid !== 'key-backspace')?.testid;
+    if (!letter) return null;
+    const bad = letter === 'key-ת' ? 'key-א' : 'key-ת';
+    return (await this.page.locator(tid(bad)).count()) > 0 ? { testid: bad } : null;
+  }
   /** The live nudge check on the current parts exercise (ctx.math.checkPart). */
   mathPart(index: number, value: unknown): Promise<{ ok: boolean; nudge?: string; misconception?: string } & Record<string, unknown>> {
     return this.call('mathPart', index, value);
@@ -720,19 +742,28 @@ export class P2 {
       const taps = wantLose ? [await this.citadelWrongTap()].filter((t): t is StationTap => !!t) : ((await this.citadelTaps()) ?? []);
       if (o.onStep) await o.onStep(info, taps);
       if (taps.length === 0) { await p.waitForTimeout(150); continue; }
+      const litBefore = await this.lanternsLit();
+      const sigBefore = await p.evaluate(stationSignature);
       for (let k = 0; k < taps.length; k++) {
         const tap = wantLose || k === 0 ? taps[k]! : (await this.citadelTaps())?.[0] ?? taps[k]!;
         if ((await summary.count()) > 0) break;
         await p.locator(tid(tap.testid)).first().tap();
         await p.waitForTimeout(40);
       }
-      // wait for the station to move on (a new step, the summary, or a lost lantern)
-      await p.waitForFunction(([prev, lit]) => {
+      // wait for the station to move on (a new step, the summary, or a lost lantern). Stations hand out their taps one
+      // at a time within a step (a bridge block, a wrong letter), so a changed screen is enough to ask again
+      await p.waitForFunction(([prev, lit, sig, anyChange]) => {
         const hg = (window as any).__hgram;
         const cur = hg.citadel?.current?.();
         const now = document.querySelectorAll('[data-testid^="ct-lantern-"][data-lit="true"]').length;
-        return !cur || cur.step !== prev || now < (lit as number) || !!document.querySelector('[data-testid="ct-summary"]');
-      }, [info.step, await this.lanternsLit()] as const, { timeout: 6000 }).catch(() => undefined);
+        // the same as stationSignature (a page function cannot call a Node one)
+        const host = document.querySelector('[data-testid="ct-host"]')?.textContent ?? '';
+        const overlay = document.getElementById('overlay')?.textContent ?? '';
+        const placed = document.querySelectorAll('[data-testid^="placed-"]').length;
+        const fb = document.querySelector('[data-testid="exercise-continue"]') ? 'fb' : '';
+        const changed = anyChange && `${host.length}|${host}|${overlay}|${placed}|${fb}` !== sig;
+        return !cur || cur.step !== prev || now < (lit as number) || !!document.querySelector('[data-testid="ct-summary"]') || changed;
+      }, [info.step, litBefore, sigBefore, true] as const, { timeout: 6000 }).catch(() => undefined);
       lanterns = await this.lanternsLit();
     }
     const summaryShown = (await summary.count()) > 0;

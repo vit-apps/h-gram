@@ -70,7 +70,7 @@
 /* ───────── status and prompt ───────── */
 
 .sc-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; inline-size: 100%; font-size: 15px; font-weight: 800; color: var(--ink-dim, #c1b8a2); }
-.sc-pips { display: flex; gap: 8px; }
+.sc-pips { display: flex; gap: 8px; padding-inline: 7px; }
 .sc-pip {
   inline-size: 16px;
   block-size: 16px;
@@ -192,12 +192,23 @@
 @keyframes sc-glow { from { box-shadow: 0 0 0 rgba(255, 210, 74, 0), 0 3px 0 var(--sc-edge); } to { box-shadow: 0 0 12px rgba(255, 210, 74, 0.7), 0 3px 0 var(--sc-edge); } }
 @keyframes sc-caret { 50% { opacity: 0; } }
 
-@media (max-block-size: 600px) {
-  .sc-top { min-block-size: 64px; }
-  .sc-picture { inline-size: 120px; block-size: 60px; }
+/* short phones: the keyboard leaves about 300 px, so the top row, the prompt and the buttons are tightened (one button row) */
+@media (max-height: 700px) {
+  .ct-scroll { gap: 4px; }
+  .sc-top { min-block-size: 58px; gap: 10px; }
+  .sc-picture { inline-size: 112px; block-size: 54px; }
+  .sc-dragon { inline-size: 44px; block-size: 34px; }
+  .sc-hearts .heart { inline-size: 18px; block-size: 16px; }
+  .sc-side { gap: 2px; }
+  .sc-status { font-size: 14px; }
+  .sc-prompt { min-block-size: 0; font-size: 15px; }
   .sc-line, .sc-words { min-block-size: 60px; }
   .sc-line { font-size: 24px; }
-  .sc-prompt { min-block-size: 0; }
+  .sc-banner { min-block-size: 24px; font-size: 17px; }
+  .sc-actions { flex-wrap: nowrap; inline-size: 100%; gap: 8px; min-block-size: 48px; }
+  .sc-actions .sc-btn { padding-inline: 10px; font-size: 16px; }
+  .sc-actions .sc-hear { flex: 1 1 auto; min-inline-size: 0; }
+  .sc-hear-text { font-size: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

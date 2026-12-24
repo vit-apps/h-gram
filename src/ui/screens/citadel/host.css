@@ -96,15 +96,28 @@
 .ct-kb-slot { flex: none; }
 .ct-kb-slot:empty { display: none; }
 
+/*
+ * Short phones (360 x 640): the run needs every pixel above the keyboard, and the stations must fit without scrolling.
+ * A tighter screen frame (one-line header, small gaps) and a 46 px keyboard row give the stage about 300 px with the keyboard up.
+ */
+@media (max-height: 700px) {
+  .screen.screen-citadel-station { padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom)); gap: 6px; --kb-h: 46px; }
+  .screen-citadel-station .screen-header { padding-block: 0; gap: 8px; }
+  .screen-citadel-station .screen-title { font-size: 18px; line-height: 1.1; }
+  .ct-host { gap: 6px; }
+}
+
 /* ───────── the chest summary ───────── */
 
 .ct-sum {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 12px;
   flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
   inline-size: 100%;
   max-inline-size: 480px;
   margin-inline: auto;
@@ -114,7 +127,7 @@
 }
 .ct-sum-title { margin: 0; font-size: 24px; font-weight: 400; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
 .ct-sum-station { margin: 0; font-size: 16px; color: var(--ink-dim, #c1b8a2); }
-.ct-sum-stars { display: inline-flex; gap: 10px; direction: ltr; }
+.ct-sum-stars { display: flex; justify-content: center; align-self: center; gap: 10px; direction: ltr; }
 .ct-sum-star {
   font-size: 56px;
   line-height: 1;
@@ -128,14 +141,39 @@
 }
 .ct-sum-headline { margin: 0; font-size: 20px; font-weight: 800; }
 .ct-sum-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.ct-sum-art { block-size: min(26dvh, 190px); aspect-ratio: 1; display: grid; place-items: center; }
+.ct-sum-art { flex: none; block-size: min(26dvh, 190px); aspect-ratio: 1; display: block; position: relative; }
 .ct-sum-art.is-closed { animation: ct-chest-wiggle 0.9s 0.3s both; }
 .ct-sum-art.is-open { filter: drop-shadow(0 0 22px rgba(255, 226, 122, 0.9)); animation: pop-in 0.35s both; }
-.ct-sum-ico { display: block; inline-size: 100%; block-size: 100%; }
-.ct-sum-body { display: flex; flex-direction: column; align-items: center; gap: 10px; inline-size: 100%; }
-.ct-sum-opened { font-size: 24px; color: var(--gold-hi, #ffe27a); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+.ct-sum-ico { position: absolute; inset: 0; display: block; }
+.ct-sum-ico > svg { inline-size: 100%; block-size: 100%; }
+.ct-sum-body { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; inline-size: 100%; }
+.ct-sum-opened { font-size: 24px; line-height: 1.2; color: var(--gold-hi, #ffe27a); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6); }
+.ct-sum-loot .drop-chip { animation-name: ct-loot-fly; animation-duration: 0.6s; animation-fill-mode: both; }
+/* the achievement banner: its own slot between the drops and the buttons, one at a time; a tap skips */
+.ct-sum-ach {
+  display: flex; align-items: center; justify-content: center;
+  min-block-size: var(--tap, 48px); inline-size: min(100%, 340px); padding: 8px 14px;
+  border: 3px solid var(--gold, #d9a520); border-radius: 10px;
+  background: rgba(20, 16, 12, 0.92); color: var(--gold-hi, #ffe27a);
+  font: inherit; font-size: 17px; font-weight: 800; cursor: pointer;
+}
+.ct-sum-ach-item { animation: ct-ach-in 0.3s both; }
+.ct-sum-ach-ico { font-size: 22px; }
 .ct-sum-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; inline-size: 100%; }
 .ct-sum-actions .btn { min-block-size: var(--tap, 48px); }
+
+/* short phones: the chest, the caption, the drops and both buttons must all fit above the fold */
+@media (max-height: 700px) {
+  .ct-sum { gap: 6px; }
+  .ct-sum > * { flex: none; }
+  .ct-sum-title { font-size: 20px; }
+  .ct-sum-station { font-size: 14px; }
+  .ct-sum-star { font-size: 40px; }
+  .ct-sum-headline { font-size: 18px; }
+  .ct-sum-art { block-size: min(20dvh, 130px); }
+  .ct-sum-body { gap: 6px; }
+  .ct-sum-opened { font-size: 20px; }
+}
 
 @keyframes ct-lantern-out {
   0% { transform: scale(1.35) rotate(0); filter: brightness(2.2); }
@@ -148,10 +186,21 @@
   20% { opacity: 1; transform: translateY(0) scale(1.1); }
   100% { opacity: 0; transform: translateY(-34px) scale(1); }
 }
+/* the slot is never hidden: a grey star turns gold with a pop, so all 3 slots always read */
 @keyframes ct-star-pop {
-  0% { transform: scale(0.2) rotate(-40deg); opacity: 0; }
-  60% { transform: scale(1.4) rotate(8deg); opacity: 1; }
-  100% { transform: scale(1) rotate(0); opacity: 1; }
+  0% { transform: scale(1); color: var(--stone-lo, #55575d); }
+  40% { transform: scale(1.45) rotate(8deg); color: var(--gold-hi, #ffe27a); }
+  100% { transform: scale(1) rotate(0); color: var(--gold-hi, #ffe27a); }
+}
+/* the loot flies up out of the chest into the drop row */
+@keyframes ct-loot-fly {
+  0% { transform: translateY(-120px) scale(0.3); opacity: 0; }
+  60% { transform: translateY(6px) scale(1.15); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes ct-ach-in {
+  0% { transform: translateY(10px) scale(0.92); opacity: 0; }
+  100% { transform: none; opacity: 1; }
 }
 @keyframes ct-chest-wiggle {
   0%, 100% { transform: rotate(0); }
@@ -161,6 +210,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ct-lantern.is-popping, .ct-note, .ct-stage.is-shake,
-  .ct-sum-star.is-on, .ct-sum-art.is-closed, .ct-sum-art.is-open { animation: none; }
+  .ct-sum-star.is-on, .ct-sum-art.is-closed, .ct-sum-art.is-open,
+  .ct-sum-loot .drop-chip, .ct-sum-ach-item { animation: none; }
   .ct-note { opacity: 1; }
 }

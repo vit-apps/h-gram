@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs';
 import { test, expect, tid, horizontalOverflow, latinLeaks, type Game } from './fixtures';
 import { passGate, knownProgress } from './helpers';
 import { biomeLevelIds } from './math-helpers';
+import { MATH_BIOME_IDS } from '../../src/data/defaults';
 import { BIOME_NAMES } from '../../src/i18n/he-game';
 import { MATH_COMMON } from '../../src/i18n/math/common';
 import { MATH_PARENT } from '../../src/i18n/math/parent';
@@ -73,10 +74,10 @@ test.describe('parent-math: heat map', () => {
     await expect(cell('heat-x10-4')).toHaveAttribute('data-state', 'learned');
     await expect(cell('heat-x10-7')).toHaveAttribute('data-state', 'recent-miss');
     await expect(cell('heat-x10-2')).toHaveAttribute('data-state', 'unseen');
-    await expect(page.locator(`${tid('heat-strip')} .pm-cell`)).toHaveCount(8);
+    await expect(page.locator(`${tid('heat-strip')} .pm-cell`)).toHaveCount(9);
     await expect(page.locator(`${tid('heat-grid')} .pm-cell`)).toHaveCount(64);
     await expect(page.locator(`${tid('heat-grid')} [data-fact^="f-10x"]`), 'no anchor inside the 2..9 grid').toHaveCount(0);
-    await expect(page.locator(`${tid('heat-strip')} [data-fact^="f-10x"]`)).toHaveCount(8);
+    await expect(page.locator(`${tid('heat-strip')} [data-fact^="f-10x"]`), '10x2 .. 10x10').toHaveCount(9);
 
     // colour is never the only signal: every state has a glyph or a Hebrew label, and the legend explains all four
     await expect(cell('heat-3-7')).toHaveText('✓');
@@ -159,7 +160,7 @@ test.describe('parent-math: the two islands', () => {
     await expect(page.locator(tid('island-math-biome'))).toContainText(BIOME_NAMES.canyon);
     await expect(page.locator(tid('island-word-biome')), 'the parked word island still reports ITS biome').toContainText(BIOME_NAMES.forest);
     await expect(page.locator(tid('island-word-bosses'))).toHaveText(MATH_PARENT.islands.bosses(1, 6));
-    await expect(page.locator(tid('island-math-bosses'))).toHaveText(MATH_PARENT.islands.bosses(1, 5));
+    await expect(page.locator(tid('island-math-bosses'))).toHaveText(MATH_PARENT.islands.bosses(1, MATH_BIOME_IDS.length));
     const mathMeter = page.locator(`${tid('island-math-boss')} [role="progressbar"]`);
     await expect(mathMeter).toHaveAttribute('aria-valuenow', '2');
     await expect(mathMeter).toHaveAttribute('aria-valuemax', String(canyon.length));

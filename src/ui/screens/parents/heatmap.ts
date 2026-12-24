@@ -2,7 +2,7 @@
  * The multiplication heat map for the parents' math screen (screens-dev #2, P1 + P2): an 8×8 grid for 2…9 plus a
  * ×10 strip (10×2 … 10×10, the corner of the game's 10×10 table). Both use ten columns, so a strip cell sits right
  * under its grid column and 10×10 sits in the grid's empty tenth column.
- * Cells are plain images (not buttons): at 360 px a cell is about 30 px, below the 48 px tap rule, so nothing in
+ * Cells are plain images (not buttons): at 360 px a cell is about 30 px (the grid bleeds 10 px into the panel's padding and uses a 2 px gap to get there), below the 48 px tap rule, so nothing in
  * here is tappable. Colour is never the only signal: every state has its own glyph and a Hebrew aria-label.
  * Numbers are laid out left to right, like a notebook, inside the RTL page.
  *
@@ -17,7 +17,7 @@ import { h } from './parent-dom';
 const STYLE_ID = 'pm-styles';
 
 const CSS = `
-.pm-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; inline-size: 100%; max-inline-size: 400px; margin-inline: auto; }
+.pm-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; inline-size: calc(100% + 20px); max-inline-size: 420px; margin-inline: -10px; }
 .pm-head { display: grid; place-items: center; font-size: 14px; font-weight: 700; color: #f4efe0; font-variant-numeric: tabular-nums; min-inline-size: 0; }
 .pm-cell { aspect-ratio: 1; display: grid; place-items: center; min-inline-size: 0; font-size: 15px; font-weight: 700; line-height: 1; color: #fff; border-radius: 3px; border: 2px solid rgba(0, 0, 0, 0.5); background: #2b2e36; }
 .pm-cell[data-state="learned"] { background: var(--pa-green); border-color: var(--pa-green-lo); }

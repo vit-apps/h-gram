@@ -10,16 +10,21 @@
  * (citadel-station.ts) must NOT call startRun again; it reads params.free ('1' | '0') to settle the chest
  * (settleRun opts.free). If the router fails to open the run, the key (or the free run) is given back.
  *
+ * Review e1p2: no rules paragraphs (icons instead), locked stations are silhouettes with one chip, and the start
+ * button (the bottom of the level picker) is scrolled into view on open and on every station tap.
+ *
  * Test ids (data-testid):
- *   citadel-keys (data-keys), citadel-key-0..2 (data-lit), citadel-seals (data-count), citadel-stars-total (data-total),
+ *   citadel-keys (data-keys), citadel-key-rule (the pickaxe → key icon), citadel-key-0..2 (data-lit),
+ *   citadel-seals (data-count), citadel-stars-total (data-total),
  *   citadel-stations (the grid), citadel-station-<bridge|duel|detective|forge|arena|scroll>
  *     (button; data-state "open" | "locked", data-free, data-selected), citadel-station-stars-<station>,
+ *     citadel-station-chip-<station> (the one "opens after" chip of a locked, silhouette tile),
  *   citadel-detail (data-station, data-tier), citadel-tiers, citadel-tier-<stone|iron|diamond>
  *     (button; data-open, data-suggested, data-selected, data-stars), citadel-tier-hint (the gentle "נסו את דרגת הברזל"),
  *   citadel-locked (the lock reason of a closed station), citadel-cost (data-free), citadel-reason (data-block),
  *   citadel-start (button), back (the header's back button).
  */
-import { citadelKeySvg, stationIconSvg, tierOreSvg } from '../../art';
+import { citadelKeySvg, ringPickaxeSvg, stationIconSvg, tierOreSvg } from '../../art';
 import { lockSvg } from '../../art/ui';
 import { CITADEL, canStartRun, openTiers, sealedCount, startRun, suggestTier } from '../../core/citadel';
 import type { CitadelBlock } from '../../core/citadel';
@@ -165,6 +170,11 @@ export const citadelScreen = defineScreen({
     const grid = h('div', { class: 'hub-grid', testid: 'citadel-stations' });
     const detail = h('section', { class: 'panel hub-detail', testid: 'citadel-detail' });
 
+    /** Brings the level picker's bottom (the start button) into view: at 360x640 it sits under the grid. */
+    const showPicker = (behavior: ScrollBehavior): void => {
+      detail.querySelector<HTMLElement>('[data-testid="citadel-start"]')?.scrollIntoView?.({ block: 'nearest', behavior });
+    };
+
     const selectStation = (next: CitadelStation): void => {
       if (next !== station) {
         station = next;
@@ -174,7 +184,7 @@ export const citadelScreen = defineScreen({
       render();
       const sel = grid.querySelector<HTMLElement>(`[data-testid="citadel-station-${next}"]`);
       if (sel) pulse(sel, 'is-bounce', 400);
-      detail.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      showPicker('smooth');
     };
 
     const selectTier = (next: CitadelTier): void => {
@@ -226,7 +236,10 @@ export const citadelScreen = defineScreen({
       setChildren(
         status,
         h('div', { class: 'hub-keys', testid: 'citadel-keys', 'data-keys': keys, role: 'img', 'aria-label': T.keysAria(keys) },
-          h('span', { class: 'hub-status-title' }, T.keysTitle),
+          h('span', { class: 'hub-key-rule', testid: 'citadel-key-rule', role: 'img', 'aria-label': T.keyRuleAria(CITADEL.maxKeys) },
+            markup(ringPickaxeSvg(false), 'hub-rule-ico'),
+            h('span', { class: 'hub-rule-arrow', 'aria-hidden': 'true' }),
+            markup(citadelKeySvg(), 'hub-rule-ico')),
           h('span', { class: 'hub-key-row', 'aria-hidden': 'true' },
             Array.from({ length: CITADEL.maxKeys }, (_, i) =>
               h('span', { class: ['hub-key', i < keys && 'is-lit'], testid: `citadel-key-${i}`, 'data-lit': String(i < keys) },
@@ -238,11 +251,9 @@ export const citadelScreen = defineScreen({
           h('span', { class: 'hub-status-text' }, T.sealCount(seals)),
         ),
         h('div', { class: 'hub-total', testid: 'citadel-stars-total', 'data-total': stars },
-          h('span', { class: 'hub-status-title' }, T.starsTitle),
+          h('span', { class: 'hub-total-star', 'aria-hidden': 'true' }, '★'),
           h('span', { class: 'hub-status-text' }, T.starsTotal(stars, MAX_TOWER_STARS)),
         ),
-        h('p', { class: 'note hub-hint' }, T.keysHint),
-        h('p', { class: 'note hub-hint' }, T.sealHint),
       );
     };
 
@@ -252,17 +263,20 @@ export const citadelScreen = defineScreen({
         const name = C.stations[st];
         return h('button', {
           type: 'button',
-          class: ['hub-tile', !v.opened && 'is-locked', st === station && 'is-selected'],
+          class: ['hub-tile', !v.opened && 'is-locked is-silhouette', st === station && 'is-selected'],
           testid: `citadel-station-${st}`,
           'data-state': v.opened ? 'open' : 'locked',
           'data-free': String(v.free),
           'data-selected': String(st === station),
-          'aria-label': T.tileAria(name, v.opened ? null : T.lockedMark),
+          'aria-label': T.tileAria(name, v.lockedText),
           onclick: () => selectStation(st),
         },
           h('span', { class: 'hub-tile-art', 'aria-hidden': 'true' }, markup(stationIconSvg(st), 'hub-tile-ico')),
-          !v.opened ? h('span', { class: 'hub-tile-lock', 'aria-hidden': 'true' }, markup(lockSvg(), 'hub-lock-ico')) : null,
           h('span', { class: 'hub-tile-name' }, name),
+          !v.opened
+            ? h('span', { class: 'hub-tile-chip chip', testid: `citadel-station-chip-${st}` },
+              T.opensAfter(BIOME_NAMES[CITADEL.openAtBoss[st]]))
+            : null,
           v.opened
             ? h('span', { class: 'hub-tile-stars', testid: `citadel-station-stars-${st}`, 'data-stars': v.starsTotal },
               '★ ', T.tileStars(v.starsTotal, 9))
@@ -352,10 +366,10 @@ export const citadelScreen = defineScreen({
     el.append(
       screenHeader(C.name, () => { void ctx.router.back(); }),
       h('div', { class: 'hub' },
-        h('p', { class: 'lead hub-lead' }, T.lead),
         status, grid, detail),
     );
     render();
+    if (stationView(ctx.store.get(), station, ctx.now()).opened) showPicker('auto');
     env.onCleanup(ctx.store.subscribe(() => { if (env.alive()) render(); }));
   },
 });

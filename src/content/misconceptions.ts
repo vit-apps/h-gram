@@ -747,3 +747,15 @@ export function misconceptionDistractors(item: ContentItem): SpellDistractor[] {
   }
   return out;
 }
+
+/**
+ * The rule to name after a miss on `item` (spelling-advanced-pedagogy §1.4): the rule of the written answer when it is
+ * one of the item's named distractors, else the item's first named rule (its main trap). Null for a word with no
+ * named rule: the feedback then shows no rule line.
+ */
+export function spellRuleFor(item: ContentItem, wrote: string): SpellMisconception | null {
+  const all = misconceptionDistractors(item);
+  if (all.length === 0) return null;
+  const w = normalizeSentence(wrote);
+  return all.find((d) => normalizeSentence(d.text) === w)?.rule ?? all[0]!.rule;
+}

@@ -147,13 +147,15 @@ test.describe('the table monument', () => {
     expect((await worldTable(game)).cracked).toBe(0);
   });
 
-  test('(6) rides: the first three rides in a day give materials, the fourth gives none', async ({ game, page }) => {
+  test('(6) rides: the first three rides in a day give materials, the fourth a soft payoff (one stone, the reviewed cells)', async ({ game, page }) => {
     await onMath(game);
     await openTableByHud(game);
     await learnRows(game, [5], 2);
     await game.go('world');
     await openTableByHud(game);
     await page.locator(tid(P2_TID.tableRow(5))).tap();
+    // the cap shows before the ride starts
+    await expect(page.locator(tid('table-rides-left'))).toBeVisible();
     await page.locator(tid(P2_TID.tableRide)).tap();
     for (let ride = 1; ride <= 4; ride++) {
       for (let i = 0; i < 6; i++) {
@@ -166,7 +168,9 @@ test.describe('the table monument', () => {
       const noDrops = await page.locator(tid('table-ride-nodrops')).count();
       if (ride < 4) expect(noDrops, `ride ${ride} still gives materials`).toBe(0);
       else {
-        expect(noDrops, 'the fourth ride of the day gives none').toBe(1);
+        expect(noDrops, 'the fourth ride of the day says "materials tomorrow"').toBe(1);
+        await expect(page.locator(tid('drop-row')), 'the fourth ride still pays one stone').toBeVisible();
+        await expect(page.locator(tid('table-ride-reviewed')), 'the reviewed cells are celebrated').toBeVisible();
         await page.screenshot({ path: `${SHOT}/e1p2-table-ride-nodrops.png` });
         await page.locator(tid('table-ride-done')).tap();
       }

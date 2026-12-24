@@ -4,6 +4,7 @@
  * (math-boss with params.rematch = the biome): gold trim, the "הגדול/ה" name, the rematch plan and winRematch.
  * The overlay (runMath) is the scripted one of math-harness; everything else is real (store, core, math registry).
  */
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Screen, ScreenFactory } from '../../../src/app/contracts';
 import { islandOf } from '../../../src/core/islands';
@@ -91,6 +92,38 @@ describe('math jump screen', () => {
     expect(h.mathRuns).toHaveLength(0);
     // nothing is marked until the child jumps
     expect(gates(h).jump.towers).toBeUndefined();
+  });
+
+  it('under the card a mine shaft shows the 5 steps as ore layers, the hero at the top (review: no blank band)', async () => {
+    const h = makeHarness({ island: 'math' });
+    atBiome(h, 'towers');
+    await mount(mathJumpScreen, h, { biome: 'towers' });
+    const shaft = q('jump-shaft')!;
+    expect(shaft).not.toBeNull();
+    expect(shaft.getAttribute('aria-label')).toBe(T.jump.shaftAria(0, 5));
+    const layers = [...shaft.querySelectorAll<HTMLElement>('[data-testid="jump-layer"]')];
+    expect(layers).toHaveLength(5);
+    // deeper is richer: the last layer is the diamond, each layer its own ore
+    expect(layers.map((l) => l.dataset.ore)).toEqual(['coal', 'iron', 'gold', 'ruby', 'diamond']);
+    expect(layers.every((l) => l.dataset.state === 'todo')).toBe(true);
+    expect(shaft.querySelector('[data-testid="jump-hero"]')).not.toBeNull();
+    const css = readFileSync('src/ui/screens/math-jump.css', 'utf8');
+    expect(css).toMatch(/\.jump-shaft \{[^}]*flex: 1 1 auto/);
+    expect(css).toContain('prefers-reduced-motion');
+  });
+
+  it('the shaft digs down as the jump goes: right layers break open, a miss stays rock', async () => {
+    const h = makeHarness({ island: 'math' });
+    atBiome(h, 'towers');
+    h.script((n) => (n === 1 ? { correct: false } : {}));
+    await mount(mathJumpScreen, h, { biome: 'towers' });
+    click('jump-go');
+    // the shaft stays on screen while the card is hidden
+    expect(q('jump-shaft')!.closest('[hidden]')).toBeNull();
+    await until('jump-win');
+    const layers = [...q('jump-shaft')!.querySelectorAll<HTMLElement>('[data-testid="jump-layer"]')];
+    expect(layers.map((l) => l.dataset.state)).toEqual(['right', 'miss', 'right', 'right', 'right']);
+    expect(q('jump-shaft')!.getAttribute('aria-label')).toBe(T.jump.shaftAria(5, 5));
   });
 
   it('timers off: no fuse hint and no fuse on any exercise', async () => {

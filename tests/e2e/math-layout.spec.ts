@@ -11,19 +11,20 @@
 import { mkdirSync } from 'node:fs';
 import { test, expect, tid, latinLeaks, type Game } from './fixtures';
 import { everyLevelCases, fitProblems, ltrProblems, settleFloats, smallestDigitFont, stressCases, type GameCase } from './math-e2-helpers';
-import { MATH } from './math-helpers';
 
 const OUT = 'test-results/screens';
 const VIEWPORTS = [{ width: 360, height: 640 }, { width: 412, height: 915 }];
 const slug = (s: string) => s.replace(/[^a-zA-Z0-9֐-׿.]+/g, '-').replace(/^-|-$/g, '');
 
-/** The games with a digit keypad (column, tower, fact typed or missing, well); choice and tile games have none. */
-const usesKeypad = (c: GameCase): boolean => {
-  const spec = MATH.generate(c.ref);
-  if (spec.game === 'compare') return false;
-  if (spec.game === 'fact') return spec.form !== 'choose';
-  return true;
-};
+/**
+ * The keypad rule is dynamic (as in math-p2-layout): when the next tap the game wants is a keypad key, the keypad must be on
+ * screen, whole, keys >= 48 px; a tile or pick step (compare, the facts' choose form, the round/poly/order games, mul.6's
+ * estimate, the word problem's plan tiles) needs none.
+ */
+async function usesKeypad(game: Game): Promise<boolean> {
+  const taps = await game.mathTaps();
+  return !!taps && taps.length > 0 && taps[0]!.testid.startsWith('mkey-');
+}
 
 async function shot(game: Game, name: string, w: number): Promise<void> {
   mkdirSync(OUT, { recursive: true });
@@ -49,8 +50,8 @@ test.describe('math layout', () => {
         for (const c of cases) {
           await game.setState((st) => { st.hearts = 5; });
           const spec = await game.openMath(c.ref);
-          const keypad = usesKeypad(c);
           await page.waitForTimeout(500);
+          const keypad = await usesKeypad(game);
           const add = (state: string, list: string[]) => list.forEach((p) => {
             const key = `${c.name}: ${p}`;
             (seen.get(key) ?? seen.set(key, new Set()).get(key)!).add(state);
@@ -116,7 +117,7 @@ test.describe('math layout', () => {
         for (const c of everyLevelCases()) {
           const spec = await game.openMath(c.ref);
           await page.waitForTimeout(350);
-          const keypad = usesKeypad(c);
+          const keypad = await usesKeypad(game);
           (await fitProblems(page, { keypad })).forEach((p) => problems.push(`${c.name}: ${p}`));
           (await ltrProblems(page, spec as any)).forEach((p) => problems.push(`${c.name}: ${p}`));
           const font = await smallestDigitFont(page);

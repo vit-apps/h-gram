@@ -31,6 +31,16 @@ test.describe('fadd.4: the picture is the exercise', () => {
     await expect(page.locator(tid('well-pic-b'))).toBeVisible();
     await expect(page.locator(tid('well-field-an'))).toBeVisible();
     await expect(page.locator(tid('well-field-bd'))).toBeVisible();
+    // the shot is taken at rest: not while the exercise overlay is still crossfading with the world and its HUD
+    await page.waitForFunction(() => {
+      const ex = Array.from(document.querySelectorAll('[data-testid="exercise"]'));
+      if (ex.length !== 1 || ex[0]!.classList.contains('ex-out')) return false;
+      return Number(getComputedStyle(ex[0]!).opacity) >= 0.99 && document.getAnimations().every((a) => {
+        const t = a.effect?.getComputedTiming();
+        return a.playState !== 'running' || !t || t.iterations === Infinity;
+      });
+    }, null, { timeout: 5000, polling: 50 }).catch(() => undefined);
+    await page.waitForTimeout(300);
     await page.screenshot({ path: `${SHOT}/e1p2-well-picture.png` });
     await game.tapSolution();
     await game.finishExercise(true);

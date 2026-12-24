@@ -375,16 +375,17 @@ describe('the fact slot prefers the closest table row (a tie-break, never instea
     }
   });
 
-  it('two fact slots (valley): the due fact first, then the row', () => {
-    row.facts = ROW5;
+  it('two fact slots (valley): the due fact first, then the row (inside group C, the valley group)', () => {
+    const ROW7 = ['f-6x7', 'f-7x7', 'f-7x8', 'f-7x9'] as FactItemId[];
+    row.facts = ROW7;
     for (const seed of SEEDS) {
       const s = withTable(at('valley'));
       s.progress['m-add.6'] = inProgress(NOW, 0);
       s.progress['f-3x4'] = learned(NOW, { due: NOW - DAY });
-      set(s, factsIn('A').filter((f) => !ROW5.includes(f) && f !== 'f-2x2' && f !== 'f-2x3'), learned());
+      set(s, factsIn('C').filter((f) => !ROW7.includes(f) && f !== 'f-6x6' && f !== 'f-8x8'), learned());
       const facts = factsOf(buildMathRound(s, CAT, createRng(seed), NOW)).map((x) => x.itemId);
       expect(facts[0]).toBe('f-3x4');
-      expect(ROW5).toContain(facts[1]);
+      expect(ROW7).toContain(facts[1]);
     }
   });
 
@@ -415,3 +416,43 @@ describe('the fact slot prefers the closest table row (a tie-break, never instea
   });
 });
 
+
+describe("new facts come from the current biome's fact group first (the valley wall, game-rules-tuning 'Pacing')", () => {
+  /** Every fact of the given ids learned (not due). */
+  const learnAll = (s: SaveState, list: readonly string[]) => set(s, list, learned());
+  const newFactsOf = (s: SaveState, seed: number) =>
+    factsOf(buildMathRound(s, CAT, createRng(seed), NOW)).map((x) => x.itemId).filter((id) => !(s.progress[id]?.seen));
+
+  it('valley (factGroup C): new facts come from C even while A and B still have unseen facts', () => {
+    const s = at('valley');
+    learnAll(s, factsIn('A').slice(0, 3));
+    for (const seed of SEEDS) {
+      const fresh = newFactsOf(s, seed);
+      expect(fresh.length).toBeGreaterThan(0);
+      for (const id of fresh) expect(factsIn('C')).toContain(id);
+    }
+  });
+
+  it('canyon (factGroup B): new facts come from B before the rest of A', () => {
+    const s = at('canyon');
+    for (const seed of SEEDS) for (const id of newFactsOf(s, seed)) expect(factsIn('B')).toContain(id);
+  });
+
+  it('once the biome group has no unseen fact left, new facts fall back to the lowest open group', () => {
+    const s = at('valley');
+    learnAll(s, factsIn('C'));
+    for (const seed of SEEDS) for (const id of newFactsOf(s, seed)) expect(factsIn('A')).toContain(id);
+  });
+
+  it('a biome without a factGroup (towers) keeps the lowest open group first', () => {
+    const s = at('towers');
+    for (const seed of SEEDS) for (const id of newFactsOf(s, seed)) expect(factsIn('A')).toContain(id);
+  });
+
+  it('the row tie-break still works inside the biome group', () => {
+    const s = withTable(at('valley'));
+    row.facts = ['f-2x2', 'f-6x7', 'f-7x7'];
+    row.missing = MATH_ROUND.rowNewCloseCells;
+    for (const seed of SEEDS) for (const id of newFactsOf(s, seed)) expect(['f-6x7', 'f-7x7']).toContain(id);
+  });
+});

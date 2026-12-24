@@ -274,6 +274,9 @@
 /* a toast shown just before an exercise opened must not sit on the keyboard */
 #overlay:has(> .ex-overlay:not(.ex-out)) > .toast-host { opacity: 0; }
 .toast-host { transition: opacity 0.15s; }
+/* one layer at a time: while an exercise is open (also during its fade-in) the screen under it (the night picker,
+   mining, the boss) is hidden, so it never shows through; it comes back as the overlay fades out */
+body:has(#overlay > .ex-overlay:not(.ex-out)) #ui { visibility: hidden; }
 .toast {
   max-width: min(92vw, 420px); padding: 9px 16px; background: rgba(24, 18, 12, 0.94); color: var(--ink);
   border: 3px solid var(--edge); border-radius: 8px; font-weight: 700; font-size: 16px; text-align: center;
@@ -419,6 +422,15 @@
 .option-word { font-size: clamp(36px, 10vw, 50px); min-height: 92px; line-height: 1.1; }
 .ex-pick-correct .ex-stage { justify-content: flex-end; }
 .ex-pick-correct .ex-stage > .options-col { margin-block: auto 6px; }
+/* the scene band of the spelling choice: the foe large, or a block to break, in the free height above the options */
+.ex-scene { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ex-stage > .ex-scene { margin-block: 0; }
+.ex-scene .foe-art { width: min(150px, 20dvh); height: min(150px, 20dvh); }
+.ex-scene .foe-lg { gap: 8px; }
+.ex-scene .scene-block { width: min(140px, 18dvh); height: min(140px, 18dvh); filter: drop-shadow(0 8px 0 rgba(0, 0, 0, 0.45)); animation: float-y 2.4s infinite; }
+.ex-scene .scene-block.is-broken { animation: scene-break 0.55s ease-in both; }
+@keyframes scene-break { 0% { transform: none; opacity: 1; } 20% { transform: rotate(-6deg) scale(1.08); filter: brightness(1.8); } 45% { transform: rotate(6deg) scale(1.12); } 100% { transform: scale(1.5); opacity: 0; filter: brightness(2.2) blur(3px); } }
+.has-feedback .ex-scene { display: none; }
 .option:active { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-lo), inset -3px -3px 0 var(--stone-hi), 0 1px 0 var(--edge); }
 .option.is-answer { background-color: var(--green); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.08)); box-shadow: inset 3px 3px 0 var(--green-hi), inset -3px -3px 0 var(--green-lo), 0 4px 0 var(--edge), 0 0 0 3px var(--good); }
 .option.is-wrongpick { background-color: var(--red); background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.1)); box-shadow: inset 3px 3px 0 var(--red-hi), inset -3px -3px 0 var(--red-lo), 0 4px 0 var(--edge); opacity: 0.8; }
@@ -546,6 +558,13 @@ button.word-chip:active { transform: translateY(2px); }
 .seg-bad { background: rgba(255, 210, 60, 0.28); color: var(--gold-hi); box-shadow: 0 5px 0 var(--gold); }
 .wrote { font-size: 17px; color: var(--ink-dim); }
 .wrote .feedback-label { font-size: 17px; }
+.spell-rule { display: flex; gap: 8px; align-items: flex-start; padding-block: 8px; padding-inline: 12px; margin-block-start: 6px; border-radius: 8px; background: rgba(255, 214, 90, .14); border: 2px solid rgba(255, 214, 90, .5); font-size: 17px; font-weight: 700; line-height: 1.4; color: var(--ink); }
+.spell-rule-text { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.heart-lost-note { display: inline-flex; align-items: center; gap: 4px; }
+.heart-recover { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 6px; padding-inline: 6px; padding-block: 1px; border-radius: 10px; background: rgba(255, 214, 90, .18); }
+.heart-recover-apple { inline-size: 22px; block-size: 22px; }
+.heart-recover-apple svg, .heart-recover-apple img, .heart-recover-apple canvas { inline-size: 100%; block-size: 100%; }
+.heart-recover-heart { color: #ff5a5a; font-size: 16px; line-height: 1; }
 .wrote-text { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 3px; font-weight: 800; }
 .feedback-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-block-start: 4px; width: 100%; }
 .feedback-actions .btn-big { flex: 1 1 140px; }
@@ -792,6 +811,8 @@ button.word-chip:active { transform: translateY(2px); }
 /* very short phones: tighten */
 @media (max-height: 680px) {
   .ex-foe .foe-art { width: 54px; height: 54px; }
+  .ex-scene .foe-art { width: min(110px, 16dvh); height: min(110px, 16dvh); }
+  .ex-scene .scene-block { width: min(96px, 14dvh); height: min(96px, 14dvh); }
   .ex-foe .hp-seg { height: 14px; }
   .ex-overlay { gap: 5px; padding-block-start: max(6px, env(safe-area-inset-top)); }
   .hear-btn { min-height: 46px; }

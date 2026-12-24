@@ -178,7 +178,7 @@
 .ar-banner.is-slam { animation: ar-slam 1.3s both; }
 .ar-pop {
   position: absolute;
-  inset-inline: 0;
+  inset-inline: 12%;
   inset-block-start: 0;
   z-index: 3;
   text-align: center;
@@ -218,9 +218,9 @@
   80% { opacity: 1; }
   100% { opacity: 0; transform: scale(1); }
 }
-@keyframes ar-pop { 0% { opacity: 0; transform: translateY(18px) scale(0.6); } 25% { opacity: 1; transform: translateY(0) scale(1.2); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }
+@keyframes ar-pop { 0% { opacity: 0; transform: translateY(18px) scale(0.6); } 25% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }
 
-@media (max-block-size: 600px) {
+@media (max-height: 600px) {
   .ar-gate { min-block-size: 108px; }
   .ar-score-num { font-size: 34px; }
   .ar-torches { min-block-size: 38px; }

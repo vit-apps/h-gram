@@ -276,7 +276,8 @@ test.describe('the minecart ride: the glowing rock of the math island (§5.3)', 
     const blocks0 = (await game.world()).blocks;
     await page.locator(tid('ring-break')).tap();
     await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'math-ride');
-    await expect(page.locator(tid('ore-title'))).toBeVisible();
+    // attached: the ride's first exercise opens at once, and the screen under it is hidden (styles.css, one layer at a time)
+    await expect(page.locator(tid('ore-title'))).toBeAttached();
     const speeds: string[] = [];
     for (let i = 0; i < 6; i++) {
       const spec = factSpec(await game.waitExercise());

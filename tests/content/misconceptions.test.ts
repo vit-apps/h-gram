@@ -3,8 +3,9 @@ import { SENTENCES } from '../../src/content/bank-sentences';
 import { WORDS } from '../../src/content/bank-words';
 import { citadelContent } from '../../src/content/citadel';
 import {
-  MISCONCEPTION_ORDER, MISCONCEPTIONS, REAL_WORDS, isRealWord, misconceptionDistractors,
+  MISCONCEPTION_ORDER, MISCONCEPTIONS, REAL_WORDS, isRealWord, misconceptionDistractors, spellRuleFor,
 } from '../../src/content/misconceptions';
+import { G } from '../../src/i18n/he-game';
 import { REAL_WORDS_EXTRA } from '../../src/content/real-words';
 import { hasNikud, matchesItem, normalizeSentence, normalizeWord, stripNikud } from '../../src/core/hebrew';
 import type { ContentItem, SentenceItem, SpellMisconception, WordItem } from '../../src/core/types';
@@ -280,5 +281,31 @@ describe('the validity filter over the whole bank (pedagogy §1.3, §14)', () =>
     });
     // smichut-he moves the article to the other noun: allowed to span the first word
     expect(bad.filter(({ d }) => d.rule !== 'smichut-he').map(({ item, d }) => `${d.rule}: ${item.text} → ${d.text}`)).toEqual([]);
+  });
+});
+
+describe('spellRuleFor and the rule lines (pedagogy §1.4)', () => {
+  const bank: ContentItem[] = [...WORDS, ...SENTENCES];
+  it('names the rule of the written distractor, else the item main trap, else nothing', () => {
+    let named = 0;
+    for (const item of bank) {
+      const ds = misconceptionDistractors(item);
+      if (ds.length === 0) { expect(spellRuleFor(item, 'אאא')).toBeNull(); continue; }
+      named++;
+      for (const d of ds) expect(spellRuleFor(item, d.text)).toBe(d.rule);
+      expect(spellRuleFor(item, 'אאא')).toBe(ds[0]!.rule);
+    }
+    expect(named).toBeGreaterThan(0);
+  });
+  it('every rule has one short Hebrew line, no Latin, no nikud', () => {
+    const lines = G.exercise.spellRule as Record<SpellMisconception, string>;
+    expect(Object.keys(lines).sort()).toEqual([...MISCONCEPTION_ORDER].sort());
+    for (const id of MISCONCEPTION_ORDER) {
+      const s = lines[id];
+      expect(s, id).toMatch(/[א-ת]/);
+      expect(s, id).not.toMatch(/[A-Za-z]/);
+      expect(hasNikud(s), id).toBe(false);
+      expect(s.length, id).toBeLessThanOrEqual(80);
+    }
   });
 });

@@ -11,7 +11,7 @@
 import { applyDrops } from '../../core/economy';
 import type { Drop } from '../../core/economy';
 import {
-  cellFact, giveFoundation, markTableSeen, noteRide, rideDropsAllowed, rowChallengeReq, rowRidePlan, settleRowChallenge,
+  cappedRideDrops, cellFact, giveFoundation, markTableSeen, noteRide, rideDropsAllowed, ridesLeftToday, rowChallengeReq, rowRidePlan, settleRowChallenge,
   settleWindowChallenge, syncBestTiers, TABLE, tableView, windowChallengeReq,
 } from '../../core/fact-table';
 import type { TableCellView, TableView } from '../../core/fact-table';
@@ -128,8 +128,10 @@ export interface RideResult {
   correct: number;
   total: number;
   drops: Drop[];
-  /** False from the 4th ride of the local day on: table progress only. */
+  /** False from the 4th ride of the local day on: the soft payoff only (cappedRideDrops). */
   dropsAllowed: boolean;
+  /** Distinct facts answered right in the ride (the "cells reviewed" celebration). */
+  reviewed: number;
   /** Cells that lit up during the ride. */
   newStones: number;
 }
@@ -146,6 +148,7 @@ export async function playRowRide(ctx: AppCtx, row: number, alive: () => boolean
   const dropsAllowed = rideDropsAllowed(ctx.store.get(), ctx.now());
   const litBefore = tableView(ctx.store.get(), cat).lit;
   const drops: Drop[] = [];
+  const reviewed = new Set<string>();
   let correct = 0;
   for (let i = 0; i < refs.length; i += 1) {
     if (!alive()) return null;
@@ -158,6 +161,7 @@ export async function playRowRide(ctx: AppCtx, row: number, alive: () => boolean
     settleMathOutcome(ctx, outcome, 'crafting', false);
     if (!outcome.correct) continue;
     correct += 1;
+    reviewed.add(ref.itemId);
     const item = ctx.math.get(ref.itemId);
     if (dropsAllowed && item) {
       const got = mathDrop(item, before, spec, ctx.store.get(), ctx.rng);
@@ -165,13 +169,16 @@ export async function playRowRide(ctx: AppCtx, row: number, alive: () => boolean
       drops.push(...got);
     }
   }
+  const soft = dropsAllowed ? [] : cappedRideDrops(correct);
+  drops.push(...soft);
   ctx.store.update((s) => {
+    applyDrops(s, soft);
     noteRide(s, ctx.now());
     syncBestTiers(s, cat);
   });
   awardAchievements(ctx);
   const newStones = Math.max(0, tableView(ctx.store.get(), cat).lit - litBefore);
-  return { correct, total: refs.length, drops, dropsAllowed, newStones };
+  return { correct, total: refs.length, drops, dropsAllowed, reviewed: reviewed.size, newStones };
 }
 
 // ───────────── the board's model ─────────────
@@ -428,9 +435,13 @@ function build(env: ScreenEnv): void {
         }));
       }
     }
+    const left = ridesLeftToday(ctx.store.get(), ctx.now());
+    const ridesPill = !readOnly && row >= 2
+      ? h('span', { class: ['chip', left > 0 && 'chip-good', 'mtb-rides-left'], testid: 'table-rides-left' }, T.ridesLeft(left)) : null;
     return h('div', { class: 'mtb-row-box', testid: 'table-row-box', 'data-state': state },
       h('h2', { class: 'mtb-row-title pixel' }, T.rowTitle(row)),
       h('p', { class: ['mtb-line', state === 'waits' && 'mtb-line-bad'], testid: 'table-row-state' }, line),
+      ridesPill,
       actions.length > 0 ? h('div', { class: 'mtb-actions' }, ...actions) : null);
   }
 
@@ -542,6 +553,8 @@ function build(env: ScreenEnv): void {
         body: h('div', { class: 'mtb-pay' },
           h('div', { class: 'mtb-pay-score', testid: 'table-ride-score' }, T.rideScore(res.correct, res.total)),
           res.newStones > 0 ? h('div', { class: 'chip chip-good', testid: 'table-ride-stones' }, T.rideStones(res.newStones)) : null,
+          res.newStones === 0 && res.reviewed > 0
+            ? h('div', { class: 'chip chip-good mtb-reviewed', testid: 'table-ride-reviewed' }, T.rideReviewed(res.reviewed)) : null,
           merged.length > 0 ? h('div', null, h('div', { class: 'feedback-label' }, T.rideDrops), dropRow(merged)) : null,
           !res.dropsAllowed ? h('p', { class: 'mtb-line mtb-line-dim', testid: 'table-ride-nodrops' }, T.rideNoDrops) : null),
         cls: res.correct === res.total ? 'dialog-gold' : undefined,

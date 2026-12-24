@@ -6,6 +6,7 @@
  * Exports per plan 2026-12-23 §A.7. Tiers use the on-time Leitner box, so extra drilling can't make iron or gold.
  */
 import { addInv } from './economy';
+import type { Drop } from './economy';
 import { LEARNED_LEVEL } from './mastery';
 import { mathStepFor } from './math-mastery';
 import { createRng } from './rng';
@@ -28,6 +29,8 @@ export const TABLE = {
   /** Row ride: facts per ride, rides per local day that still drop materials. */
   rideSize: 6,
   rideDropsPerDay: 3,
+  /** Stone units a ride past the daily cap still pays (with at least one right answer): the cap stays soft. */
+  cappedRideStone: 1,
   /** Boss warm-up facts once this many rows are crafted (else 2). */
   bossWarmupRows: 3,
 } as const;
@@ -334,6 +337,15 @@ export const RIDE_REPEAT = 3;
 /** True while today's ride count is below TABLE.rideDropsPerDay; noteRide counts one. */
 export function rideDropsAllowed(state: SaveState, now: number): boolean {
   return state.table.rideDay !== todayKey(now) || state.table.ridesToday < TABLE.rideDropsPerDay;
+}
+/** Rides with full material drops still left today (the pill on the row card, shown before the ride starts). */
+export function ridesLeftToday(state: SaveState, now: number): number {
+  const used = state.table.rideDay === todayKey(now) ? state.table.ridesToday : 0;
+  return Math.max(0, TABLE.rideDropsPerDay - used);
+}
+/** The soft payoff of a ride past the cap: one stone unit when anything was right, so the effort is never "for nothing". */
+export function cappedRideDrops(correct: number): Drop[] {
+  return correct > 0 ? [{ id: 'stone', count: TABLE.cappedRideStone }] : [];
 }
 export function noteRide(state: SaveState, now: number): void {
   const day = todayKey(now);

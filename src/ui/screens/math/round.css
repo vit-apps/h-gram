@@ -250,12 +250,19 @@ button.rd-station:disabled { cursor: default; }
   .mx-round { --rd-gap: 6px; --rd-ask-h: 36px; --rd-note-h: 20px; --rd-plate-h: 48px; --rd-station-h: 56px; --rd-track-h: 44px; --rd-cell-h: 56px; --rd-opt-h: 52px; }
   .rd-ask { font-size: 14px; }
   .rd-note { font-size: 14px; }
-  .rd-fields { gap: 6px; }
+  .rd-fields { gap: 4px; }
+  /* round.3's 2 x 2 table is the tallest board: its boxes give back 8px each so the stage never scrolls and the note stays above the keypad */
+  .rd-fields[data-layout="grid"] .rd-field { padding-block: 6px 0; }
+  .rd-fields[data-layout="grid"] { --rd-cell-h: 52px; }
+  .mx-round[data-form="table"] { --rd-plate-h: 44px; --rd-gap: 5px; }
+  /* after a miss the feedback sheet takes the lower half and shows the right answer itself: the rail and the ask step aside so the table above it never scrolls */
+  .mx-round[data-form="table"][data-result="wrong"] :is(.rd-rail, .rd-ask) { display: none; }
   .rd-cart, .rd-ghost { inline-size: 48px; block-size: 31px; margin-inline-start: -24px; inset-block-end: 6px; }
 }
 @media (max-height: 600px) {
   .mx-round { --rd-gap: 4px; --rd-ask-h: 20px; --rd-note-h: 18px; --rd-plate-h: 44px; --rd-station-h: 52px; --rd-track-h: 32px; --rd-cell-h: 52px; --rd-opt-h: 50px; }
   .rd-ask { font-size: 13px; }
+  .mx-round[data-form="table"] { --rd-gap: 4px; }
   .rd-cart, .rd-ghost { inline-size: 40px; block-size: 26px; margin-inline-start: -20px; }
 }
 

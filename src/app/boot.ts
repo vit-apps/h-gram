@@ -8,6 +8,7 @@ import { currentExercise } from './exercise-bridge';
 import { HE_APP } from '../i18n/he';
 import { pickClock } from './clock';
 import { createIslandSwitcher, createWorldFold, worldForBoot, wrapWorldEdits } from './island-switch';
+import { createStructureSync, reconcileMath, reconcileMathAtBoot } from './phase2-sync';
 
 import { createRng } from '../core/rng';
 import { createInitialState } from '../core/state';
@@ -100,7 +101,9 @@ export async function boot(): Promise<AppCtx> {
   // A repaired (migrated) save may come back with an all-air world: regrow the CURRENT island.
   else state.world = worldForBoot(state, makeWorld);
 
-  const store = createStore(state, (s) => saveState(db, s), {
+  // the save.loadRecord test hook writes a raw record and reloads: nothing may overwrite it in between
+  let savesFrozen = false;
+  const store = createStore(state, (s) => (savesFrozen ? Promise.resolve() : saveState(db, s)), {
     onError: (e) => { console.error(e); showToast(overlayEl, HE_APP.saveError); },
   });
 
@@ -121,13 +124,18 @@ export async function boot(): Promise<AppCtx> {
   world.load(store.get().world, store.get().biomes.unlocked, store.get().currentIsland);
   world.setAvatarSkin(store.get().profile.skin);
 
-  let ctx!: AppCtx;
-  const router = createRouter(uiEl, SCREENS, () => ctx, worldEl, () => currentExercise() !== null);
-
   // Every world edit is folded into the debounced save (state.world = the current island), so a block
   // placed and then a plain reload/kill never loses it. A switch folds first and cancels the timer.
   const fold = createWorldFold(store, world);
   wrapWorldEdits(world, fold);
+
+  // phase 2 (A2): unlocks and awakened bosses under today's catalog, then the table frame and the citadel tower.
+  // After the fold is installed: a biome opened here is folded into state.world at once (same persist as the unlock).
+  const math = createMathRegistry();
+  reconcileMathAtBoot({ store, world, math, content, fold });
+
+  let ctx!: AppCtx;
+  const router = createRouter(uiEl, SCREENS, () => ctx, worldEl, () => currentExercise() !== null);
   const switchIsland = createIslandSwitcher({
     store,
     world,
@@ -136,6 +144,8 @@ export async function boot(): Promise<AppCtx> {
     // the world screen re-derives villager, boss, event marker, approach and the session night on mount;
     // until then the view must not keep showing the old island's creatures, drops or actors
     resync: () => {
+      reconcileMath({ store, world, math, content });
+      structures.sync(true);
       world.setMobApproach(null);
       world.setVillager(false);
       world.setBoss(null);
@@ -168,7 +178,7 @@ export async function boot(): Promise<AppCtx> {
       }
     },
     toast: (text) => showToast(overlayEl, text),
-    math: createMathRegistry(),
+    math,
     // real, or manual under ?testhooks=1&fakeclock=1 (ADR-0048)
     clock: pickClock(location.search),
     runMath: async (spec, opts) => {
@@ -181,6 +191,8 @@ export async function boot(): Promise<AppCtx> {
     },
     switchIsland,
   };
+
+  const structures = createStructureSync({ store, world, math });
 
   // Persist world edits together with the rest of the state.
   const flushAll = () => {
@@ -206,7 +218,7 @@ export async function boot(): Promise<AppCtx> {
     document.body.appendChild(ribbon);
   }
 
-  installTestHooks(ctx, { seed });
+  installTestHooks(ctx, { seed, freezeSaves: () => { savesFrozen = true; } });
   void requestPersistence();
   if (channel !== 'dev') registerSw(channel);
 

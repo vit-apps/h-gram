@@ -91,10 +91,11 @@ function pickWeighted<T extends MathItem>(items: readonly T[], state: SaveState,
  *    first) takes a repeated copy or a not-due review slot. Due and new-level slots are never taken;
  * 7. level slots that still can't be filled become extra fact slots (the round stays at mathRoundSize).
  * Fact slots: a due fact; else (while < maxFactsInProgress facts are in progress) sometimes a new fact
- * from the lowest open group; else one in progress (lower level more often); else the least recently
+ * from the current biome's factGroup while it is open and has an unseen fact (valley → C; the "valley wall" fix),
+ * else from the lowest open group; else one in progress (lower level more often); else the least recently
  * seen learned fact. Tonight's mobs are left out. Tie-break (phase 2 §1.6): once the table frame has its
  * foundation, the in-progress choice prefers facts of the closest unfinished row (closestRowFacts), and the new-fact
- * choice too while that row is ≤ rowNewCloseCells from ready (inside the lowest open group); a due fact always comes first.
+ * choice too while that row is ≤ rowNewCloseCells from ready (inside the chosen group); a due fact always comes first.
  */
 export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now: number): MathSlot[] {
   const mobs = new Set(state.night.active ? state.night.mobs : []);
@@ -199,6 +200,8 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
   // ───── fact slots (the unfilled level slots become extra fact slots) ─────
   const wanted = factSlots + (levelSlots - chosen.length);
   const open = new Set(openFactGroups(state, cat));
+  // the valley wall: the current biome's own fact group (valley → C) gives new facts first while it is open
+  const biomeGroup = cat.biomes.find((b) => b.id === current)?.factGroup;
   const factIds = new Set<string>();
   let factsInProgress = cat.items.filter(isFactItem).filter((f) => inProgress(f.id)).length;
   // the closest table row (a tie-break only); the table is asked once its frame has the foundation
@@ -218,7 +221,7 @@ export function buildMathRound(state: SaveState, cat: MathCatalog, rng: Rng, now
     const ipFacts = free.filter((f) => inProgress(f.id));
     const newFacts = free.filter((f) => !seen(f.id) && open.has(f.group));
     const pickNew = (): MathFactItem | undefined => {
-      const g = GROUP_ORDER.find((x) => newFacts.some((f) => f.group === x));
+      const g = [biomeGroup, ...GROUP_ORDER].find((x) => x !== undefined && newFacts.some((f) => f.group === x));
       const inGroup = g ? newFacts.filter((f) => f.group === g) : [];
       return g ? rng.pick(rowClose ? preferRow(inGroup) : inGroup) : undefined;
     };

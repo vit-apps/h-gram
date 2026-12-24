@@ -13,7 +13,7 @@
  */
 import { islandOf } from '../../core/islands';
 import { LEARNED_LEVEL } from '../../core/mastery';
-import { jumpAvailable, settleJump, startJump } from '../../core/math-gates';
+import { jumpAvailable, jumpLevels, settleJump, startJump } from '../../core/math-gates';
 import { MATH_BOSS, mathBossReady } from '../../core/math-progression';
 import { todayKey } from '../../core/state';
 import type { MathBiomeId, MathCatalog, MathExerciseRef, MathExerciseSpec, MathLevelItemId, SaveState } from '../../core/types';
@@ -29,6 +29,49 @@ import { awardAchievements } from '../flow';
 import { beginMathRound, fuseFor, roundPips, settleMathOutcome } from '../math-flow';
 import { defineScreen } from '../screen-kit';
 import type { ScreenEnv } from '../screen-kit';
+import './math-jump.css';
+
+/** The ores of the shaft, top to bottom: deeper is richer, the last layer is always the diamond. */
+export const SHAFT_ORES = ['coal', 'iron', 'gold', 'ruby', 'diamond'] as const;
+export type ShaftOre = typeof SHAFT_ORES[number];
+export type LayerState = 'todo' | 'now' | 'right' | 'miss';
+
+export interface ShaftView {
+  el: HTMLElement;
+  /** results so far (true = right); `current` = the exercise being played (results.length when done). */
+  update(results: readonly boolean[], current: number): void;
+}
+
+/** The ore of layer i of n (n = 5: one each; other sizes spread over the list, the last is the diamond). */
+export function shaftOre(i: number, n: number): ShaftOre {
+  const last = SHAFT_ORES.length - 1;
+  return SHAFT_ORES[n <= 1 ? last : Math.round((i * last) / (n - 1))] as ShaftOre;
+}
+
+/**
+ * The mine shaft under the card (review: the card left half the screen blank): one ore layer per exercise. A right
+ * answer breaks its layer open, a miss leaves the rock; the hero stands in the layer being dug.
+ */
+export function jumpShaft(total: number): ShaftView {
+  const hero = h('div', { class: 'jump-hero', testid: 'jump-hero' }, h('i', { class: 'jh-head' }), h('i', { class: 'jh-body' }), h('i', { class: 'jh-legs' }));
+  const surface = h('div', { class: 'jump-surface' }, hero);
+  const layers = Array.from({ length: total }, (_, i) => h('div', {
+    class: 'jump-layer', testid: 'jump-layer', 'data-ore': shaftOre(i, total), 'data-state': 'todo',
+  }, h('i', { class: 'jump-ore' }), h('i', { class: 'jump-ore' }), h('i', { class: 'jump-ore' })));
+  const el = h('div', { class: 'jump-shaft', testid: 'jump-shaft', role: 'img', 'aria-label': T.jump.shaftAria(0, total) }, surface, ...layers);
+  return {
+    el,
+    update(results, current) {
+      layers.forEach((layer, i) => {
+        const state: LayerState = i < results.length ? (results[i] ? 'right' : 'miss') : i === current ? 'now' : 'todo';
+        layer.dataset.state = state;
+      });
+      const at = layers[Math.min(current, total - 1)];
+      if (at && hero.parentElement !== at) at.appendChild(hero);
+      el.setAttribute('aria-label', T.jump.shaftAria(results.length, total));
+    },
+  };
+}
 
 /** Why the jump cannot start now (the card shows the line of T.jump.unavailable[reason]); null = it can. */
 export type JumpBlock = keyof typeof T.jump.unavailable;
@@ -67,7 +110,7 @@ function beginTry(env: ScreenEnv, biome: MathBiomeId): { refs: MathExerciseRef[]
   }
 }
 
-async function runJump(env: ScreenEnv, biome: MathBiomeId, tracker: HTMLElement): Promise<void> {
+async function runJump(env: ScreenEnv, biome: MathBiomeId, tracker: HTMLElement, shaft: ShaftView): Promise<void> {
   const { ctx } = env;
   const cat = ctx.math.catalog();
   beginMathRound();
@@ -77,6 +120,7 @@ async function runJump(env: ScreenEnv, biome: MathBiomeId, tracker: HTMLElement)
   for (let i = 0; i < total; i += 1) {
     if (!env.alive()) return;
     tracker.replaceChildren(roundPips(total, results, i));
+    shaft.update(results, i);
     const spec = specs[i]!;
     // the fuse is the boss fuse (on unless the settings turned timers off); hearts are never at stake in a jump
     const timer = fuseFor(ctx, spec, 'warmup', spec.itemId);
@@ -86,6 +130,7 @@ async function runJump(env: ScreenEnv, biome: MathBiomeId, tracker: HTMLElement)
     results.push(outcome.correct && !outcome.timedOut);
   }
   tracker.replaceChildren(roundPips(total, results, total));
+  shaft.update(results, total);
   let res = { passed: false, learned: [] as MathLevelItemId[] };
   ctx.store.update((s) => { res = settleJump(s, cat, biome, refs, results, ctx.now()); });
   awardAchievements(ctx);
@@ -148,11 +193,12 @@ export const mathJumpScreen = defineScreen({
     header.querySelector('h1')?.setAttribute('data-testid', 'math-jump-title');
     const reason = jumpBlockReason(ctx.store.get(), cat, biome, ctx.now());
     const tracker = h('div', { class: 'mining-tracker' });
+    const shaft = jumpShaft(jumpLevels(cat, biome).length || 5);
 
     const card = h('section', { class: 'panel', testid: 'jump-card' }, h('div', { class: 'win-trophy', 'aria-hidden': 'true' }, '⛏💎'));
     if (reason !== null) {
       card.append(h('p', { class: 'lead', testid: 'jump-unavailable', 'data-reason': reason }, T.jump.unavailable[reason]));
-      el.append(header, card);
+      el.append(header, card, shaft.el);
       return;
     }
 
@@ -162,7 +208,7 @@ export const mathJumpScreen = defineScreen({
         go.disabled = true; // a second tap must not start a second jump
         header.hidden = true;
         card.hidden = true;
-        void runJump(env, biome, tracker).catch((e: unknown) => {
+        void runJump(env, biome, tracker, shaft).catch((e: unknown) => {
           console.error(e);
           ctx.toast(G.error);
           void ctx.router.go('map');
@@ -176,6 +222,6 @@ export const mathJumpScreen = defineScreen({
       h('p', { class: 'chip chip-gold chip-long', testid: 'jump-once' }, T.jump.introOnce),
       go,
     );
-    el.append(header, card, tracker);
+    el.append(header, card, tracker, shaft.el);
   },
 });

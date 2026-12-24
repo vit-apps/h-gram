@@ -631,10 +631,13 @@ export const createScrollStation: StationFactory = (env): StationUi => {
       ];
     },
 
+    /** The next tap of a wrong answer: one wrong letter, then the ✔ key; past a sentence, "next". */
     wrongTap(): StationTap | null {
+      if (phase === 'reveal') return { testid: 'scroll-next' };
       if (phase !== 'write' && phase !== 'fix') return null;
       const want = [...targetText()];
       const have = [...typedNow()];
+      if (have.some((ch, i) => ch !== want[i])) return { testid: 'key-submit' };
       const nextCh = want[have.length];
       return { testid: nextCh === 'ש' ? 'key-ת' : 'key-ש' };
     },

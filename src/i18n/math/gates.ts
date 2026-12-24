@@ -23,6 +23,8 @@ export const MATH_GATES = {
     target: (biomeName: string): string => `היעד: ${biomeName}`,
     go: 'קופצים!',
     pipsAria: (i: number, n: number): string => `תרגיל ${i} מתוך ${n}`,
+    /** The mine shaft under the card: one ore layer per exercise, dug from the top. */
+    shaftAria: (dug: number, n: number): string => `פיר המכרה: נחפרו ${dug} שכבות מתוך ${n}`,
 
     /** Why the jump cannot start (the card says it instead of a button). */
     unavailable: {

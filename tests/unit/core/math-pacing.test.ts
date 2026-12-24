@@ -253,7 +253,23 @@ describe('math pacing, phase 2 (§3.5): sessions to the new content', () => {
     expect(sessionsAvg('average', 'valley')).toBeLessThanOrEqual(14);
   });
 
+  /** Sessions from arriving in the valley to beating its boss (the first phase-2 boss; towers opens on the win). */
+  const valleyStay = (kid: keyof typeof KIDS, seed: number) => sessionsTo('towers', kid, seed) - sessionsTo('valley', kid, seed);
+
+  it('no valley wall: an average child beats the first phase-2 boss (valley) in about a week (≤ 7 sessions on average)', () => {
+    expect(SEEDS.reduce((a, seed) => a + valleyStay('average', seed), 0) / SEEDS.length).toBeLessThanOrEqual(7);
+  });
+
+  it('no valley wall: a struggling child beats the valley boss within 20 sessions (every seed)', () => {
+    for (const seed of SEEDS) expect(valleyStay('struggling', seed), `seed ${seed}`).toBeLessThanOrEqual(20);
+  });
+
+  it('an average child reaches the first phase-2 biome (temple) within 2 weeks', () => {
+    expect(sessionsAvg('average', 'temple')).toBeLessThanOrEqual(14);
+  });
+
   it('the village is a real climb: even a strong child needs more than 3 sessions', () => {
     expect(sessionsAvg('strong', 'village')).toBeGreaterThan(3);
   });
 });
+

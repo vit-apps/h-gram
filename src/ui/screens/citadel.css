@@ -1,7 +1,8 @@
 /*
  * מצודת האתגרים (the citadel hub, screens-dev U-CITHUB). Everything is scoped under .hub. Logical properties only.
- * Layout at 360 px: a status panel (keys, seals, stars), a 2-column grid of 6 station tiles, and the detail panel with
- * the tier picker and the start button. The screen scrolls (.screen-full); every tap target is at least 48 px.
+ * Layout at 360 px: a compact icon status row (pickaxe → key, the key slots, seals, stars; no rules text), a 3-column
+ * grid of 6 station tiles (locked ones are silhouettes with one "opens after" chip), and the detail panel with the
+ * tier picker and the start button (review e1p2). The screen scrolls (.screen-full); every tap target is at least 48 px.
  * Motion is CSS-only and silenced by the block at the end.
  */
 
@@ -19,17 +20,30 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.hub-lead { margin: 0; }
-
 /* ───────── status ───────── */
 
 .hub-status {
-  align-items: stretch;
-  gap: 8px;
-  padding: 10px 12px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 10px;
 }
-.hub-keys, .hub-seals, .hub-total { display: flex; align-items: center; gap: 8px; min-block-size: 32px; }
-.hub-status-title { font-size: 14px; color: var(--ink-dim, #c1b8a2); min-inline-size: 5.5em; }
+.hub-keys, .hub-seals, .hub-total { display: flex; align-items: center; gap: 6px; min-block-size: 32px; }
+.hub-key-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.3);
+}
+.hub-rule-ico { display: inline-flex; inline-size: 22px; block-size: 22px; }
+.hub-rule-ico svg { inline-size: 100%; block-size: 100%; display: block; image-rendering: pixelated; }
+/* the arrow points from the pickaxe to the key in reading order (RTL: leftward) */
+.hub-rule-arrow { inline-size: 0; block-size: 0; border-block: 5px solid transparent; border-inline-start: 7px solid var(--gold-hi, #ffe27a); }
+.hub-total-star { color: var(--gold-hi, #ffe27a); font-size: 18px; line-height: 1; }
 .hub-status-text { font-size: 16px; font-weight: 700; }
 .hub-key-row { display: inline-flex; gap: 4px; }
 .hub-key {
@@ -56,13 +70,12 @@
   background: radial-gradient(circle at 35% 30%, var(--gold-hi, #ffe27a), var(--gold, #e8b93a) 60%, var(--gold-lo, #a06f10));
   box-shadow: 0 0 6px 0 rgba(255, 226, 122, 0.55);
 }
-.hub-hint { margin: 0; font-size: 13px; text-align: start; }
 
 /* ───────── station tiles ───────── */
 
 .hub-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .hub-tile {
@@ -72,8 +85,8 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-block-size: 96px;
-  padding: 8px 6px;
+  min-block-size: 84px;
+  padding: 6px 4px;
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -85,13 +98,14 @@
 }
 .hub-tile:active { transform: translateY(3px); box-shadow: inset 3px 3px 0 var(--stone-lo, #55575d), inset -3px -3px 0 var(--stone-hi, #bcbec4), 0 1px 0 var(--edge, #0e0b08); }
 .hub-tile.is-locked { background: linear-gradient(rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3)), #3a362f; color: var(--ink-dim, #c1b8a2); }
-.hub-tile.is-locked .hub-tile-art { filter: grayscale(1) brightness(0.6); }
+.hub-tile.is-silhouette .hub-tile-art { filter: brightness(0) opacity(0.55); }
+.hub-tile.is-silhouette .hub-tile-name { opacity: 0.75; }
+.hub-tile-chip { padding: 0 6px; min-block-size: 20px; font-size: 12px; line-height: 1.2; padding-block: 2px; text-align: center; max-inline-size: 100%; }
 .hub-tile.is-selected { outline: 4px solid var(--gold, #e8b93a); outline-offset: 1px; }
 .hub-tile-art { display: inline-flex; inline-size: 44px; block-size: 44px; }
 .hub-tile-ico { display: inline-flex; inline-size: 100%; block-size: 100%; }
-.hub-tile-name { font-size: 15px; font-weight: 700; text-align: center; line-height: 1.15; }
+.hub-tile-name { font-size: 14px; font-weight: 700; text-align: center; line-height: 1.15; }
 .hub-tile-stars { font-size: 13px; color: var(--gold-hi, #ffe27a); font-weight: 700; }
-.hub-tile-lock { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 22px; block-size: 22px; }
 .hub-tile-free { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; padding: 0 8px; min-block-size: 22px; font-size: 13px; }
 .hub-tile.is-open { cursor: pointer; }
 

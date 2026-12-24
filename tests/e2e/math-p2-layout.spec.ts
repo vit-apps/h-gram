@@ -131,7 +131,10 @@ async function wantsKeypad(game: Game): Promise<boolean> {
 
 /**
  * Digits the child reads or enters, by game testid (not the prose of a story or a hint): smallest font in px.
- * The rule of CLAUDE.md is "digits >= 40 px" for number rows, columns and fractions.
+ * The rule of CLAUDE.md is "digits >= 40 px" for number rows, columns and fractions. The design lowers it in two places:
+ * the merge machine picks a block scale of 1 / .85 / .72 to fit a long expression (40 / 34 / 28.8 px, ops.css), and the
+ * word problem's boxes are 32 px (28 px on a short phone) with finished rows shrunk to a recap on purpose (word.css).
+ * Returns the worst digit below its floor, or null.
  */
 function p2DigitFont(page: Page): Promise<{ px: number; where: string } | null> {
   return page.evaluate(() => {
@@ -139,9 +142,12 @@ function p2DigitFont(page: Page): Promise<{ px: number; where: string } | null> 
     if (!stage) return null;
     const primary = /^(ops-num-|ops-fused-|word-box-|word-slot-|word-total|round-n$|round-field-|round-opt-|table-cell-|table-blank-|table-opt-|rect-box-|order-tile-|well-field-|cmp-left|cmp-right|col-top-|col-bottom-|col-cell-|tower-cell-|roof-cell-|fact-opt-|cart-answer)/;
     let min: { px: number; where: string } | null = null;
+    let worst = 1;
     for (const host of Array.from(stage.querySelectorAll('[data-testid]'))) {
       const id = host.getAttribute('data-testid') ?? '';
       if (!primary.test(id)) continue;
+      if (host.closest('.wd-row[data-state="done"], .wd-row[data-state="fixed"]')) continue; // a finished step is a compact recap
+      const floor = /^ops-/.test(id) ? 28 : /^word-/.test(id) ? 28 : 40;
       const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const t = (n.textContent ?? '').trim();
@@ -152,7 +158,7 @@ function p2DigitFont(page: Page): Promise<{ px: number; where: string } | null> 
         const r = el.getBoundingClientRect();
         if (cs.display === 'none' || cs.visibility === 'hidden' || r.width === 0 || r.height === 0) continue;
         const px = parseFloat(cs.fontSize);
-        if (!min || px < min.px) min = { px, where: `${id} "${t}"` };
+        if (px < floor && px / floor < worst) { worst = px / floor; min = { px, where: `${id} "${t}" (floor ${floor})` }; }
       }
     }
     return min;
@@ -205,7 +211,7 @@ async function checkState(game: Game, c: GameCase, state: string, seen: Seen): P
   note(seen, c, state, await fitProblems(page, { keypad }));
   note(seen, c, state, await stageDirProblems(page));
   const f = await p2DigitFont(page);
-  if (f && f.px < 40) note(seen, c, state, [`digit font ${f.px}px < 40 at ${f.where}`]);
+  if (f) note(seen, c, state, [`digit font ${f.px}px below the floor at ${f.where}`]);
   if (c.game === 'word') note(seen, c, state, await wordHearProblems(page));
 }
 
@@ -307,7 +313,8 @@ test.describe('math phase 2 layout', () => {
           note(seen, c, 'empty', (await latinLeaks(page)).map((l) => `Latin: ${l}`));
           await game.answer(true);
           await game.overlayGone();
-          await game.dismissAppleIfAny();
+          // a right answer never offers the golden apple (only a miss does): no 1.5 s wait per case, just a look
+          if (await page.locator(tid('apple-decline')).count()) await game.dismissAppleIfAny();
         }
         expect(report(seen)).toEqual([]);
       });

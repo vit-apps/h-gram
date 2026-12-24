@@ -62,11 +62,11 @@ function adapt(s: SaveState, o: ExerciseOutcome, timed: boolean): void {
   else if (timed) onTimedWrong(s, timerKeyOf(o.spec));
 }
 
-/** The tray tile ids that spell `answer` in order, or null when a letter has no tile. */
-function tileTaps(tiles: readonly string[], answer: string): StationTap[] | null {
-  const used = new Set<number>();
+/** The tray tile ids that spell `answer` in order (skipping the `used` tiles), or null when a letter has no tile. */
+function tileTaps(tiles: readonly string[], answer: string | readonly string[], usedIds: Iterable<number> = []): StationTap[] | null {
+  const used = new Set<number>(usedIds);
   const taps: StationTap[] = [];
-  for (const l of letters(answer)) {
+  for (const l of typeof answer === 'string' ? letters(answer) : answer) {
     let id = tiles.findIndex((t, i) => !used.has(i) && t === l);
     if (id < 0) id = tiles.findIndex((t, i) => !used.has(i) && toRegularForm(t) === toRegularForm(l));
     if (id < 0) return null;
@@ -84,6 +84,58 @@ export function arenaTaps(spec: ExerciseSpec): StationTap[] {
   }
   if (spec.type === 'hear-type') return [...Array.from(spec.answer).map((ch) => ({ testid: `key-${ch}` })), { testid: 'key-submit' }];
   return [];
+}
+
+/**
+ * The taps that solve the open arena exercise from the overlay's current state (the test bridge's solution): the tiles
+ * still missing after a correct start (else the placed tiles are taken back first), the rest of a correct typed start.
+ */
+export function arenaSolution(spec: ExerciseSpec, doc: Document = document): StationTap[] {
+  if (spec.type === 'scramble' || spec.type === 'hear-tiles') {
+    const placed = [...doc.querySelectorAll('[data-testid^="placed-"]')]
+      .map((e) => Number(e.getAttribute('data-testid')!.slice(7)))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n < spec.tiles.length);
+    if (placed.length === 0) return arenaTaps(spec);
+    const want = letters(spec.answer);
+    const same = (a: string, b: string | undefined): boolean => b !== undefined && toRegularForm(a) === toRegularForm(b);
+    if (placed.every((n, i) => same(spec.tiles[n]!, want[i]))) {
+      const rest = tileTaps(spec.tiles, [...want].slice(placed.length), placed);
+      if (rest) return [...rest, { testid: 'exercise-submit' }];
+    }
+    // a wrong start: take the placed tiles back (last first), then build it
+    return [...placed].reverse().map((n) => ({ testid: `placed-${n}` }));
+  }
+  if (spec.type === 'hear-type') {
+    const typed = (doc.querySelector('[data-testid="typed-line"]')?.textContent ?? '').trim();
+    if (typed.length > 0 && spec.answer.startsWith(typed)) {
+      return [...Array.from(spec.answer.slice(typed.length)).map((ch) => ({ testid: `key-${ch}` })), { testid: 'key-submit' }];
+    }
+  }
+  return arenaTaps(spec);
+}
+
+/**
+ * One tap of a wrong answer to the open arena exercise, read from the overlay as it is now (the test bridge's wrongTap;
+ * the caller taps it and asks again): the tiles in reverse order then submit, or one wrong letter then submit, and the
+ * feedback's continue button once the miss shows. null when no wrong answer can be built (all tiles alike).
+ */
+export function arenaWrongTap(spec: ExerciseSpec, doc: Document = document): StationTap | null {
+  if (doc.querySelector('[data-testid="exercise-continue"]')) return { testid: 'exercise-continue' };
+  if (spec.type === 'scramble' || spec.type === 'hear-tiles') {
+    const right = tileTaps(spec.tiles, spec.answer);
+    if (!right) return null;
+    const wrong = [...right].reverse();
+    const word = (taps: StationTap[]): string => taps.map((t) => spec.tiles[Number(t.testid.slice(5))]).join('');
+    if (word(wrong) === word(right)) return null;
+    const placed = doc.querySelectorAll('[data-testid^="placed-"]').length;
+    return placed < wrong.length ? wrong[placed]! : { testid: 'exercise-submit' };
+  }
+  if (spec.type === 'hear-type') {
+    const typed = (doc.querySelector('[data-testid="typed-line"]')?.textContent ?? '').trim();
+    if (typed.length > 0) return { testid: 'key-submit' };
+    return { testid: letters(spec.answer)[0] === 'ש' ? 'key-ת' : 'key-ש' };
+  }
+  return null;
 }
 
 export const createArenaStation: StationFactory = (env) => {
@@ -388,10 +440,10 @@ export const createArenaStation: StationFactory = (env) => {
       if (phase === 'playing') answerCurrent(correct);
     },
     solution() {
-      return phase === 'playing' && current ? arenaTaps(current.spec) : [];
+      return phase === 'playing' && current ? arenaSolution(current.spec) : [];
     },
     wrongTap() {
-      return null;
+      return phase === 'playing' && current ? arenaWrongTap(current.spec) : null;
     },
     dispose() {
       phase = 'ended';

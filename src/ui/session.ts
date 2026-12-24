@@ -16,4 +16,6 @@ export const session = {
   placeHintUntil: 0,
   /** When the last night fight closed (null: none yet). Creatures wait NIGHT_APPROACH.cooldownMs after it. */
   lastFightEndAt: null as number | null,
+  /** Spelling misses per item in this page load: the rule line shows from the second miss on an item. */
+  itemMisses: new Map<string, number>(),
 };

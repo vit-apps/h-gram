@@ -13,7 +13,7 @@
 import type { FuseDebug } from './contracts';
 import type { ExerciseSpec, MathExerciseSpec } from '../core/types';
 import type { MathTap } from '../ui/screens/math/game-api';
-import type { CitadelStation, CitadelTier } from '../core/types';
+import type { CitadelReward, CitadelStation, CitadelTier } from '../core/types';
 
 type AnySpec = ExerciseSpec | MathExerciseSpec;
 
@@ -87,4 +87,16 @@ export function currentCitadelTaps(): MathTap[] | null {
 }
 export function currentCitadelWrongTap(): MathTap | null {
   return citadel?.wrongTap() ?? null;
+}
+
+const settledListeners = new Set<(reward: CitadelReward) => void>();
+/** The host settled a run (core settleRun): the chest of the summary. The citadel.play test hook resolves with it. */
+export function citadelSettled(reward: CitadelReward): void {
+  for (const l of [...settledListeners]) {
+    try { l(reward); } catch (e) { console.error(e); }
+  }
+}
+export function onCitadelSettled(listener: (reward: CitadelReward) => void): () => void {
+  settledListeners.add(listener);
+  return () => { settledListeners.delete(listener); };
 }

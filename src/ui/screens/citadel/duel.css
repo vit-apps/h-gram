@@ -253,6 +253,22 @@
 @keyframes cd-taunt { from { transform: translateY(0); } to { transform: translateY(-8px); } }
 @keyframes cd-zoom { 0% { transform: none; } 20%, 70% { transform: scale(1.04); } 100% { transform: none; } }
 
+/* short phones (360 x 640): with the keyboard up the host leaves about 300 px, so the ring and the gaps shrink */
+@media (max-height: 700px) {
+  .ct-duel { gap: 4px; }
+  .ct-duel[data-tier='diamond'] .cd-ring { block-size: 64px; }
+  .ct-duel[data-tier='diamond'] .cd-fighter { inline-size: 42px; block-size: 42px; inset-block-end: 14px; }
+  .ct-duel[data-tier='diamond'] .cd-floor { block-size: 18px; }
+  /* the names sit on the floor strip so they never cover the fighters */
+  .ct-duel[data-tier='diamond'] .cd-name { inset-block-start: auto; inset-block-end: 1px; z-index: 1; font-size: 11px; line-height: 1.1; padding-block: 0; }
+  /* the swords give back a few px so every step fits above the keyboard without scrolling (still far over the 48 px tap) */
+  .ct-duel[data-tier='diamond'] .cd-swords, .ct-duel[data-tier='diamond'] .cd-sword { min-block-size: 86px; }
+  .cd-status { min-block-size: 24px; padding-block: 0; }
+  .cd-prompt { font-size: 15px; }
+  .cd-sentence { min-block-size: 52px; padding-block: 4px; line-height: 1.2; row-gap: 4px; }
+  .cd-banner { min-block-size: 20px; padding-block: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ct-duel *, .ct-duel *::before, .ct-duel *::after { animation: none !important; transition-duration: 0.01s !important; transition-delay: 0s !important; }
 }

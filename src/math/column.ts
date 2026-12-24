@@ -430,7 +430,44 @@ function misconceptionOf(spec: ColumnSpec, raw: readonly (number | null)[], wron
   if (other > 0 && rowValue(raw) === other) {
     return spec.plainSign || (slip !== 'forgot-carry' && slip !== 'smaller-from-larger') ? 'wrong-operation' : slip;
   }
+  // 0b. the same slip cut short (a plain-sign item at solo ends at the first miss, the rest of the row still empty):
+  //     every digit written is the other operation's digit there, and at least one of them is not the answer's.
+  if (spec.plainSign && other > 0 && partialOther(spec, raw, other)) return 'wrong-operation';
   return slip;
+}
+
+/**
+ * The written cells (ones first) all show `other`'s digits, at least one differs from the answer, and some cell is empty.
+ * A wrong digit that is also this operation's own slip there (|top − bottom|, the lender not reduced, the carry left out)
+ * is not counted as the sign: 50 − 23 → _3 is 0 − 3 read as 3 − 0, the zero-in-the-minuend error, not 73 begun.
+ */
+function partialOther(spec: ColumnSpec, raw: readonly (number | null)[], other: number): boolean {
+  const od = digitsOf(other);
+  const ad = digitsOf(spec.answer);
+  let wrote = false;
+  let differs = false;
+  let empty = false;
+  const n = Math.max(spec.cols.length, raw.length, od.length);
+  for (let i = 0; i < n; i++) {
+    const d = raw[i];
+    if (d === null || d === undefined) { empty = true; continue; }
+    if (!isDigit(d) || d !== (od[i] ?? 0)) return false;
+    wrote = true;
+    if (d !== (ad[i] ?? 0)) {
+      if (i < spec.cols.length && slipDigits(spec, i).includes(d)) return false;
+      differs = true;
+    }
+  }
+  return wrote && differs && empty;
+}
+
+/** The digits column i shows under this operation's own slips (smaller-from-larger, forgot-borrow, forgot-carry). */
+function slipDigits(spec: ColumnSpec, i: number): number[] {
+  const c = spec.cols[i]!;
+  if (spec.op === '+') return c.regroupIn > 0 ? [(c.result - c.regroupIn + 10) % 10] : [];
+  const out = [Math.abs(c.top - (c.bottom ?? 0))];
+  if (i > 0 && spec.cols[i - 1]!.regroupIn === 1) out.push((c.result + 1) % 10);
+  return out;
 }
 
 /** The misconceptions of the operation the child was asked for: misaligned, then the digit slips. */

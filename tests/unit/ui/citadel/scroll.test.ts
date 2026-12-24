@@ -656,7 +656,7 @@ describe('scroll: the test bridge', () => {
     expect(chips(rig)[2]).toBe('fixed');
   });
 
-  it('the wrong tap is a key that is not the next letter; null when nothing is being written', () => {
+  it('the wrong tap is a key that is not the next letter, then the check key; "next" past a sentence', () => {
     const rig = mount();
     const first = [...(wordsOf(rig, 0)[0] as string)][0] as string;
     const w = rig.ui.wrongTap();
@@ -664,10 +664,13 @@ describe('scroll: the test bridge', () => {
     expect(w?.testid).not.toBe(`key-${first}`);
     tap(rig, (w as { testid: string }).testid);
     expect(q(rig.stage, 'scroll-line')?.dataset.typed).not.toBe('');
+    // a wrong letter is typed: the next wrong tap sends it
+    expect(rig.ui.wrongTap()).toEqual({ testid: 'key-submit' });
     tapAll(rig, [{ testid: 'key-backspace' }]);
     tapAll(rig, rig.ui.solution());
     expect(phase(rig)).toBe('reveal');
-    expect(rig.ui.wrongTap()).toBeNull();
+    // past a sentence the run goes on through "next"
+    expect(rig.ui.wrongTap()).toEqual({ testid: 'scroll-next' });
   });
 
   it('ignores answers after the end', () => {

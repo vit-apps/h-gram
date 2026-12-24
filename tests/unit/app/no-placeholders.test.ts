@@ -51,7 +51,7 @@ describe('no PLACEHOLDER(math) left (enabled in Wave 4, L1)', { timeout: 30_000 
 
 /**
  * Phase 2 (plan 2026-12-23 §A.8): the contract task's signature stubs carry PLACEHOLDER(p2). Every build task removes
- * its own markers; the lead enables this guard in the final task (L2) by turning `it.skip` into `it`.
+ * its own markers; the lead enabled this guard in the final task (L2), and it stays on.
  */
 const MARKER_P2 = 'PLACEHOLDER' + '(p2)';
 function sitesOf(marker: string, dir = join(ROOT, 'src')): string[] {

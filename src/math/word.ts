@@ -260,7 +260,10 @@ function planOptions(t: WordTemplate, n: readonly number[]): PlanOption[] {
     case 'W1': return [
       { text: `${a} − ${b} + ${c}`, value: a - b + c, tag: null },
       { text: `${a} + ${b} + ${c}`, value: a + b + c, tag: wo },
-      { text: `${a} − ${b} − ${c}`, value: a - b - c, tag: wo }];
+      // a − b − c only while it stays a natural number (else a 4th grader rules it out unread): then a + b − c
+      a - b - c > 0
+        ? { text: `${a} − ${b} − ${c}`, value: a - b - c, tag: wo }
+        : { text: `${a} + ${b} − ${c}`, value: a + b - c, tag: wo }];
     case 'W2': return [
       { text: `${a} × ${b}`, value: a * b, tag: null },
       { text: `${a} + ${b}`, value: a + b, tag: wo },
@@ -384,6 +387,7 @@ export function wordNumsValid(p: WordLevelParams, n: readonly number[], trap?: b
   const opts = planOptions(t, n);
   if (new Set(opts.map((o) => o.text)).size !== opts.length) return false;
   if (opts.slice(1).some((o) => o.value === opts[0]!.value)) return false;
+  if (opts.some((o) => !Number.isInteger(o.value) || o.value <= 0)) return false; // every tile a natural number
   return true;
 }
 

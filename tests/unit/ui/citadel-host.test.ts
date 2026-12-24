@@ -69,7 +69,7 @@ vi.mock('../../../src/ui/screens/citadel/stations', () => {
 });
 
 // the screen is imported AFTER the mock is registered (vi.mock is hoisted above imports)
-import { citadelStationScreen, stepLabelOf } from '../../../src/ui/screens/citadel-station';
+import { ACHIEVEMENT_MS, citadelStationScreen, starsPhaseMs, stepLabelOf } from '../../../src/ui/screens/citadel-station';
 
 // ───────────── harness ─────────────
 
@@ -337,7 +337,106 @@ describe('citadel host: finish', () => {
     const { fake, h } = await open({ station: 'duel' });
     fake.env.finish({ completed: true, correctWords: 5 });
     expect(state({ h }).achievements['duel-flawless']).toBeDefined();
-    expect(h.toasts.some((t) => t.includes(G.achievements.unlocked))).toBe(true);
+    // announced inside the summary (after the chest), never as stacked toasts over the chest
+    expect(h.toasts.some((t) => t.includes(G.achievements.unlocked))).toBe(false);
+  });
+});
+
+// ───────────────────────── the summary in sequence ─────────────────────────
+
+describe('citadel host: the summary plays in sequence (stars, chest, achievements)', () => {
+  const visible = (el: HTMLElement | null): boolean => {
+    for (let n: HTMLElement | null = el; n; n = n.parentElement) if (n.hidden) return false;
+    return !!el;
+  };
+  const phase = (root: HTMLElement): string | null => q(root, 'ct-summary')!.getAttribute('data-phase');
+
+  it('the stars row always has 3 centred slots; the earned ones are filled', async () => {
+    for (const [words, stars] of [[5, 3], [0, 0]] as const) {
+      const m = await open({ station: 'duel' });
+      if (stars === 0) { m.fake.env.loseLantern(); m.fake.env.loseLantern(); m.fake.env.loseLantern(); await flush(); }
+      else m.fake.env.finish({ completed: true, correctWords: words });
+      const row = q(m.root, 'ct-stars')!;
+      const slots = row.querySelectorAll('.ct-sum-star');
+      expect(slots).toHaveLength(3);
+      expect(row.querySelectorAll('.ct-sum-star.is-on')).toHaveLength(stars);
+      // every slot shows the same star glyph, so an empty slot is a grey star, not a missing one
+      slots.forEach((s) => expect(s.textContent).toBe('★'));
+      m.screen.unmount();
+      mounted = null;
+    }
+  });
+
+  it('first the stars alone: the chest and its button wait, then show by themselves', async () => {
+    vi.useFakeTimers();
+    const { root, fake } = await open({ station: 'duel' });
+    fake.env.finish({ completed: true, correctWords: 5 });
+    expect(phase(root)).toBe('stars');
+    expect(visible(q(root, 'ct-chest'))).toBe(false);
+    expect(visible(q(root, 'ct-chest-open'))).toBe(false);
+    vi.advanceTimersByTime(starsPhaseMs(3));
+    expect(phase(root)).toBe('chest');
+    expect(visible(q(root, 'ct-chest'))).toBe(true);
+    expect(visible(q(root, 'ct-chest-open'))).toBe(true);
+  });
+
+  it('a tap during the stars skips straight to the chest', async () => {
+    vi.useFakeTimers();
+    const { root, fake } = await open({ station: 'duel' });
+    fake.env.finish({ completed: true, correctWords: 5 });
+    q(root, 'ct-summary')!.click();
+    expect(phase(root)).toBe('chest');
+    expect(visible(q(root, 'ct-chest-open'))).toBe(true);
+  });
+
+  it('achievements come after the chest opens, one at a time, and a tap skips to the next', async () => {
+    vi.useFakeTimers();
+    const { root, fake, h } = await open({ station: 'duel' });
+    fake.env.finish({ completed: true, correctWords: 5 });
+    const earned = Object.keys(state({ h }).achievements);
+    expect(earned.length).toBeGreaterThan(0);
+    vi.advanceTimersByTime(starsPhaseMs(3));
+    expect(q(root, 'ct-ach')).toBeNull();
+    tap(root, 'ct-chest-open');
+    // the buttons are there at once; the achievement banner has its own slot between the drops and the buttons
+    expect(q(root, 'ct-to-hub')).not.toBeNull();
+    const banner = q(root, 'ct-ach')!;
+    expect(banner).not.toBeNull();
+    expect(q(root, 'ct-chest')!.contains(banner)).toBe(false);
+    const order = (a: HTMLElement, b: HTMLElement): boolean =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(order(q(root, 'drop-row')!, banner)).toBe(true);
+    expect(order(banner, q(root, 'ct-to-hub')!)).toBe(true);
+    expect(phase(root)).toBe('achievements');
+    expect(banner.querySelectorAll('[data-testid^="ct-ach-item"]')).toHaveLength(1);
+    expect(banner.getAttribute('data-index')).toBe('0');
+    expect(banner.textContent).toContain(G.achievements.unlocked);
+    if (earned.length > 1) {
+      vi.advanceTimersByTime(ACHIEVEMENT_MS);
+      expect(banner.getAttribute('data-index')).toBe('1');
+      expect(banner.querySelectorAll('[data-testid^="ct-ach-item"]')).toHaveLength(1);
+    }
+    // tapping skips: tap through all that are left
+    for (let i = 0; i < earned.length; i += 1) if (q(root, 'ct-ach')) q(root, 'ct-ach')!.click();
+    expect(q(root, 'ct-ach')).toBeNull();
+    expect(phase(root)).toBe('done');
+    expect(h.sfx.filter((s) => s === 'unlock').length).toBeGreaterThanOrEqual(earned.length);
+  });
+
+  it('with no new achievement the summary is done once the chest opens', async () => {
+    vi.useFakeTimers();
+    const first = await open({ station: 'duel' });
+    first.fake.env.finish({ completed: true, correctWords: 5 });
+    const saved = first.h.state();
+    first.screen.unmount();
+    mounted = null;
+    const m = await open({ station: 'duel' });
+    m.h.ctx.store.update((s) => { s.achievements = { ...saved.achievements }; s.citadel = saved.citadel; });
+    m.fake.env.finish({ completed: true, correctWords: 5 });
+    vi.advanceTimersByTime(starsPhaseMs(3));
+    tap(m.root, 'ct-chest-open');
+    expect(q(m.root, 'ct-ach')).toBeNull();
+    expect(phase(m.root)).toBe('done');
   });
 
   it('leaving the screen mid-run settles nothing and closes the bridge', async () => {

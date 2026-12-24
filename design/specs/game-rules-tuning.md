@@ -402,7 +402,7 @@ The phase-1 numbers above stay unless a row here says otherwise. Level ids are t
 | every row | covers every level of its skill (a test checks), so no level relies on the past-the-end clamp | The clamp is a safety net for later ladders, not a tuning tool. |
 | `wordCommon` | a common ×5 **on top of** the tier drop | A word problem takes 2–3 exercises' time; without it the village would pay one gold per three minutes and building would starve. |
 | ops | no extra stack | An ops chain is about a minute, like a mul.3 tower, which has none either. |
-| table game | a fact item, so `factCommon` 2; the row ride's cap is `TABLE.rideDropsPerDay` (fact-table.ts) | Anti-farming: the table is earned by knowing facts, not by grinding materials. |
+| table game | a fact item, so `factCommon` 2; the row ride's cap is `TABLE.rideDropsPerDay` (fact-table.ts); rides past it pay `TABLE.cappedRideStone` (1 stone) with at least one right answer, celebrate the cells reviewed, and the row card shows the rides left before the ride starts | Anti-farming: the table is earned by knowing facts, not by grinding materials. The cap is soft so a perfect 4th ride never reads as "that was pointless" to a 9-year-old (review 2026-12-24). |
 
 ### XP (`MATH_XP`, `MATH_XP_SKILL`, `mathXp`, `mathXpForId`)
 
@@ -441,10 +441,10 @@ Word problems +4, ops +3, mul.3–6 +3, every other level +2, facts +1. `mathXpF
 
 A session is 6 activities of about 2.5 minutes, one session a day. The strong profile takes the jump challenge whenever offered and rides 2 table rows per session (in the valley the ×6–×9 row the fact gate needs). Average and struggling play rounds and bosses only. Measured (seeds 1–5, sessions):
 
-| Profile | valley (first phase-2 levels) | temple | village | Guard |
-|---|---|---|---|---|
-| strong | 1–2 | 3–6 | 4–7 | village ≤ 10 every seed; valley ≤ 2; temple ≤ 7 |
-| average | 3–6 | 41–52 | 61–72 | valley ≤ 14 on average |
-| struggling | 7–12 | never in 80 | never in 80 | none yet |
+| Profile | valley (first phase-2 levels) | sessions in the valley (to its boss win) | temple | village | Guard |
+|---|---|---|---|---|---|
+| strong | 1–2 | 1–4 | 2–6 | 3–7 | village ≤ 10 every seed; valley ≤ 2; temple ≤ 7 |
+| average | 3–6 | 4–7 (mean 5.6) | 7–12 | 27–33 | valley ≤ 14 on average; valley stay ≤ 7 on average; temple ≤ 14 on average |
+| struggling | 7–12 | 10–18 | 17–27 | not in 80 | valley stay ≤ 20 every seed |
 
-**Open problem (the valley wall).** The valley boss needs 6 group-C facts learned (`factGate`). The round introduces new facts from the lowest open group first (math-round.ts `pickNew`), and due reviews come first, so group C appears only after almost all of A and B: an average child waits about 40 sessions in the valley with every level done, and a struggling child never leaves. Without the jump and the rides, a strong child also waits about 12 sessions. Fix requested from C-ROUND: in a biome with a `factGroup`, new facts come from that group first while it is open (valley → C). The guards above will then be tightened to the §3.5 targets (average: first new biome boss in about 1 week).
+**The valley wall (fixed 2026-12-24).** The valley boss needs 6 group-C facts learned (`factGate`). The round used to introduce new facts from the lowest open group first, so group C came only after almost all of A and B: before the fix an average child needed 41–52 sessions to reach the temple and 61–72 for the village, and a struggling child never left the valley in 80 sessions. **Rule now (math-round.ts `pickNew`):** in a biome with a `factGroup`, new facts come from that group first while it is open and has an unseen fact (quarry → A, canyon → B, valley → C), then from the lowest open group (`GROUP_ORDER`). Biomes without a `factGroup` keep the lowest-open-group order. The row tie-break works inside the chosen group. Guarded against the §3.5 target "each new biome boss: average about 1 week, struggling 2–3 weeks". Still open: the struggling child does not reach the village in 80 sessions.

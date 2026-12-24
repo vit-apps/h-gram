@@ -2,7 +2,7 @@
 
 One short record per decision. Each has Status, Date, Decided by, Context, Options considered, Decision and Consequences. "USER" means the user decided it; "CALL" means a builder or designer decided it and the user can override it; "lead" means the lead decided it.
 
-ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. ADR-0044 to ADR-0052 record the math island (אי המספרים), approved by the user on 2026-12-21 (`design/specs/2026-12-21-math-island-design.md`, `design/plans/2026-12-21-math-island-plan.md`). ADR-0054 to ADR-0058 record math phase 2 and the advanced spelling (the citadel), requested by the user on 2026-12-23 (`design/plans/2026-12-23-math2-spelling-advanced-plan.md`). New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
+ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisions that agents made and reported during the build. ADR-0044 to ADR-0052 record the math island (אי המספרים), approved by the user on 2026-12-21 (`design/specs/2026-12-21-math-island-design.md`, `design/plans/2026-12-21-math-island-plan.md`). ADR-0054 to ADR-0058 record math phase 2 and the advanced spelling (the citadel), requested by the user on 2026-12-23 (`design/plans/2026-12-23-math2-spelling-advanced-plan.md`). ADR-0059 and ADR-0060 record the integration and review fixes of 2026-12-24. New decisions get the next number; to change a decision, add a new ADR that supersedes the old one and mark the old one's Status as "Superseded by ADR-NNNN".
 
 | # | Title | Decided by | Status |
 |---|---|---|---|
@@ -64,3 +64,5 @@ ADR-0001 to ADR-0022 follow the plan's ADR index. ADR-0023 onward record decisio
 | [ADR-0056](ADR-0056-math-phase2-items-biomes-parts-games-bidi-sign.md) | Math phase 2: school-level items, four new biomes, parts-based games, the mirrored-sign rule | USER (request) + CALL (lead, math expert, game designer); the user can override the open questions | Accepted |
 | [ADR-0057](ADR-0057-table-monument-and-anti-farming.md) | The multiplication-table monument (חומת הכפל): tiers from mastery, cracks, row crafting, anti-farming | USER (request) + CALL (game designer, lead) | Accepted |
 | [ADR-0058](ADR-0058-jump-challenge-and-boss-awakening.md) | The jump challenge (קפיצת יהלום) and the awakened boss | USER (complaint) + CALL (game designer, lead) | Accepted |
+| [ADR-0059](ADR-0059-soft-ride-cap.md) | A soft cap on table row rides: one stone past the daily cap, the rides left shown on the row card | CALL (game designer, lead) | Accepted |
+| [ADR-0060](ADR-0060-biome-fact-group-first.md) | New multiplication facts come from the current biome's group first (the valley wall fix) | CALL (game designer, lead) | Accepted |

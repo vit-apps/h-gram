@@ -252,7 +252,9 @@ test.describe('layout of the round (360×640)', () => {
     await onMath(game);
     await page.locator(tid('btn-mining')).tap();
     await game.waitExercise();
-    await expect(page.locator(tid('round-pips'))).toBeVisible();
+    // the screen under an open exercise is hidden on purpose (styles.css, one layer at a time); the overlay's own
+    // progress line shows the round
+    await expect(page.locator(tid('round-pips'))).toBeAttached();
     await expect(page.locator(tid('exercise-progress'))).toBeVisible();
     const leaks = await latin(page);
     expect(leaks).toEqual([]);

@@ -38,24 +38,21 @@ export const CITADEL_HUB_TIER_THE = {
 } satisfies Record<CitadelTier, string>;
 
 export const CITADEL_HUB = {
-  /** The header shows CITADEL_COMMON.name; this is the page's one-line lead. */
-  lead: 'בוחרים תחנה ודרגה, ויוצאים לאתגר!',
-
-  /** The status panel. */
-  keysTitle: 'המפתחות שלכם',
-  keysHint: 'כל סיבוב כרייה נותן מפתח, עד 3. ההרצה הראשונה בכל תחנה ביום היא חינם.',
+  /**
+   * The status panel. No rules paragraphs on screen (review e1p2): the key rule is an icon (pickaxe → key) beside the
+   * key slots, and these sentences are its spoken label only.
+   */
   keysAria: (n: number): string => CITADEL_COMMON.keyCount(n),
-  sealsTitle: 'חותמי הזהב',
+  keyRuleAria: (max: number): string => `כל סיבוב כרייה נותן מפתח אחד, עד ${max} מפתחות`,
   sealCount,
-  sealHint: 'מילה שנכתבה נכון ב־3 תחנות שונות מקבלת חותם זהב.',
   starsTotal: (n: number, max: number): string => `${n} מתוך ${max} כוכבים`,
-  starsTitle: 'כוכבים במגדל',
 
   /** A station tile. */
   tileStars: (n: number, max: number): string => `${n} מתוך ${max}`,
   tileFree: 'חינם',
   tileAria: (name: string, lockedText: string | null): string => (lockedText ? `${name}, ${lockedText}` : name),
-  lockedMark: 'נעולה',
+  /** The one chip on a locked (silhouette) tile: the biome whose boss opens it. The full reason shows on tap. */
+  opensAfter: (biome: string): string => `אחרי ${biome}`,
 
   /** What each station is, in a line (infinitive). */
   blurbs: {

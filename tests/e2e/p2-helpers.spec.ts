@@ -232,7 +232,10 @@ test.describe('v2 save fixture loader', () => {
     const w = await game.world();
     expect(w.island).toBe('math');
     const st = await game.state();
-    expect(st.biomes).toEqual(v2.parked.math.biomes);
+    // the switch reconciles the unlocks under today's catalog (plan A2, core reconcileUnlocks): it only adds biomes
+    expect(st.biomes.current).toBe(v2.parked.math.biomes.current);
+    expect(st.biomes.bossesBeaten).toEqual(v2.parked.math.biomes.bossesBeaten);
+    expect(st.biomes.unlocked).toEqual(expect.arrayContaining(v2.parked.math.biomes.unlocked));
     expect(st.night.active).toBe(true);
     expect(st.explore.miningRoundsDone).toBe(9);
     expect(st.orderDay).toBe(v2.parked.math.orderDay);
@@ -248,7 +251,7 @@ test.describe('P2 driver (stub hooks installed in the page)', () => {
     const p = p2(game);
     const missing = await p.missingHooks(['table.view', 'no.such.hook']);
     expect(missing).toContain('no.such.hook');
-    await game.page.evaluate(() => { delete (window as any).__hgram.table; });
+    await game.page.evaluate(() => { delete (window as any).__hgram.table; delete (window as any).__hgram.jump; });
     await expect(p.tableView()).rejects.toThrow(/table\.view/);
     await expect(p.start('x', 'jump.start', 'towers')).rejects.toThrow(/jump\.start/);
   });

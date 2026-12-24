@@ -1,0 +1,85 @@
+/* קפיצת יהלום: the mine shaft under the card (one ore layer per exercise, deeper is richer). Logical properties only. */
+.jump-shaft {
+  position: relative;
+  flex: 1 1 auto;
+  min-block-size: 160px;
+  max-block-size: 520px;
+  inline-size: min(100%, 420px);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  border: 3px solid var(--edge, #0e0b08);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #2a1f18;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.06), 0 4px 0 var(--edge, #0e0b08);
+}
+.jump-surface {
+  position: relative;
+  flex: 0 0 34px;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: linear-gradient(#6fbf3f 0 10px, #7a5530 10px);
+  border-block-end: 3px solid var(--edge, #0e0b08);
+}
+.jump-layer {
+  --ore: #2b2b2b;
+  --ore-hi: #555;
+  position: relative;
+  flex: 1 1 0;
+  min-block-size: 24px;
+  display: flex; align-items: center; justify-content: space-evenly;
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.25) 0 3px, transparent 3px 40px),
+    linear-gradient(rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.2)),
+    var(--rock, #7d7f86);
+  border-block-end: 3px solid var(--edge, #0e0b08);
+  transition: filter 0.3s;
+}
+.jump-layer:last-child { border-block-end: 0; }
+/* the rock darkens with depth */
+.jump-layer[data-ore="coal"] { --rock: #8b8d93; --ore: #1d1d1f; --ore-hi: #4a4a4e; }
+.jump-layer[data-ore="iron"] { --rock: #7a7c82; --ore: #d8a27a; --ore-hi: #f3cfae; }
+.jump-layer[data-ore="gold"] { --rock: #6a6c72; --ore: #e8b93a; --ore-hi: #ffe27a; }
+.jump-layer[data-ore="ruby"] { --rock: #5a5c62; --ore: #d63a3a; --ore-hi: #ff8a7a; }
+.jump-layer[data-ore="diamond"] { --rock: #45474d; --ore: #4fd8e8; --ore-hi: #b8f6ff; }
+.jump-ore {
+  display: block; inline-size: 16px; block-size: 12px;
+  background: linear-gradient(135deg, var(--ore-hi) 0 35%, var(--ore) 35%);
+  border: 2px solid var(--edge, #0e0b08);
+  box-shadow: 18px 6px 0 -2px var(--ore);
+}
+/* the layer being dug glows; a right answer breaks it open (a hollow, the ore shines); a miss stays cracked rock */
+.jump-layer[data-state="now"] { box-shadow: inset 0 0 0 3px var(--gold, #e8b93a); animation: jump-layer-now 0.9s ease-in-out infinite alternate; }
+.jump-layer[data-state="right"] {
+  background:
+    radial-gradient(70% 90% at 50% 50%, #1a120c 0 55%, transparent 56%),
+    linear-gradient(rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.2)),
+    var(--rock, #7d7f86);
+}
+.jump-layer[data-state="right"] .jump-ore { box-shadow: 18px 6px 0 -2px var(--ore), 0 0 12px 3px var(--ore-hi); animation: jump-ore-pop 0.5s both; }
+.jump-layer[data-state="miss"] { filter: grayscale(0.85) brightness(0.8); }
+.jump-layer[data-state="miss"]::after {
+  content: ""; position: absolute; inset-block: 20%; inset-inline-start: 46%; inline-size: 4px;
+  background: var(--edge, #0e0b08); transform: skewX(-25deg);
+}
+
+/* the hero: a few pixel blocks; it stands on the surface, then in the layer being dug */
+.jump-hero { position: relative; inline-size: 18px; block-size: 30px; flex: none; z-index: 1; }
+.jump-layer .jump-hero { position: absolute; inset-inline-start: 10px; inset-block-end: 2px; animation: jump-hero-drop 0.4s ease-in both; }
+.jump-hero i { position: absolute; inset-inline-start: 1px; inline-size: 16px; display: block; border: 2px solid var(--edge, #0e0b08); box-sizing: border-box; }
+.jh-head { inset-block-start: 0; block-size: 12px; background: #e6b98a; }
+.jh-body { inset-block-start: 11px; block-size: 12px; background: #3f6fd0; }
+.jh-legs { inset-block-start: 22px; block-size: 8px; background: #2b3a66; }
+
+@keyframes jump-layer-now { from { filter: brightness(1); } to { filter: brightness(1.25); } }
+@keyframes jump-ore-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.25); } 100% { transform: none; } }
+@keyframes jump-hero-drop { from { transform: translateY(-24px); } to { transform: none; } }
+
+@media (max-height: 680px) {
+  .jump-shaft { min-block-size: 110px; }
+  .jump-surface { flex-basis: 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jump-shaft * { animation: none !important; transition: none !important; }
+}

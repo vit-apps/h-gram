@@ -558,20 +558,40 @@ describe('math-table screen: the row ride', () => {
     expect(q(root, 'drop-row')).not.toBeNull();
   });
 
-  it('the 4th ride of the day gives no materials, the summary says so', async () => {
+  it('the 4th ride of the day pays one stone, celebrates the reviewed cells, and says so briefly', async () => {
     const h = makeHarness({ island: 'math' });
     h.state().table.foundationGiven = true;
     h.state().table.rowsCrafted = [1];
     h.state().table.rideDay = todayKey(NOW);
     h.state().table.ridesToday = TABLE.rideDropsPerDay;
     learnRow(h, 5);
-    const invBefore = JSON.stringify(h.state().inventory);
+    const stoneBefore = (h.state().inventory as Record<string, number>).stone ?? 0;
     const root = await ride(h, 5);
-    expect(q(root, 'drop-row')).toBeNull();
+    expect((h.state().inventory as Record<string, number>).stone ?? 0).toBe(stoneBefore + TABLE.cappedRideStone);
+    expect(q(root, 'drop-row')).not.toBeNull();
     expect(q(root, 'table-ride-nodrops')!.textContent).toBe(T.rideNoDrops);
-    expect(JSON.stringify(h.state().inventory)).toBe(invBefore);
+    expect(T.rideNoDrops.length).toBeLessThan(30);
+    const reviewed = new Set(h.mathRuns.map((m) => m.spec.itemId)).size;
+    expect(q(root, 'table-ride-reviewed')!.textContent).toBe(T.rideReviewed(reviewed));
     expect(h.state().table.ridesToday).toBe(TABLE.rideDropsPerDay + 1);
     expect(h.state().table.rideDay).toBe(todayKey(NOW));
+  });
+
+  it('the row card shows the rides left with materials before the ride starts', async () => {
+    const h = makeHarness({ island: 'math' });
+    h.state().table.foundationGiven = true;
+    h.state().table.rowsCrafted = [1];
+    learnRow(h, 5);
+    let { root } = await open(h);
+    btn(root, 'table-row-5').click();
+    expect(q(root, 'table-rides-left')!.textContent).toBe(T.ridesLeft(TABLE.rideDropsPerDay));
+    mounted!.screen.unmount();
+    h.state().table.rideDay = todayKey(NOW);
+    h.state().table.ridesToday = TABLE.rideDropsPerDay;
+    ({ root } = await open(h));
+    btn(root, 'table-row-5').click();
+    expect(q(root, 'table-rides-left')!.textContent).toBe(T.ridesLeft(0));
+    expect(T.ridesLeft(0)).not.toBe(T.ridesLeft(1));
   });
 
   it('a ride that makes new stones says how many', async () => {

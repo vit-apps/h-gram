@@ -2,7 +2,7 @@
  * Rounding and estimating (E1-P2; plan §E): round.1 station tiles, the round.3 four-field table, round.4 estimate.
  * Oracle: round half up, computed here with integer arithmetic.
  */
-import { test, expect, tid, onMath, levelMatrix, SHOT, expectSettled, runByTaps } from './p2-setup';
+import { test, expect, tid, onMath, levelMatrix, SHOT, expectSettled, runByTaps, shotAtRest } from './p2-setup';
 import { pickP2 } from './p2-helpers';
 import { trackErrors } from './fixtures';
 import type { RoundSpec, MathPart } from '../../src/core/math-types';
@@ -33,8 +33,7 @@ test('round.1 at guided: two stations (the lower and the upper ten) as tiles; th
   await expect(page.locator(tid('round-station-0'))).toBeVisible();
   await expect(page.locator(tid('round-station-1'))).toBeVisible();
   await expect(page.locator(tid('round-n'))).toContainText(String(s.n).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SHOT}/e1p2-round1-guided.png` });
+  await shotAtRest(page, `${SHOT}/e1p2-round1-guided.png`);
   const taps = (await game.mathTaps())!.map((x) => x.testid);
   expect(taps).toEqual([`round-station-${tile.answer}`]);
   await game.answer(true);
@@ -68,7 +67,7 @@ test.describe('round.3: the four-field table', () => {
     expectedValues(s).forEach((v, i) => expect(v, `place ${PLACES[i]}`).toBe(roundTo(s.n, PLACES[i]!)));
     await game.openMath(hit.ref);
     for (let i = 0; i < 4; i++) await expect(page.locator(tid(`round-field-${i}`))).toBeVisible();
-    await page.screenshot({ path: `${SHOT}/e1p2-round3-table.png` });
+    await shotAtRest(page, `${SHOT}/e1p2-round3-table.png`);
     await game.answer(true);
     await game.finishExercise(true);
     await game.mathOutcome();
@@ -104,7 +103,7 @@ test.describe('round.4: the product estimate', () => {
     expect(round(guided.spec).parts.map((p) => p.key)).toEqual(['exercise', 'estimate']);
     await game.openMath(guided.ref);
     await expect(page.locator(tid('round-opt-0'))).toBeVisible();
-    await page.screenshot({ path: `${SHOT}/e1p2-round4-guided.png` });
+    await shotAtRest(page, `${SHOT}/e1p2-round4-guided.png`);
     await game.answer(true);
     await game.finishExercise(true);
     await game.mathOutcome();

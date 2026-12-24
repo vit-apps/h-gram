@@ -554,3 +554,58 @@ describe('citadel hub screen: live updates', () => {
     expect(() => h.ctx.store.update((s) => { s.citadel.keys = 1; })).not.toThrow();
   });
 });
+
+// ───────────── review e1p2 (citadel hub): icons over rules text, silhouettes, the picker in view ─────────────
+
+describe('citadel hub screen: a child sees stations, not rules', () => {
+  it('no rules paragraphs: the key rule is an icon (mining round → key) beside three key slots', async () => {
+    const h = makeHarness();
+    setup(h, { opened: ['bridge'], keys: 1 });
+    const { root } = await open(h);
+    expect(root.textContent).not.toMatch(/סיבוב כרייה|תחנות שונות|עד 3/);
+    expect(root.querySelector('.hub-hint, .hub-lead')).toBeNull();
+    const rule = q(root, 'citadel-key-rule');
+    expect(rule, 'the key rule icon').not.toBeNull();
+    expect(rule!.getAttribute('role')).toBe('img');
+    expect(rule!.getAttribute('aria-label')).toBe(T.keyRuleAria(CITADEL.maxKeys));
+    expect(rule!.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2);
+    expect((rule!.textContent ?? '').trim()).toBe('');
+    expect(root.querySelectorAll('[data-testid^="citadel-key-"][data-lit]').length).toBe(CITADEL.maxKeys);
+  });
+
+  it('a locked station is a silhouette with one "opens after" chip and no padlock', async () => {
+    const h = makeHarness();
+    setup(h, { opened: ['bridge'] });
+    const { root } = await open(h);
+    expect(root.querySelector('.hub-tile-lock')).toBeNull();
+    expect(q(root, 'citadel-station-chip-bridge')).toBeNull();
+    for (const st of CITADEL_STATIONS.filter((s) => s !== 'bridge')) {
+      const tile = q(root, `citadel-station-${st}`)!;
+      expect(tile.classList.contains('is-silhouette'), st).toBe(true);
+      const chips = tile.querySelectorAll('.chip');
+      expect(chips.length, st).toBe(1);
+      expect(chips[0]!.getAttribute('data-testid')).toBe(`citadel-station-chip-${st}`);
+      expect(chips[0]!.textContent).toBe(T.opensAfter(BIOME_NAMES[CITADEL.openAtBoss[st]]));
+      expect(tile.getAttribute('aria-label')).toBe(T.tileAria(C.stations[st], lockedText(state(h), st)));
+    }
+    expect(q(root, 'citadel-station-bridge')!.classList.contains('is-silhouette')).toBe(false);
+  });
+
+  it('the level picker is scrolled into view on open and when a station is tapped', async () => {
+    const h = makeHarness();
+    setup(h, { opened: ['bridge', 'duel'] });
+    const calls: Array<{ id: string | null; cls: string; opts: unknown }> = [];
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement, o?: unknown) {
+      calls.push({ id: this.getAttribute('data-testid'), cls: this.className, opts: o });
+    });
+    try {
+      const { root } = await open(h);
+      expect(calls.some((c) => c.id === 'citadel-start'), 'the start button is brought into view on open').toBe(true);
+      calls.length = 0;
+      tap(root, 'citadel-station-duel');
+      expect(calls.some((c) => c.id === 'citadel-start'), 'the start button is brought into view on a tap').toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

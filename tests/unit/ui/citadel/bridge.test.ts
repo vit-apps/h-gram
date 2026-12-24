@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppCtx } from '../../../../src/app/contracts';
 import { citadelPool } from '../../../../src/core/citadel';
@@ -223,6 +224,36 @@ describe('stone', () => {
     expect(r.ui.solution()).toEqual([]);
     settle();
     expect(q(r.stage, 'bridge-progress')!.textContent).toBe(T.bridgeOf(2, 3));
+  });
+
+  it('the scene is a tall cave over the lava: a rock ceiling, the river below the planks (review: no blank band)', () => {
+    const r = rig('stone', 2);
+    const scene = q(r.stage, 'bridge-scene')!;
+    expect(scene.querySelector('[data-testid="bridge-cave"]')).not.toBeNull();
+    expect(scene.querySelector('[data-testid="bridge-lava"]')).not.toBeNull();
+    const css = readFileSync('src/ui/screens/citadel/bridge.css', 'utf8');
+    // the bridge fills the stage, the scene takes the free height (capped), the river sits under the planks
+    expect(/\.ct-bridge \{[^}]*flex: 1 1 auto/.exec(css)).not.toBeNull();
+    const rule = /\.ct-bridge-scene \{[^}]*\}/.exec(css)![0];
+    expect(rule).toContain('flex: 1 1 auto');
+    expect(rule).toMatch(/min-block-size: (1[6-9]\d|2\d\d)px/);
+    expect(rule).toMatch(/max-block-size: \d+px/);
+    expect(/\.ct-bridge-lava \{[^}]*inset-block-start: \d+%/.exec(css)).not.toBeNull();
+    expect(css).toContain('.ct-bridge-cave');
+  });
+
+  it('the hero walks across each plank as it is placed (a walk from the last stand, legs swinging)', () => {
+    const r = rig('stone', 2);
+    const avatar = q(r.stage, 'bridge-avatar')!;
+    expect(avatar.classList.contains('is-walk')).toBe(false);
+    tapReal(r, r.ui.solution()[0]!);
+    expect(avatar.classList.contains('is-walk')).toBe(true);
+    // the walk starts where the hero stood (FLIP offsets as css variables)
+    expect(avatar.style.getPropertyValue('--walk-x')).toMatch(/px$/);
+    expect(avatar.style.getPropertyValue('--walk-y')).toMatch(/px$/);
+    const css = readFileSync('src/ui/screens/citadel/bridge.css', 'utf8');
+    expect(css).toMatch(/\.ct-bridge-avatar\.is-walk \{[^}]*animation:/);
+    expect(css).toMatch(/\.ct-bridge-avatar\.is-walk \.ct-av-legs \{[^}]*animation:/);
   });
 
   it('the hear button reads the sentence again', () => {

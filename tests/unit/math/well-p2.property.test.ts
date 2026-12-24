@@ -116,7 +116,7 @@ for (const id of LEVELS) {
           expect(s.step).toBe(step);
           expect(s.seed).toBe(seed);
           expect(s.variant).toBeUndefined();
-          expect(s.timerKey).toBe('frac-add');
+          expect(s.timerKey).toBe(ex.op === 'convert' ? 'frac-convert' : 'frac-add'); // the conversion is timed on its own key
           expect(s.op ?? '+').toBe(ex.op);
           expect(s.form).toBe(ex.form);
           expect(s.fields).toEqual(ex.fields);

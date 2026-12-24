@@ -259,6 +259,8 @@ function verify(spec: WordSpec, lvl: Lvl, step: MathStep, recovery = false, firs
         const right = evalExpr(texts[p.answer]!);
         expect(right).toBe(t === 'W4' ? n[0]! * n[1]! : t === 'W3' ? oAnswer(t, n) : spec.answer);
         texts.forEach((x, j) => { if (j !== p.answer) expect(evalExpr(x)).not.toBe(right); });
+        // every tile is a natural number: a negative distractor is ruled out without reading the story
+        for (const x of texts) { const v = evalExpr(x); expect(Number.isInteger(v) && v > 0, x).toBe(true); }
         for (const x of t === 'W4' ? n.slice(0, 2) : n) expect(texts[p.answer]).toContain(String(x));
       } else if (p.key.startsWith('op-')) {
         expect(p.options).toEqual([{ math: '+' }, { math: '−' }, { math: '×' }, { math: ':' }]);
@@ -384,18 +386,24 @@ describe('word: checker tags', () => {
     expect([...seen].sort()).toEqual(['missed-group', 'one-step-only', 'wrong-operation']);
   });
 
-  it('plan tile: W1 3 tiles as in the pedagogy; wrong picks are tagged', () => {
-    const spec = genWord(ref('word.1', 'guided', 7), def('word.1'));
-    const [a, b, c] = spec.story.nums as [number, number, number];
-    const plan = spec.parts[0]!;
-    if (plan.kind !== 'tile') throw new Error('plan');
-    const texts = plan.options.map((o) => ('math' in o ? o.math : ''));
-    expect(new Set(texts)).toEqual(new Set([`${a} − ${b} + ${c}`, `${a} + ${b} + ${c}`, `${a} − ${b} − ${c}`]));
-    for (let j = 0; j < 3; j++) {
-      const r = checkWordPart(spec, 0, j);
-      if (j === plan.answer) expect(r).toEqual({ verdict: 'correct' });
-      else expect(r).toEqual({ verdict: 'wrong', expected: `${a} − ${b} + ${c}`, misconception: 'wrong-operation' });
+  it('plan tile: W1 3 tiles as in the pedagogy (a − b − c only when positive, else a + b − c); wrong picks are tagged', () => {
+    const forms = new Set<string>();
+    for (let seed = 0; seed < 400; seed++) {
+      const spec = genWord(ref('word.1', 'guided', seed), def('word.1'));
+      const [a, b, c] = spec.story.nums as [number, number, number];
+      const plan = spec.parts[0]!;
+      if (plan.kind !== 'tile') throw new Error('plan');
+      const texts = plan.options.map((o) => ('math' in o ? o.math : ''));
+      const third = a - b - c > 0 ? `${a} − ${b} − ${c}` : `${a} + ${b} − ${c}`;
+      forms.add(a - b - c > 0 ? 'a-b-c' : 'a+b-c');
+      expect(new Set(texts)).toEqual(new Set([`${a} − ${b} + ${c}`, `${a} + ${b} + ${c}`, third]));
+      for (let j = 0; j < 3; j++) {
+        const r = checkWordPart(spec, 0, j);
+        if (j === plan.answer) expect(r).toEqual({ verdict: 'correct' });
+        else expect(r).toEqual({ verdict: 'wrong', expected: `${a} − ${b} + ${c}`, misconception: 'wrong-operation' });
+      }
     }
+    expect([...forms].sort()).toEqual(['a+b-c', 'a-b-c']);
   });
 
   it('plan tile tags: W3 one-step-only, W6 missed-group', () => {

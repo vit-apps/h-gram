@@ -180,6 +180,7 @@ Run these on the **preview build**, on the same two phones. They cover what the 
 38. **The new worlds open from an old save.**
     If the old save had beaten the valley boss (עמק הקרונות) and the wells boss, open the map of the math island.
     Expected: the new worlds that those wins open (היכל הגבישים, מפלי השברים, and חוות הגדרות if the towers boss was beaten) are open without a new fight, and every beaten world with new levels shows a "חדש" dot. Nothing beaten is lost. The village (כפר הסיפורים) stays locked until both the farm and the temple bosses are beaten, and the card says so in words.
+    Also, over a few days in the valley (with a child who is not on the jump): new multiplication facts soon come from ×6 to ×9, the valley's own group, and the boss opens after about a week of one session a day, not after weeks. Write down how many sessions it took.
 
 39. **The jump challenge (קפיצת יהלום).**
     On a world that is open and not beaten, tap the jump button, and play the five exercises. Try once to get four or five right, and (on another day) once to get three or fewer.
@@ -216,7 +217,7 @@ Run these on the **preview build**, on the same two phones. They cover what the 
 47. **Cracks and repair, and no farming (several days).**
     Make a mistake on a fact that is already a stone: a crack appears on the block (on the screen and on the island), and the block keeps its colour. Answer it right twice: the crack seals.
     Then try to cheat the table: drill the same fact many times in one day, and ride the same row four times in one day.
-    Expected: iron and gold do not come from drilling in one day (they take days and weeks), the fourth ride in a day gives table progress but no materials, and nothing can be bought or crafted to fill a block. Report if you can fill a block any other way.
+    Expected: iron and gold do not come from drilling in one day (they take days and weeks), the row card shows how many rides with materials are left today, the fourth ride in a day gives table progress, one stone and a "you strengthened N cells" chip but no other materials, and nothing can be bought or crafted to fill a block. Report if you can fill a block any other way.
 
 48. **The wall and the beacon (long term, ask Claude for a preview link).**
     With every row crafted, tap the last window and answer it.

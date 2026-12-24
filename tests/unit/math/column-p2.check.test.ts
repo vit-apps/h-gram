@@ -86,6 +86,26 @@ describe('the worksheet items (December test)', () => {
 });
 
 describe('wrong-operation (checked first)', () => {
+  it('a plain-sign row cut short at the first miss: 52 − 37 with the sum 89 begun (ones 9) is wrong-operation', () => {
+    const s = { ...columnSpecFor('-', 52, 37), plainSign: true };
+    expect(wrong(checkColumn(s, row('_9'))).misconception).toBe('wrong-operation');
+    expect(wrong(checkColumn({ ...s, plainSign: undefined }, row('_9'))).misconception).not.toBe('wrong-operation');
+    expect(wrong(checkColumn(s, row('_5'))).misconception).not.toBe('wrong-operation'); // only the answer's digit so far
+    expect(wrong(checkColumn(s, row('_7'))).misconception).not.toBe('wrong-operation'); // neither operation's digit
+  });
+
+  it('a cut-short row whose digit is also a same-operation slip is not wrong-operation: 50 − 23 → _3 (0 − 3 read as 3 − 0)', () => {
+    for (const [a, b, r] of [[50, 23, '_3'], [75, 28, '_3'], [4005, 1238, '___3']] as const) {
+      const s = { ...columnSpecFor('-', a, b), plainSign: true };
+      const plain = wrong(checkColumn({ ...s, plainSign: undefined }, row(r))).misconception;
+      expect(wrong(checkColumn(s, row(r))).misconception, `${a} − ${b}`).not.toBe('wrong-operation');
+      expect(wrong(checkColumn(s, row(r))).misconception, `${a} − ${b}`).toBe(plain);
+    }
+    // still wrong-operation when no slip gives that digit: 61 − 29 → _0 (the sum 90 begun; |1 − 9| = 8)
+    const t = { ...columnSpecFor('-', 61, 29), plainSign: true };
+    expect(wrong(checkColumn(t, row('_0'))).misconception).toBe('wrong-operation');
+  });
+
   it('addition answered as a subtraction: 456 + 278 → 178, also with leading zeros', () => {
     const s = columnSpecFor('+', 456, 278);
     for (const a of ['178', '0178']) {

@@ -44,7 +44,9 @@ test.describe('v2 save -> v3', () => {
     // the three new sections start empty
     expect(st.table.rowsCrafted).toEqual([]);
     expect(st.table.foundationGiven).toBe(false);
-    expect(st.citadel.opened).toEqual([]);
+    // the citadel opens on load the stations the word bosses the child already beat have earned (phase2-sync
+    // reconcileMath -> openStations), so a migrated child does not have to finish a word round first
+    expect(st.citadel.opened).toEqual(['bridge', 'duel']);
     expect(st.mathGates).toBeTruthy();
     expect(t.errors).toEqual([]);
   });

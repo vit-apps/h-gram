@@ -53,7 +53,17 @@ test('pick-correct for a grade-5 word offers one of its named-misconception dist
     expect(spec.options).toContain(normalizeWord(item.text));
     const opts = (spec.options as string[]).map((o) => normalizeSentence(o));
     if (named.some((n) => opts.includes(n))) hits++;
-    if (hits === 1) await page.screenshot({ path: `${SHOT}/e1p2-spelling-pick-named.png` });
+    if (hits === 1) {
+      // only one layer at a time: the exercise is up and the night picker under it is hidden
+      await expect(page.locator(tid('exercise'))).toBeVisible();
+      await expect(page.locator(tid('mob-list'))).toBeHidden();
+      // capture after the overlay's fade-in has settled, never mid-transition
+      await page.waitForFunction(() => {
+        const ov = document.querySelector('.ex-overlay:not(.ex-out)');
+        return !!ov && ov.getAnimations().every((a) => a.playState !== 'running');
+      });
+      await page.screenshot({ path: `${SHOT}/e1p2-spelling-pick-named.png` });
+    }
     expect(await game.answer(true)).toBe(true);
     await game.finishExercise(true);
   }

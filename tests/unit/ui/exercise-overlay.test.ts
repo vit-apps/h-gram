@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppCtx, GameClock } from '../../../src/app/contracts';
 import { answerCurrent, currentExercise, currentFuse } from '../../../src/app/exercise-bridge';
@@ -8,6 +9,9 @@ import { createRng } from '../../../src/core/rng';
 import { createInitialState } from '../../../src/core/state';
 import type { ContentItem, ExerciseOutcome, ExerciseSpec, ExerciseType } from '../../../src/core/types';
 import { runExerciseOverlay } from '../../../src/ui/screens/exercise';
+import { session } from '../../../src/ui/session';
+import { createContentRegistry } from '../../../src/content/registry';
+import { misconceptionDistractors } from '../../../src/content/misconceptions';
 
 const WORD: ContentItem = {
   kind: 'word', id: 'w-shulchan', text: 'שולחן', speak: 'שֻׁלְחָן', hint: 'עומדים סביבו בארוחה',
@@ -174,6 +178,75 @@ describe('exercise overlay', () => {
     answerCurrent(true);
     await vi.advanceTimersByTimeAsync(1200);
     expect((await p).replayed).toBe(true);
+  });
+});
+
+describe('the scene band of the spelling choice (review: no empty middle)', () => {
+  const tid = (id: string) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  afterEach(() => { session.bossFight = null; });
+
+  it('mining: a big block to break fills the band above the options; a right answer breaks it', async () => {
+    const ctx = makeCtx();
+    const p = runExerciseOverlay(root, ctx, specFor(ctx, 'pick-correct', WORD), { context: 'mining', heartsAtStake: true });
+    const scene = tid('exercise-scene')!;
+    expect(scene).not.toBeNull();
+    expect(scene.dataset.kind).toBe('block');
+    expect(scene.getAttribute('aria-hidden')).toBe('true');
+    // in the stage, before the options
+    const stage = tid('exercise-stage')!;
+    expect(stage.firstElementChild).toBe(scene);
+    expect(scene.nextElementSibling!.getAttribute('data-testid')).toBe('options');
+    const block = tid('scene-block')!;
+    expect(block.classList.contains('is-broken')).toBe(false);
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(block.classList.contains('is-broken')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1200);
+    await p;
+  });
+
+  it('mob: the creature you fight is shown large in the band (one foe only, not the small row)', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'pick-correct', WORD), { context: 'mob', heartsAtStake: true });
+    const scene = tid('exercise-scene')!;
+    expect(scene.dataset.kind).toBe('foe');
+    expect(root.querySelectorAll('[data-testid="foe-mob"]')).toHaveLength(1);
+    const foe = tid('foe-mob')!;
+    expect(scene.contains(foe)).toBe(true);
+    expect(foe.classList.contains('foe-lg')).toBe(true);
+    expect(root.querySelector('.ex-foe .foe')).toBeNull();
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(1200);
+  });
+
+  it('boss: the boss is large in the band, with its health bar', async () => {
+    const ctx = makeCtx();
+    session.bossFight = { hits: 1, max: 5 };
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'pick-correct', WORD), { context: 'boss', heartsAtStake: true });
+    const foe = tid('foe-boss')!;
+    expect(tid('exercise-scene')!.contains(foe)).toBe(true);
+    expect(foe.classList.contains('foe-lg')).toBe(true);
+    expect(tid('boss-hp')!.dataset.left).toBe('4');
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(1200);
+  });
+
+  it('keyboard types keep their room: no scene band, the mob stays small in its row', async () => {
+    const ctx = makeCtx();
+    void runExerciseOverlay(root, ctx, specFor(ctx, 'hear-type', WORD), { context: 'mob', heartsAtStake: true });
+    expect(tid('exercise-scene')).toBeNull();
+    expect(tid('foe-mob')!.classList.contains('foe-lg')).toBe(false);
+    answerCurrent(true);
+    await vi.advanceTimersByTimeAsync(1200);
+  });
+
+  it('the band grows into the free height and shrinks first on short phones (css)', () => {
+    const css = readFileSync('src/ui/styles.css', 'utf8');
+    const rule = /\.ex-scene \{[^}]*\}/.exec(css)![0];
+    expect(rule).toContain('flex: 1 1 auto');
+    expect(rule).toContain('min-height: 0');
+    expect(css).toMatch(/\.ex-scene \.foe-art \{[^}]*height: min\(/);
+    expect(css).toMatch(/\.has-feedback \.ex-scene \{[^}]*display: none/);
   });
 });
 
@@ -592,5 +665,89 @@ describe('the fuse on the robot sentence (broken-ai)', () => {
     expect(currentFuse()?.paused).toBe(false);
     clockOf(ctx).advance(1000);
     expect(currentFuse()?.elapsedMs).toBe(1000);
+  });
+});
+
+describe('miss feedback: the heart can be won back, and the rule is read aloud', () => {
+  const RULED = createContentRegistry().all()
+    .find((i) => i.source === 'builtin' && i.kind === 'word' && misconceptionDistractors(i).length > 0)!;
+
+  function ruledCtx(): AppCtx & { said: string[] } {
+    const ctx = makeCtx() as AppCtx & { said: string[] };
+    const items = [...ITEMS, RULED];
+    ctx.said = [];
+    (ctx as unknown as { content: unknown }).content = { all: () => items, get: (id: string) => items.find((i) => i.id === id) };
+    (ctx.tts as unknown as { say: (t: string) => Promise<void> }).say = async (t: string) => { ctx.said.push(t); };
+    return ctx;
+  }
+
+  async function missOnce(ctx: AppCtx): Promise<void> {
+    const spec = generateExercise(RULED, 'pick-correct', { rng: ctx.rng, pool: [RULED], tts: true });
+    const p = runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-continue"]')!.click();
+    await vi.advanceTimersByTimeAsync(300);
+    await p;
+  }
+
+  beforeEach(() => { session.itemMisses.clear(); });
+
+  it('the heart-lost badge carries a small golden-apple icon that shows how to win the heart back', async () => {
+    const ctx = makeCtx();
+    const spec = specFor(ctx, 'pick-correct', WORD);
+    void runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(50);
+    const note = root.querySelector('[data-testid="heart-lost-note"]')!;
+    expect(note).not.toBeNull();
+    const hint = note.querySelector('[data-testid="heart-recover-hint"]');
+    expect(hint, 'apple hint inside the heart badge').not.toBeNull();
+    expect(hint!.querySelector('.item-ico')).not.toBeNull();
+    expect(hint!.getAttribute('aria-label') ?? '').toMatch(/תפוח/);
+    expect(/[A-Za-z]/.test(hint!.getAttribute('aria-label') ?? '')).toBe(false);
+  });
+
+  it('after the second miss the rule is read aloud automatically, after the right word', async () => {
+    const ctx = ruledCtx();
+    await missOnce(ctx);
+    expect(ctx.said, 'no rule read after the first miss').toEqual([]);
+    ctx.store.update((s) => { s.hearts = 5; });
+    const spec = generateExercise(RULED, 'pick-correct', { rng: ctx.rng, pool: [RULED], tts: true });
+    void runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    const rule = root.querySelector('[data-testid="spell-rule"] .spell-rule-text')?.textContent ?? '';
+    expect(rule).not.toBe('');
+    expect(ctx.said).toEqual([rule]);
+  });
+
+  it('tapping continue stops a rule that is still being read', async () => {
+    const ctx = ruledCtx();
+    await missOnce(ctx);
+    let cancels = 0;
+    (ctx.tts as unknown as { say: () => Promise<void> }).say = () => new Promise<void>(() => undefined);
+    (ctx.tts as unknown as { cancel: () => void }).cancel = () => { cancels++; };
+    const spec = generateExercise(RULED, 'pick-correct', { rng: ctx.rng, pool: [RULED], tts: true });
+    const p = runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    const before = cancels;
+    root.querySelector<HTMLButtonElement>('[data-testid="exercise-continue"]')!.click();
+    await vi.advanceTimersByTimeAsync(300);
+    await p;
+    expect(cancels).toBeGreaterThan(before);
+  });
+
+  it('the rule is not read when the voice is unavailable', async () => {
+    const ctx = ruledCtx();
+    (ctx.tts as unknown as { available: () => boolean }).available = () => false;
+    await missOnce(ctx);
+    const spec = generateExercise(RULED, 'pick-correct', { rng: ctx.rng, pool: [RULED], tts: true });
+    void runExerciseOverlay(root, ctx, spec, { context: 'mining', heartsAtStake: true });
+    answerCurrent(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(root.querySelector('[data-testid="spell-rule"]')).not.toBeNull();
+    expect(ctx.said).toEqual([]);
   });
 });

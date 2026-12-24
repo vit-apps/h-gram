@@ -80,6 +80,30 @@ test('night: a wrong answer against a mob costs a heart and the mob stays', asyn
   expect(st.night.mobs).toEqual(['w-door']);
 });
 
+/**
+ * Review fix: the mob picker never shows through a live exercise. While the overlay is open (even during its
+ * fade-in) the night panel is hidden; when the fight ends the picker is back.
+ */
+test('night: only the exercise or the mob picker is visible, never both', async ({ game, page }) => {
+  await game.open();
+  await game.setState((st) => {
+    st.night = { active: true, mobs: ['w-door', 'w-bed'], lastNightDay: null, pendingMisses: [] };
+  });
+  await game.go('night');
+  await expect(page.locator(tid('mob-list'))).toBeVisible();
+  await page.locator(tid('mob-fight-0')).click();
+  // checked at once, while the overlay is still fading in: the picker must already be gone
+  await page.waitForSelector(`${tid('exercise')}:not(.ex-out)`);
+  await expect(page.locator(tid('mob-list'))).toBeHidden({ timeout: 100 });
+  await expect(page.locator('.night-panel')).toBeHidden({ timeout: 100 });
+  await game.waitExercise();
+  await expect(page.locator(tid('exercise'))).toBeVisible();
+  expect(await game.answer(true)).toBe(true);
+  await game.finishExercise(true);
+  await expect(page.locator(tid('mob-list'))).toBeVisible();
+  await expect(page.locator(tid('exercise'))).toHaveCount(0);
+});
+
 /** ADR-0043: at night the island is still safe to look at. Only the spelling fight can cost a heart. */
 test('night: the island at night shows the banner, costs nothing and the banner opens the night screen', async ({ game, page }) => {
   const { openFlat, dbg } = await import('./world-helpers');

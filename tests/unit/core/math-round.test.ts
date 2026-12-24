@@ -306,13 +306,13 @@ describe('buildMathRound: fact slots', () => {
     }
   });
 
-  it('new facts come from the lowest open group (A first)', () => {
+  it("new facts come from the current biome's open group first (canyon: B before the rest of A)", () => {
     for (const seed of SEEDS) {
       const s = mathState();
       atBiome(s, 'canyon'); // B is open now too
       setProgress(s, levelIdsOf('quarry'), learned());
       const f = factsOf(buildMathRound(s, CAT, createRng(seed), NOW));
-      for (const x of f) expect(FACT_ITEMS.find((i) => i.id === x.itemId)!.group).toBe('A');
+      for (const x of f) expect(FACT_ITEMS.find((i) => i.id === x.itemId)!.group).toBe('B');
     }
   });
 

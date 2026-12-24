@@ -238,7 +238,7 @@ export function genWell(ref: MathExerciseRef, def: LevelDef): WellSpec {
     step: recovery ? 'guided' : ref.step,
     seed: ref.seed,
     ...(ref.variant ? { variant: ref.variant } : {}),
-    timerKey: 'frac-add',
+    timerKey: op === 'convert' ? 'frac-convert' : 'frac-add',
     ...(p.op ? { op: p.op } : {}),
     a: x.a,
     b: x.b,

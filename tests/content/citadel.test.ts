@@ -399,3 +399,28 @@ describe('scrolls', () => {
     expect(orphans).toEqual([]);
   });
 });
+
+describe('review fixes 2026-12-24 (hebrew-expert)', () => {
+  it('sc-notebook-2: חיפשתי has a shin dot (not sin) and no samech-sin tag', () => {
+    const s = itemById.get('s-adv-sc-notebook-2')!;
+    expect(s.speak!.split(' ')[0]).toBe('חִיפַּשְׁתִּי');
+    expect(s.speak).not.toContain('ׂ');
+    expect(s.tags).not.toContain('samech-sin');
+    expect(s.tags).toContain('male-haser');
+  });
+
+  it('f-tpr intruder is the real word טופר (טוֹפֶר), not the non-word טפר', () => {
+    const f = FAMILIES.find((x) => x.id === 'f-tpr')!;
+    expect([f.intruder.text, f.intruder.speak]).toEqual(['טופר', 'טוֹפֶר']);
+  });
+
+  it('sc-rain-3: prefix-merge is backed by a focus word with a merged prefix (בדרך)', () => {
+    const s = itemById.get('s-adv-sc-rain-3') as SentenceItem;
+    expect(s.tags).toContain('prefix-merge');
+    expect(s.focus).toContain('בדרך');
+  });
+
+  it('h-tal-2 is not tagged binyan', () => {
+    expect(itemById.get('s-adv-h-tal-2')!.tags).not.toContain('binyan');
+  });
+});
